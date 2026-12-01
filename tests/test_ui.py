@@ -86,6 +86,24 @@ class ScreenTests(unittest.TestCase):
         self.root.update()
         return self.app.piece_id
 
+    def test_quilt_buttons_support_right_click_and_fields_support_f1(self):
+        self.app.show_screen("Quilt")
+        self.root.deiconify()
+        self.root.update()
+        button = next(widget for widget in descendants(self.app.quilt_page)
+                      if isinstance(widget, ttk.Button) and widget.cget("text") == "Plan Quilt")
+        field = self.app.quilt_form.widgets["Quantity"]
+        with patch.object(self.app, "show_help") as show:
+            button.event_generate("<Button-3>", x=5, y=5)
+            self.root.update()
+            show.assert_called_with("Quilt", "Button:Plan Quilt")
+            show.reset_mock()
+            field.focus_force()
+            field.event_generate("<F1>")
+            self.root.update()
+            show.assert_called_with("Quilt", "Quantity")
+        self.errors.assert_not_called()
+
     def test_form_round_trip_assigns_every_field_and_preserves_exact_lengths(self):
         values = fabric(
             FabricName="Green cotton", Color="Sage", FabricPattern="Vines", UsableWidth="40 1/64",

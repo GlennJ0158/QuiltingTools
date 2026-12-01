@@ -46,7 +46,8 @@ Fabric list filters, saved selections and sort order are retained.
 **Screen Help** opens help for the current screen or workflow without leaving it
 or discarding edits. Closing help restores the underlying dialog's input grab.
 Hover over an entry, button or list column for a tooltip; press **F1** for full
-help. For list columns, F1 uses the last column under the pointer (initially ID).
+help, or right-click a button for its full help. For list columns, F1 uses the
+last column under the pointer (initially ID).
 Operating-system file pickers and confirmation/error prompts remain standard
 modal dialogs; dismiss them before using application navigation.
 

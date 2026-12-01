@@ -486,6 +486,8 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
             return "break"
 
         widget.bind("<F1>", show, add="+")
+        if isinstance(widget, ttk.Button):
+            widget.bind("<Button-3>", show, add="+")
 
     def help_pair(self, screen, name):
         try:
@@ -1700,6 +1702,7 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
         ttk.Label(window, text="Labels: panel number", padding=(8, 4)).pack(anchor="w")
         canvas = tk.Canvas(window, background="white", highlightthickness=0)
         canvas.pack(fill="both", expand=True, padx=12, pady=12)
+        self.attach_help(canvas, "ScreenHelp")
         self.root.update_idletasks()
         scale = min(780 / layout.target_width, 500 / layout.target_length)
         offset_x, offset_y = 20, 20
