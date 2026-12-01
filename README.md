@@ -19,7 +19,7 @@ python QuiltingTools.py --database "/path/to/QuiltingInventory.db"
 
 The default database is `QuiltingTools/QuiltingInventory.db` in your home directory.
 Fabric and Setup show the actual database path. A new database is initialized
-automatically. Schema version 17 is the current development baseline. Upgrade
+automatically. Schema version 18 is the current development baseline. Upgrade
 code for older versions remains in place for now; the application is not yet
 deployed. Upgrades add optional fabric color values and block-part ranges and
 later database features; declining leaves the database unchanged. Close all
@@ -33,7 +33,7 @@ Tkinter must be available in the Python installation.
 ### Navigation and help
 
 Application screens have top-right navigation:
-**Fabric / Quilt Backs / QuiltBlock / Quilt / DropDown / HelpText / ErrorMessage / Setup / Screen Help**.
+**Fabric / Quilt Backs / Block Template / QuiltBlock / Quilt / DropDown / HelpText / ErrorMessage / Setup / Screen Help**.
 Workflow dialogs stay on the current screen and provide **Screen Help** without
 the screen-navigation buttons. They open at the top-left of the first list on
 the current screen (or the screen's top-left when it has no list). Close or
@@ -264,6 +264,14 @@ or mirrored instances. Leave the group blank for an independent position. Group
 names and fabric names are compared without regard to case. Apply each group
 before selecting another position, then save the rules. Rules are editable on
 drafts, copied by New Version, and immutable after approval.
+
+**Block Template** maintains reusable custom templates separately from blocks.
+Add a template, then use **Parts**, **Sketch**, and **Fabric Rules** to define
+its instances, placement, and fabric groups. Filter, sort, highlighted selection,
+and named selection sets apply to the template list. **Create from Template** on
+QuiltBlock includes both the built-in designs and saved templates. Custom templates
+resize proportionally: the entered width and length must retain the saved aspect
+ratio. Created blocks have independent copies of their parts and fabric rules.
 
 **Approve** checks all instances, overlaps, gaps and overflow against the block
 rectangle before making the version immutable. The geometry check allows an area

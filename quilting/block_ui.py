@@ -176,19 +176,28 @@ class BlockScreenMixin:
         ttk.Label(
             content, text="Set finished width and length on the Quilt Block form before creating a template."
         ).pack(anchor="w", pady=(0, 8))
-        selected = tk.StringVar(value=next(iter(BLOCK_TEMPLATES)))
+        saved = {f"{row['BlockName']} (template ID {row['ID']})": row
+                 for row in self.db.blocks(templates=True)}
+        choices = (*BLOCK_TEMPLATES, *saved)
+        selected = tk.StringVar(value=choices[0])
         chooser = ttk.Combobox(
-            content, textvariable=selected, values=tuple(BLOCK_TEMPLATES), state="readonly",
+            content, textvariable=selected, values=choices, state="readonly",
         )
         chooser.pack(fill="x")
         self.attach_help(chooser, "TemplateName")
         description = ttk.Label(content, text=BLOCK_TEMPLATES[selected.get()], wraplength=480)
         description.pack(anchor="w", pady=8)
-        chooser.bind("<<ComboboxSelected>>", lambda _: description.configure(
-            text=BLOCK_TEMPLATES[selected.get()]))
+        def update_description(_event):
+            name = selected.get()
+            description.configure(text=BLOCK_TEMPLATES[name] if name in BLOCK_TEMPLATES
+                                  else saved[name]["Description"])
+        chooser.bind("<<ComboboxSelected>>", update_description)
 
         def create():
-            block_id = self.db.create_block_template(selected.get(), self.block_form.values())
+            name = selected.get()
+            block_id = (self.db.create_block_template(name, self.block_form.values())
+                        if name in BLOCK_TEMPLATES
+                        else self.db.create_block_from_saved_template(saved[name]["ID"], self.block_form.values()))
             window.destroy()
             self.refresh_blocks(block_id)
 
@@ -322,12 +331,23 @@ class BlockScreenMixin:
                               ("Delete Saved", delete), ("Cancel", window.destroy)):
             self.button(actions, label, action)
 
-    def open_parts(self):
+    def open_parts(self, block_id=None, on_change=None):
         from .ui import Form, RecordList
-        block_id = self.require_block()
-        if not self.allow_block_discard():
-            return
-        self.block_form.assign(self.block_initial)
+        regular_block = block_id is None
+        if regular_block:
+            block_id = self.require_block()
+            if not self.allow_block_discard():
+                return
+            self.block_form.assign(self.block_initial)
+        revision = self.block_revision if regular_block else self.db.get_block(block_id)["Revision"]
+
+        def revision_changed(value):
+            nonlocal revision
+            revision = value
+            if regular_block:
+                self.block_revision = value
+            if on_change:
+                on_change(value)
         window = self.dialog("Block Parts", "Block Parts")
         form = Form(window, PART_FIELDS, columns=3, style="Entry.TFrame",
                     database=self.db, dropdown_scope="Block Parts")
@@ -381,9 +401,9 @@ class BlockScreenMixin:
             selected = listing.tree.selection()
             if update and len(selected) != 1:
                 raise FieldError("OneRecord", "BlockPart")
-            self.db.save_block_part(block_id, self.block_revision, form.values(),
+            self.db.save_block_part(block_id, revision, form.values(),
                                     int(selected[0]) if update else None)
-            self.block_revision += 1
+            revision_changed(revision + 1)
             refresh()
 
         def delete():
@@ -394,8 +414,8 @@ class BlockScreenMixin:
                     "Unsaved Changes", "Discard unsaved part details?", parent=window)):
                 return
             if messagebox.askyesno("Delete Part", "Delete this part and its placements?", parent=window):
-                self.db.delete_block_part(block_id, self.block_revision, int(selected[0]))
-                self.block_revision += 1
+                self.db.delete_block_part(block_id, revision, int(selected[0]))
+                revision_changed(revision + 1)
                 refresh()
 
         def clear():
@@ -410,17 +430,22 @@ class BlockScreenMixin:
 
         listing.tree.bind("<<TreeviewSelect>>", self.command(select))
         for label, action in (("Add", lambda: save()), ("Update", lambda: save(True)), ("Delete", delete),
-                              ("Clear", clear), ("Fabric Rules", self.open_fabric_rules), ("Close", close)):
+                              ("Clear", clear),
+                              ("Fabric Rules", lambda: self.open_fabric_rules(block_id, revision, revision_changed)),
+                              ("Close", close)):
             self.button(controls, label, action)
         window.protocol("WM_DELETE_WINDOW", self.command(close))
         window.bind("<Escape>", lambda _: self.command(close)())
         refresh()
 
-    def open_fabric_rules(self):
-        block_id = self.require_block()
-        if not self.allow_block_discard():
-            return
-        self.block_form.assign(self.block_initial)
+    def open_fabric_rules(self, block_id=None, revision=None, on_change=None):
+        regular_block = block_id is None
+        if regular_block:
+            block_id = self.require_block()
+            if not self.allow_block_discard():
+                return
+            self.block_form.assign(self.block_initial)
+            revision = self.block_revision
         original = self.db.block_fabric_rule(block_id)
         groups = dict(original["groups"])
         parts = {p["ID"]: p for p in self.db.block_parts(block_id)}
@@ -504,9 +529,12 @@ class BlockScreenMixin:
             selection = tree.selection()
             if selection and group.get().strip() != groups.get(int(selection[0]), ""):
                 apply_group()
-            self.db.save_block_fabric_rule(block_id, self.block_revision, mode.get(), groups)
+            self.db.save_block_fabric_rule(block_id, revision, mode.get(), groups)
             window.destroy()
-            self.refresh_blocks(block_id)
+            if on_change:
+                on_change(revision + 1)
+            if regular_block:
+                self.refresh_blocks(block_id)
 
         tree.bind("<<TreeviewSelect>>", choose)
         self.button(edit, "Apply Group", apply_group)
@@ -518,17 +546,20 @@ class BlockScreenMixin:
         window.bind("<Escape>", lambda _: self.command(cancel)())
         refresh()
 
-    def open_block_sketch(self):
+    def open_block_sketch(self, block_id=None, on_change=None):
         from .ui import Form
-        selected_ids = self.block_list.tree.selection()
-        if len(selected_ids) > 1:
-            if self.allow_block_discard():
-                self.open_block_comparison([int(item) for item in selected_ids])
-            return
-        block_id = self.require_block()
-        if not self.allow_block_discard():
-            return
-        self.block_form.assign(self.block_initial)
+        regular_block = block_id is None
+        if regular_block:
+            selected_ids = self.block_list.tree.selection()
+            if len(selected_ids) > 1:
+                if self.allow_block_discard():
+                    self.open_block_comparison([int(item) for item in selected_ids])
+                return
+            block_id = self.require_block()
+            if not self.allow_block_discard():
+                return
+            self.block_form.assign(self.block_initial)
+        revision = self.block_revision if regular_block else self.db.get_block(block_id)["Revision"]
         window = self.dialog("Block Sketch", "Block Sketch")
         window.geometry("1000x700")
         block = self.db.get_block(block_id)
@@ -597,6 +628,7 @@ class BlockScreenMixin:
             last_placement = choice
 
         def save():
+            nonlocal revision
             from .ui import nonnegative_measurement
             p = selected()
             values = form.values()
@@ -607,11 +639,15 @@ class BlockScreenMixin:
             except ValueError as error:
                 raise FieldError("Choice", "Rotation") from error
             self.db.save_block_placement(
-                block_id, self.block_revision, p["ID"],
+                block_id, revision, p["ID"],
                 nonnegative_measurement(values["PositionX"], "PositionX"),
                 nonnegative_measurement(values["PositionY"], "PositionY"),
                 rotation, values["Mirror"] == "Yes")
-            self.block_revision += 1
+            revision += 1
+            if regular_block:
+                self.block_revision = revision
+            if on_change:
+                on_change(revision)
             self.dialog_forms[window] = (form, form.values())
             draw()
 

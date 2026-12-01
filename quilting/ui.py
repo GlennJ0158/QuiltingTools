@@ -23,6 +23,7 @@ from .database import (
     HISTORY_FILTER_FIELDS, HISTORY_COLUMNS, SCHEMA_VERSION, Database, MissingHelp,
 )
 from .block_ui import BlockScreenMixin
+from .template_ui import TemplateScreenMixin
 from .quilt_ui import QuiltScreenMixin
 from .errors import ERROR_COLUMNS, ERROR_FIELDS, ERROR_FILTER_FIELDS
 from .helptext import (
@@ -364,7 +365,7 @@ class RecordList(ttk.Frame):
                                + ("; ~ means rounded to 1/16 in" if has_rounded_measurement else ""))
 
 
-class Application(BlockScreenMixin, QuiltScreenMixin):
+class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
     def __init__(self, root, database):
         self.root, self.db = root, database
         root.help_owner = self
@@ -395,12 +396,14 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
         self.inventory_page = body
         self.dropdown_page = ttk.Frame(self.pages, padding=8)
         self.backs_page = ttk.Frame(self.pages, padding=8)
+        self.template_page = ttk.Frame(self.pages, padding=8)
         self.block_page = ttk.Frame(self.pages, padding=8)
         self.quilt_page = ttk.Frame(self.pages, padding=8)
         self.help_page = ttk.Frame(self.pages, padding=8)
         self.error_page = ttk.Frame(self.pages, padding=8)
         self.setup_page = ttk.Frame(self.pages, padding=12)
-        self.screens = {"Fabric": body, "Quilt Backs": self.backs_page, "QuiltBlock": self.block_page,
+        self.screens = {"Fabric": body, "Quilt Backs": self.backs_page, "Block Template": self.template_page,
+                        "QuiltBlock": self.block_page,
                         "Quilt": self.quilt_page, "DropDown": self.dropdown_page,
                         "HelpText": self.help_page, "ErrorMessage": self.error_page, "Setup": self.setup_page}
         for name, page in self.screens.items():
@@ -465,6 +468,7 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
         self.build_errors()
         self.build_backs()
         self.build_blocks()
+        self.build_templates()
         self.build_quilts()
 
     def context(self, widget):
@@ -523,6 +527,8 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
             forms.append((self.back_form, self.back_initial))
         elif self.current == "QuiltBlock":
             forms.append((self.block_form, self.block_initial))
+        elif self.current == "Block Template":
+            forms.append((self.template_form, self.template_initial))
         elif self.current == "Quilt":
             forms.extend(((self.quilt_form, self.quilt_initial),
                           (self.quilt_name_form, self.quilt_name_initial)))
@@ -554,6 +560,7 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
         self.clear_help()
         self.clear_error()
         self.clear_block()
+        self.clear_template()
         self.quilt_form.defaults()
         self.quilt_initial = self.quilt_form.values()
         self.quilt_name_form.defaults()
@@ -568,6 +575,8 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
             self.refresh_backs()
         elif name == "QuiltBlock":
             self.refresh_blocks()
+        elif name == "Block Template":
+            self.refresh_templates()
         elif name == "Quilt":
             self.refresh_quilts()
             if self.quilt_id is not None:

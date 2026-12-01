@@ -8,7 +8,7 @@ from .errors import ERROR_COLUMNS, ERROR_FIELDS, ERROR_FILTER_FIELDS
 from .blocks import BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, COLORS, PART_FIELDS, SHAPES
 from .backs import PALETTE
 
-NAVIGATION = ("Fabric", "Quilt Backs", "QuiltBlock", "Quilt", "DropDown", "HelpText", "ErrorMessage", "Setup", "Screen Help")
+NAVIGATION = ("Fabric", "Quilt Backs", "Block Template", "QuiltBlock", "Quilt", "DropDown", "HelpText", "ErrorMessage", "Setup", "Screen Help")
 DROPDOWN_FORM_FIELDS = (
     Field("TableName", "choice"),
     Field("FieldName", "choice"),
@@ -46,6 +46,10 @@ HISTORY_FILTER_FIELDS = (
 )
 
 SCREEN_HELP = {
+    "Block Template": ("Maintain reusable block templates.",
+                       "Add a template and use Parts, Sketch and Fabric Rules to define its geometry and "
+                       "groups. Create from Template makes an independent draft block. Custom templates "
+                       "resize proportionally; width and length must keep the template's aspect ratio."),
     "Eligible Fabrics": ("Assign fabric pieces to a quilt block part.",
                          "Choose a part, highlight fabric pieces and choose Assign Fabric to Part. "
                          "Repeat for each part, then Save Selection and Return. Remove Assignment "
@@ -436,6 +440,7 @@ BUTTON_HELP = {
     "Print Quilt Plan": ("Print the selected cutting plan.", "Choose a cutting list format, then save an HTML "
                          "report at a new path and print in a browser."),
     "QuiltBlock": ("Open block design.", "Maintain and approve reusable block definitions."),
+    "Block Template": ("Open block templates.", "Maintain reusable block templates and their parts."),
     "New Version": ("Copy the block to a draft version.", "The source version remains unchanged."),
     "Parts": ("Open part maintenance.", "Add, update or delete part definitions on a draft."),
     "Sketch": ("Open or compare sketches.", "Select one block to edit placements, or highlight multiple "
@@ -539,6 +544,7 @@ BUTTON_HELP = {
 }
 
 SCREEN_FIELDS = {
+    "Block Template": BLOCK_FIELDS,
     "Eligible Fabrics": (Field("BlockPartChoice"),),
     "Quilt": (Field("QuiltName"), Field("SavedQuilt"), Field("ApprovedBlock"), Field("Quantity"),
               Field("PartColor"), Field("InventoryColor"), Field("SavedQuiltPlan"), Field("QuiltReportFormat"),
@@ -595,6 +601,9 @@ SCREEN_FIELDS = {
     "Screen Help": (Field("HelpContent"),),
 }
 SCREEN_COLUMNS = {
+    "Block Template": tuple(dict.fromkeys((*BLOCK_COLUMNS, "PartName", "Shape", "PartColor",
+                                            "MinimumColorValue", "MaximumColorValue", "SideA", "SideB",
+                                            "SideC", "Diameter", "PartWidth", "PartLength", "NumberInBlock"))),
     "Eligible Fabrics": ("ID", "FabricName", "Color", "ColorValue", "UsableWidth", "UsableLength",
                          "Assigned", "Eligibility"),
     "QuiltBlock": BLOCK_COLUMNS,
@@ -611,6 +620,8 @@ SCREEN_COLUMNS = {
     ))),
 }
 SCREEN_BUTTONS = {
+    "Block Template": ("Add", "Update", "Delete", "Clear", "Parts", "Sketch", "Fabric Rules",
+                       "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort"),
     "Quilt": ("Add Quilt", "Set Block Quantity", "Remove Block", "Map Color", "Remove Mapping",
               "Eligible Fabrics", "Plan Quilt", "Print Quilt Plan"),
     "Eligible Fabrics": ("Assign Fabric to Part", "Remove Assignment", "Save Selection and Return", "Cancel"),

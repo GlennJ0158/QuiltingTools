@@ -31,6 +31,44 @@ class BlockTests(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
+    def test_saved_template_creates_scaled_independent_block_with_groups(self):
+        template_id = self.db.add_template(block(BlockName="Custom"))
+        self.db.save_block_part(template_id, 1, part())
+        placements = self.db.block_placements(template_id)
+        self.db.save_block_placement(template_id, 2, placements[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.save_block_fabric_rule(template_id, 3, "Grouped",
+                                       {placements[0]["ID"]: "Same", placements[1]["ID"]: "Same"})
+        self.assertNotIn(template_id, [row["ID"] for row in self.db.blocks()])
+        self.assertIn(template_id, [row["ID"] for row in self.db.blocks(templates=True)])
+        block_id = self.db.create_block_from_saved_template(
+            template_id, block(FinishedWidth="20", FinishedLength="20"))
+        self.assertEqual(self.db.block_parts(block_id)[0]["PartWidth"], 10_000_000)
+        new_placements = self.db.block_placements(block_id)
+        self.assertEqual(new_placements[1]["X"], 10_000_000)
+        self.assertEqual(self.db.block_fabric_rule(block_id)["groups"],
+                         {p["ID"]: "Same" for p in new_placements})
+        with self.assertRaises(FieldError):
+            self.db.create_block_from_saved_template(template_id, block(FinishedWidth="20", FinishedLength="10"))
+        self.db.delete_block(template_id, 4)
+        self.assertEqual(len(self.db.block_parts(block_id)), 1)
+
+    def test_version_17_upgrade_adds_templates_without_losing_blocks(self):
+        block_id = self.db.add_block(block())
+        self.db.close()
+        connection = sqlite3.connect(self.path)
+        try:
+            connection.execute("DROP TABLE TemplateSetMember")
+            connection.execute("DROP TABLE TemplateSet")
+            connection.execute("DROP TABLE BlockTemplate")
+            connection.execute("PRAGMA user_version=17")
+            connection.commit()
+        finally:
+            connection.close()
+        self.db = Database(self.path, upgrade=True)
+        self.assertEqual(self.db.get_block(block_id)["BlockName"], "Test")
+        template_id = self.db.add_template(block(BlockName="New template"))
+        self.assertEqual(self.db.get_template(template_id)["BlockName"], "New template")
+
     def test_validated_layout_approval_is_immutable_and_copy_is_independent(self):
         block_id = self.db.add_block(block())
         part_id = self.db.save_block_part(block_id, 1, part())

@@ -123,6 +123,81 @@ class BlockUITests(unittest.TestCase):
         self.assertNotIn("Add Item", self.app.quilt_form.widgets["ApprovedBlock"].cget("values"))
         self.errors.assert_not_called()
 
+    def test_template_screen_edits_parts_rules_and_creates_independent_block(self):
+        self.app.show_screen("Block Template")
+        self.app.template_form.assign(block(BlockName="Custom design"))
+        self.click(self.app.template_page, "Add")
+        template_id = self.app.template_id
+        self.assertIn(str(template_id), self.app.template_list.tree.get_children())
+        self.click(self.app.template_page, "Parts")
+        parts_window = self.app.dialogs[-1]
+        form = next(child for child in parts_window.winfo_children() if isinstance(child, Form))
+        form.assign(part())
+        self.click(parts_window, "Add")
+        self.click(parts_window, "Close")
+        self.click(self.app.template_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        form = next(child for child in sketch.winfo_children() if isinstance(child, Form))
+        form.variables["Placement"].set(form.widgets["Placement"].cget("values")[1])
+        form.widgets["Placement"].event_generate("<<ComboboxSelected>>")
+        form.variables["PositionX"].set("5")
+        self.click(sketch, "Save Placement")
+        self.click(sketch, "Close")
+        self.click(self.app.template_page, "Fabric Rules")
+        rules = self.app.dialogs[-1]
+        chooser = next(widget for widget in descendants(rules) if isinstance(widget, ttk.Combobox))
+        chooser.set("Grouped")
+        tree = next(widget for widget in descendants(rules) if isinstance(widget, ttk.Treeview))
+        entry = next(widget for widget in descendants(rules)
+                     if isinstance(widget, ttk.Entry) and not isinstance(widget, ttk.Combobox))
+        for placement in self.db.block_placements(template_id):
+            tree.selection_set(str(placement["ID"]))
+            self.root.update()
+            entry.delete(0, "end")
+            entry.insert(0, "Same")
+            self.click(rules, "Apply Group")
+        self.click(rules, "Save Selection and Return")
+        self.app.show_screen("QuiltBlock")
+        self.app.block_form.assign(block(FinishedWidth="20", FinishedLength="20"))
+        self.click(self.app.block_page, "Create from Template")
+        window = self.app.dialogs[-1]
+        chooser = next(widget for widget in descendants(window) if isinstance(widget, ttk.Combobox))
+        chooser.set(f"Custom design (template ID {template_id})")
+        chooser.event_generate("<<ComboboxSelected>>")
+        self.click(window, "Create")
+        block_id = self.app.block_id
+        self.assertEqual(self.db.block_parts(block_id)[0]["PartWidth"], 10_000_000)
+        self.assertEqual(set(self.db.block_fabric_rule(block_id)["groups"].values()), {"Same"})
+        self.assertNotEqual(block_id, template_id)
+        self.errors.assert_not_called()
+
+    def test_template_list_filter_selection_set_and_delete(self):
+        first = self.db.add_template(block(BlockName="Alpha"))
+        self.db.add_template(block(BlockName="Beta"))
+        self.app.show_screen("Block Template")
+        self.assertIn("2 templates", self.app.template_list.heading.cget("text"))
+        self.click(self.app.template_page, "Filter")
+        window = self.app.dialogs[-1]
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form.variables["BlockName"].set("Alpha")
+        self.click(window, "Apply")
+        self.assertEqual(self.app.template_list.tree.get_children(), (str(first),))
+        self.click(self.app.template_page, "Set Selection")
+        window = self.app.dialogs[-1]
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form.variables["SetName"].set("Alpha only")
+        self.click(window, "Save Current")
+        saved = self.db.sets("Block Template")[0]
+        self.assertEqual(self.db.set_members(saved["ID"], "Block Template"), [first])
+        self.app.template_list.tree.selection_set(str(first))
+        self.root.update()
+        self.app.template_form.variables["Description"].set("Updated")
+        self.click(self.app.template_page, "Update")
+        self.assertEqual(self.db.get_template(first)["Description"], "Updated")
+        self.click(self.app.template_page, "Delete")
+        self.assertEqual(self.db.set_members(saved["ID"], "Block Template"), [])
+        self.errors.assert_not_called()
+
     def test_edit_fabric_rules_per_placement(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part())

@@ -29,7 +29,7 @@ from .model import (
 )
 
 APPLICATION_ID = 0x5155494C
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 
 class MissingHelp(FieldError):
@@ -132,6 +132,21 @@ CREATE TABLE QuiltPlan (
     QuiltRevision INTEGER NOT NULL,
     PlanData TEXT NOT NULL,
     DateCreated TEXT NOT NULL
+);
+"""
+TEMPLATE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS BlockTemplate (
+    QuiltBlockID INTEGER PRIMARY KEY REFERENCES QuiltBlock(ID) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS TemplateSet (
+    ID INTEGER PRIMARY KEY AUTOINCREMENT,
+    SetName TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK(length(trim(SetName)) BETWEEN 1 AND 120),
+    DateCreated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS TemplateSetMember (
+    SelectionSetID INTEGER NOT NULL REFERENCES TemplateSet(ID) ON DELETE CASCADE,
+    QuiltBlockID INTEGER NOT NULL REFERENCES BlockTemplate(QuiltBlockID) ON DELETE CASCADE,
+    PRIMARY KEY (SelectionSetID, QuiltBlockID)
 );
 """
 ERROR_SCHEMA = """
@@ -293,7 +308,7 @@ CREATE TABLE ScreenState (
 );
 CREATE INDEX FabricNameIndex ON FabricPiece(FabricName COLLATE NOCASE, ID);
 CREATE INDEX FabricHistoryPieceIndex ON FabricHistory(FabricPieceID, ID);
-""" + DROPDOWN_SCHEMA + HELP_SCHEMA + ERROR_SCHEMA + WORKING_LIST_SCHEMA + BACK_SCHEMA + BLOCK_SCHEMA
+""" + DROPDOWN_SCHEMA + HELP_SCHEMA + ERROR_SCHEMA + WORKING_LIST_SCHEMA + BACK_SCHEMA + BLOCK_SCHEMA + TEMPLATE_SCHEMA
 TABLE_COLUMNS = {
     "FabricPiece": ("ID", *(name for name in FABRIC_NAMES if name != "ColorValue"),
                     "Revision", "DateCreated", "DateModified", "ColorValue"),
@@ -339,6 +354,9 @@ TABLE_COLUMNS = {
     "QuiltColorMap": ("QuiltID", "PartColor", "InventoryColor"),
     "QuiltPartFabric": ("QuiltID", "QuiltBlockID", "BlockPartID", "FabricPieceID"),
     "QuiltPlan": ("ID", "QuiltID", "QuiltRevision", "PlanData", "DateCreated"),
+    "BlockTemplate": ("QuiltBlockID",),
+    "TemplateSet": ("ID", "SetName", "DateCreated"),
+    "TemplateSetMember": ("SelectionSetID", "QuiltBlockID"),
 }
 SAVED_SORTS = {
     "FabricInventorySort": (SORT_FIELDS, DEFAULT_SORT),
@@ -352,12 +370,14 @@ SAVED_SORTS = {
     "HistorySort": (("ID", "Action", "DateCreated"),
                     (("ID", "desc"),)),
     "QuiltBlockSort": (BLOCK_COLUMNS, (("BlockName", "asc"), ("ID", "asc"))),
+    "BlockTemplateSort": (BLOCK_COLUMNS, (("BlockName", "asc"), ("ID", "asc"))),
     "QuiltBackSort": (BACK_COLUMNS, (("DateModified", "desc"), ("ID", "desc"))),
 }
 SELECTION_TABLES = {
     "Fabric": ("SelectionSet", "SelectionMember", "FabricPieceID"),
     "ErrorMessage": ("ErrorMessageSet", "ErrorMessageMember", "ErrorMessageID"),
     "QuiltBlock": ("BlockSet", "BlockSetMember", "QuiltBlockID"),
+    "Block Template": ("TemplateSet", "TemplateSetMember", "QuiltBlockID"),
 }
 WORKING_LIST_SCREENS = frozenset(("DropDown", "HelpText", "History", "Quilt Backs"))
 DROPDOWN_SCOPE_FIELDS = {
@@ -424,6 +444,8 @@ class Database:
                                    if allow_legacy else (SCHEMA_VERSION,))):
             raise FieldError("DatabaseFormat", "Database", detail="Unsupported database or schema version.")
         for table, expected in TABLE_COLUMNS.items():
+            if version < 18 and table in ("BlockTemplate", "TemplateSet", "TemplateSetMember"):
+                continue
             if version < 17 and table in ("BlockFabricRule", "PlacementFabricGroup"):
                 continue
             if version < 16 and table == "QuiltPartFabric":
@@ -559,6 +581,10 @@ class Database:
                         GroupName TEXT NOT NULL CHECK(length(trim(GroupName)) BETWEEN 1 AND 120)
                     )
                 """)
+            if version < 18:
+                for statement in TEMPLATE_SCHEMA.split(";"):
+                    if statement.strip():
+                        self.connection.execute(statement)
             self.connection.execute(
                 "DELETE FROM WorkingListMember WHERE SelectionSetID IN "
                 "(SELECT ID FROM WorkingListSet WHERE ScreenName = 'DropDown') "
@@ -1368,12 +1394,14 @@ class Database:
             text += f"\n\n{row['ResolutionText']}"
         return f"{text}\n\nError ID: {row['ErrorTextID']}"
 
-    def blocks(self, filters=None, selected_ids=None, sort=None):
+    def blocks(self, filters=None, selected_ids=None, sort=None, *, templates=False):
         clean = self._validate_fields(
             BLOCK_FILTER_FIELDS, filters or {"BlockName": "", "Status": ""}, "QuiltBlock Filter",
         )
-        order = self.load_sort("QuiltBlockSort") if sort is None else normalize_sort(sort, BLOCK_COLUMNS)
-        clauses, args = [], []
+        order = self.load_sort("BlockTemplateSort" if templates else "QuiltBlockSort") if sort is None else normalize_sort(sort, BLOCK_COLUMNS)
+        clauses = [("EXISTS" if templates else "NOT EXISTS") +
+                   " (SELECT 1 FROM BlockTemplate WHERE QuiltBlockID = QuiltBlock.ID)"]
+        args = []
         if clean["BlockName"]:
             clauses.append("instr(lower(BlockName), lower(?)) > 0")
             args.append(clean["BlockName"])
@@ -1467,6 +1495,82 @@ class Database:
                 "Scale, SeamAllowance, Status, DateCreated, DateModified) "
                 "VALUES (?, ?, ?, ?, ?, ?, 'Draft', ?, ?)", (*clean.values(), timestamp, timestamp))
         return cursor.lastrowid
+
+    def add_template(self, values):
+        clean = parse_block(values)
+        timestamp = now()
+        with self._write_transaction():
+            cursor = self.connection.execute(
+                "INSERT INTO QuiltBlock (BlockName, Description, FinishedWidth, FinishedLength, "
+                "Scale, SeamAllowance, Status, DateCreated, DateModified) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'Draft', ?, ?)", (*clean.values(), timestamp, timestamp))
+            self.connection.execute("INSERT INTO BlockTemplate VALUES (?)", (cursor.lastrowid,))
+            return cursor.lastrowid
+
+    def get_template(self, template_id):
+        if not self.connection.execute(
+                "SELECT 1 FROM BlockTemplate WHERE QuiltBlockID=?", (template_id,)).fetchone():
+            raise FieldError("MissingRecord", "Block Template")
+        return self.get_block(template_id)
+
+    def create_block_from_saved_template(self, template_id, values):
+        source = self.get_template(template_id)
+        block_values = dict(values)
+        block_values["BlockName"] = source["BlockName"]
+        block_values["Description"] = source["Description"]
+        clean = parse_block(block_values)
+        if clean["FinishedWidth"] * source["FinishedLength"] != clean["FinishedLength"] * source["FinishedWidth"]:
+            raise FieldError("Database", "QuiltBlock", detail=(
+                "Custom templates require proportional width and length; their aspect ratio cannot change."))
+        numerator, denominator = clean["FinishedWidth"], source["FinishedWidth"]
+
+        def resize(value):
+            return None if value is None else (value * numerator + denominator // 2) // denominator
+
+        timestamp = now()
+        with self._write_transaction():
+            self._block_draft(template_id, source["Revision"])
+            cursor = self.connection.execute(
+                "INSERT INTO QuiltBlock (BlockName, Description, FinishedWidth, FinishedLength, "
+                "Scale, SeamAllowance, Status, DateCreated, DateModified) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'Draft', ?, ?)", (*clean.values(), timestamp, timestamp))
+            block_id = cursor.lastrowid
+            rule = self.block_fabric_rule(template_id)
+            if rule["mode"] != "Legacy":
+                self.connection.execute("INSERT INTO BlockFabricRule VALUES (?, ?)", (block_id, rule["mode"]))
+            for part in self.block_parts(template_id):
+                dimensions = tuple(resize(part[name]) for name in
+                                   ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter"))
+                if any(value is not None and value <= 0 for value in dimensions):
+                    raise FieldError("Database", "QuiltBlock", detail="The requested size makes a part too small.")
+                dimension_names = ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")
+                part_values = {name: str(part[name]) if part[name] is not None else ""
+                               for name in ("PartName", "Shape", "PartColor", "NumberInBlock",
+                                            "MinimumColorValue", "MaximumColorValue")}
+                part_values.update({name: display_measurement(value) if value is not None else ""
+                                    for name, value in zip(dimension_names, dimensions)})
+                parse_part(part_values)
+                new_part = self.connection.execute(
+                    "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
+                    "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, MaximumColorValue) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (block_id, part["PartName"], part["Shape"], part["PartColor"], part["NumberInBlock"],
+                     *dimensions, part["MinimumColorValue"], part["MaximumColorValue"])).lastrowid
+                for placement in self.connection.execute(
+                        "SELECT * FROM BlockPartPlacement WHERE BlockPartID=? ORDER BY Instance", (part["ID"],)):
+                    new_placement = self.connection.execute(
+                        "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        (new_part, placement["Instance"], resize(placement["X"]), resize(placement["Y"]),
+                         placement["Rotation"], placement["Mirrored"])).lastrowid
+                    if placement["ID"] in rule["groups"]:
+                        self.connection.execute("INSERT INTO PlacementFabricGroup VALUES (?, ?)",
+                                                (new_placement, rule["groups"][placement["ID"]]))
+            issues = validate_layout(self.get_block(block_id), self.block_parts(block_id),
+                                     self.block_placements(block_id))
+            if issues:
+                raise FieldError("Database", "QuiltBlock", detail=" ".join(issues))
+            return block_id
 
     def create_block_template(self, name, values):
         if name not in BLOCK_TEMPLATES:
@@ -2281,7 +2385,8 @@ class Database:
                     f"SELECT 1 FROM {table} WHERE SetName = ? COLLATE NOCASE", (name,)).fetchone():
                 raise FieldError("DuplicateSet", "SetName")
             for record_id in ids:
-                {"Fabric": self.get_piece, "ErrorMessage": self.get_error, "QuiltBlock": self.get_block}[screen](record_id)
+                {"Fabric": self.get_piece, "ErrorMessage": self.get_error,
+                 "QuiltBlock": self.get_block, "Block Template": self.get_template}[screen](record_id)
             cursor = self.connection.execute(
                 f"INSERT INTO {table} (SetName, DateCreated) VALUES (?, ?)", (name, now()),
             )
