@@ -7,11 +7,20 @@ from tkinter import ttk
 from tkinter import font as tkfont
 from unittest.mock import patch
 
+from quilting.block_ui import display_part_measurement
 from quilting.database import Database
 from quilting.ui import Application, Form, RecordList
 from tests.test_blocks import block, part
 from tests.test_ui import descendants
 from tests.test_inventory import fabric
+
+
+class PartMeasurementTests(unittest.TestCase):
+    def test_rounds_up_to_eighth_without_changing_exact_values(self):
+        for value, expected in ((None, ""), (125000, "1/8"), (125001, "1/4"),
+                                (1000000, "1"), (1000001, "1 1/8")):
+            with self.subTest(value=value):
+                self.assertEqual(display_part_measurement(value), expected)
 
 
 @unittest.skipUnless(os.environ.get("DISPLAY") or os.name == "nt", "GUI tests require a display")
@@ -128,6 +137,38 @@ class BlockUITests(unittest.TestCase):
         rule = self.db.block_fabric_rule(block_id)
         self.assertEqual(rule["mode"], "Distinct")
         self.assertEqual(rule["groups"], {p["ID"]: "Same" for p in placements})
+        self.errors.assert_not_called()
+
+    def test_parts_listing_and_nested_fabric_rules_preserve_part_edits(self):
+        block_id = self.db.add_block(block())
+        part_id = self.db.save_block_part(
+            block_id, 1, part(PartWidth="5.000001", MinimumColorValue="2", MaximumColorValue="8"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Parts")
+        window = self.app.dialogs[-1]
+        listing = next(child for child in window.winfo_children() if isinstance(child, RecordList))
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        columns = listing.columns
+        values = listing.tree.item(str(part_id), "values")
+        self.assertEqual(values[columns.index("PartWidth")], "5 1/8")
+        self.assertEqual(values[columns.index("MinimumColorValue")], "2")
+        self.assertEqual(values[columns.index("MaximumColorValue")], "8")
+        self.assertEqual(listing.tree.heading("NumberInBlock")["text"], "Count")
+        self.assertIn("rounded to 1/8 inch", listing.heading.cget("text"))
+        listing.tree.selection_set(str(part_id))
+        self.root.update()
+        self.assertEqual(form.variables["PartWidth"].get(), "5.000001")
+        form.variables["PartName"].set("Changed")
+        self.click(window, "Fabric Rules")
+        rules = self.app.dialogs[-1]
+        chooser = next(widget for widget in descendants(rules) if isinstance(widget, ttk.Combobox))
+        chooser.set("Grouped")
+        self.click(rules, "Save Selection and Return")
+        self.assertEqual(form.variables["PartName"].get(), "Changed")
+        self.click(window, "Update")
+        saved = self.db.block_parts(block_id)[0]
+        self.assertEqual((saved["PartName"], saved["PartWidth"]), ("Changed", 5_000_001))
+        self.assertEqual(self.db.block_fabric_rule(block_id)["mode"], "Grouped")
         self.errors.assert_not_called()
 
     def test_spiral_parts_allow_user_to_edit_center_value_range(self):

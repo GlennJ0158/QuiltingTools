@@ -22,6 +22,13 @@ def display_scale(value):
     return format(Decimal(value), "f")
 
 
+def display_part_measurement(value):
+    if value is None:
+        return ""
+    eighth = UNITS_PER_INCH // 8
+    return display_fractional_measurement(((value + eighth - 1) // eighth) * eighth)
+
+
 def draw_block_sketch(canvas, block, parts, placements):
     scale = float(Decimal(block["Scale"]) / 100)
     width = block["FinishedWidth"] / UNITS_PER_INCH * scale
@@ -318,7 +325,16 @@ class BlockScreenMixin:
         self.watch_dialog(window, form)
         controls = ttk.Frame(window, padding=4)
         controls.pack(fill="x")
-        listing = RecordList(window, ("ID", "PartName", "Shape", "PartColor", "NumberInBlock"))
+        measurements = ("SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength")
+        listing = RecordList(
+            window,
+            ("ID", "PartName", "Shape", "PartColor", "MinimumColorValue", "MaximumColorValue",
+             *measurements, "NumberInBlock"),
+            formatters={name: display_part_measurement for name in measurements},
+        )
+        for name, title in (("MinimumColorValue", "Min Color"), ("MaximumColorValue", "Max Val"),
+                            ("NumberInBlock", "Count")):
+            listing.tree.heading(name, text=title)
         listing.pack(fill="both", expand=True)
         previous_selection = ()
 
@@ -326,7 +342,8 @@ class BlockScreenMixin:
             nonlocal previous_selection
             previous_selection = ()
             rows = self.db.block_parts(block_id)
-            listing.fill(rows, "part definitions", (("ID", "asc"),))
+            listing.fill(rows, "part definitions", (("ID", "asc"),),
+                         "    Size values are rounded to 1/8 inch for display. Actual value may be different")
             form.defaults()
             self.dialog_forms[window] = (form, form.values())
 
@@ -383,7 +400,7 @@ class BlockScreenMixin:
 
         listing.tree.bind("<<TreeviewSelect>>", self.command(select))
         for label, action in (("Add", lambda: save()), ("Update", lambda: save(True)), ("Delete", delete),
-                              ("Clear", clear), ("Close", close)):
+                              ("Clear", clear), ("Fabric Rules", self.open_fabric_rules), ("Close", close)):
             self.button(controls, label, action)
         window.protocol("WM_DELETE_WINDOW", self.command(close))
         window.bind("<Escape>", lambda _: self.command(close)())

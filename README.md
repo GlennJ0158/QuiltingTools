@@ -236,6 +236,9 @@ vertex. Right triangles must satisfy the Pythagorean relationship within a
 relative tolerance of 0.000001; isosceles triangles require equal entered sides.
 Circles and semicircles use a diameter; the semicircle occupies the upper half
 of its diameter's circle. Choose a controlled sketch color.
+The Parts list shows all dimensions, color-value limits and Count; sizes are
+rounded up to the nearest 1/8 inch for display only. Editing and calculations use
+the actual stored values. **Fabric Rules** is also available from Parts.
 
 **Sketch** shows every part instance using finished dimensions; choose an instance
 and save its unscaled position from the top left of the block, rotation in whole

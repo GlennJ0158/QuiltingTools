@@ -68,7 +68,9 @@ SCREEN_HELP = {
                    "their saved layouts. Scale changes finished dimensions, not seam allowance."),
     "Block Parts": ("Maintain a block's part definitions.", "Choose one supported shape and enter its "
                     "finished dimensions, color and number per block. Triangle a is the horizontal base; "
-                    "b and c meet its left and right ends. Circles and semicircles use diameter."),
+                    "b and c meet its left and right ends. Circles and semicircles use diameter. "
+                    "The list rounds sizes up to 1/8 inch for display only. Fabric Rules edits "
+                    "the block's placement grouping."),
     "Block Sketch": ("Arrange each part instance.", "Choose a part instance, enter its unscaled base "
                      "position, rotation and mirror setting, then Save Placement. The displayed sketch "
                      "uses the block scale. Approval requires no overlap, gaps or out-of-bounds areas."),
@@ -596,7 +598,8 @@ SCREEN_COLUMNS = {
     "Eligible Fabrics": ("ID", "FabricName", "Color", "ColorValue", "UsableWidth", "UsableLength",
                          "Assigned", "Eligibility"),
     "QuiltBlock": BLOCK_COLUMNS,
-    "Block Parts": ("ID", "PartName", "Shape", "PartColor", "NumberInBlock"),
+    "Block Parts": ("ID", "PartName", "Shape", "PartColor", "MinimumColorValue", "MaximumColorValue",
+                    "SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength", "NumberInBlock"),
     "ErrorMessage": ERROR_COLUMNS,
     "Fabric": LIST_COLUMNS,
     "DropDown": DROPDOWN_COLUMNS,
@@ -614,7 +617,7 @@ SCREEN_BUTTONS = {
     "QuiltBlock": ("Add", "Update", "Create from Template", "Create", "Cancel", "Delete", "Clear",
                    "New Version", "Parts", "Sketch", "Fabric Rules", "Approve",
                    "Select Highlighted", "Filter", "Set Selection", "Sort", "Reset Selection", "Refresh"),
-    "Block Parts": ("Add", "Update", "Delete", "Clear", "Close"),
+    "Block Parts": ("Add", "Update", "Delete", "Clear", "Fabric Rules", "Close"),
     "Block Sketch": ("Save Placement", "Print Sketch", "Close"),
     "Fabric Rules": ("Apply Group", "Save Selection and Return", "Cancel"),
     "Compare Block Sketches": ("Close",),
