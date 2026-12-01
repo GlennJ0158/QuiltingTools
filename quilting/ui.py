@@ -559,7 +559,8 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
         if name == "Fabric":
             self.refresh()
         elif name == "DropDown":
-            self.refresh_dropdowns()
+            self.dropdown_form.variables["TableName"].set(ALL_DROPDOWN_ROWS)
+            self.dropdown_table_changed()
         elif name == "Quilt Backs":
             self.refresh_back_stock()
             self.refresh_backs()
@@ -1127,11 +1128,13 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
         ))
         fields = (
             Field("TableName", "choice", choices=(*self.dropdown_owner_fields, ALL_DROPDOWN_ROWS),
-                  default="FabricPiece"),
-            Field("FieldName", "choice", choices=all_fields, default="FabricName"),
+                  default=ALL_DROPDOWN_ROWS),
+            Field("FieldName", "choice", choices=all_fields),
             Field("ListItem"),
-            Field("Def", "choice", choices=("", "Set Default", "Clear Default", "Ignore for Update")),
-            Field("Use", "choice", choices=("", "Set Use", "Clear Use", "Ignore for Update")),
+            Field("Def", "choice", choices=("", "Set Default", "Clear Default", "Ignore for Update"),
+                  default="Clear Default"),
+            Field("Use", "choice", choices=("", "Set Use", "Clear Use", "Ignore for Update"),
+                  default="Set Use"),
         )
         ttk.Label(window, text="Choose a database table or screen, then a field or button, "
                   "or choose Show Everything. "
@@ -1231,8 +1234,8 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
         self.dropdown_row = None
         self.dropdown_selection = ()
         self.dropdown_list.tree.selection_remove(self.dropdown_list.tree.selection())
-        for name in ("ListItem", "Def", "Use"):
-            self.dropdown_form.variables[name].set("")
+        for name, value in (("ListItem", ""), ("Def", "Clear Default"), ("Use", "Set Use")):
+            self.dropdown_form.variables[name].set(value)
         self.dropdown_initial = self.dropdown_form.values()
 
     def on_dropdown_select(self):
@@ -1694,11 +1697,13 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
             raise FieldError("NoHighlight", "QuiltBackPlan")
         window = self.dialog("Quilt Back Sketch", "Quilt Backs")
         window.geometry("1000x700")
+        ttk.Label(window, text="Labels: panel number", padding=(8, 4)).pack(anchor="w")
         canvas = tk.Canvas(window, background="white", highlightthickness=0)
         canvas.pack(fill="both", expand=True, padx=12, pady=12)
         self.root.update_idletasks()
         scale = min(780 / layout.target_width, 500 / layout.target_length)
         offset_x, offset_y = 20, 20
+        rectangles = []
         for panel in layout.panels:
             x = offset_x + panel.x * scale
             y = offset_y + panel.y * scale
@@ -1706,17 +1711,33 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
             height = panel.finished_length * scale
             canvas.create_rectangle(
                 x, y, x + width, y + height,
-                fill=PALETTE.get(panel.palette_color, PALETTE["Gray"]), outline="#222", width=2,
+                fill=PALETTE.get(panel.palette_color, PALETTE["Gray"]), outline="",
             )
-            canvas.create_text(x + width / 2, y + height / 2, text=f"Part {panel.number}")
+            rectangles.append((panel, x, y, width, height))
+        for _, x, y, width, height in rectangles:
+            canvas.create_rectangle(x, y, x + width, y + height, outline="black", width=4)
+            canvas.create_rectangle(x, y, x + width, y + height, outline="white", width=2)
+        for panel, x, y, width, height in rectangles:
+            text = canvas.create_text(x + width / 2, y + height / 2, text=f"Part {panel.number}",
+                                      fill="black", font=("TkDefaultFont", 11, "bold"))
+            left, top, right, bottom = canvas.bbox(text)
+            badge = canvas.create_rectangle(left - 3, top - 2, right + 3, bottom + 2,
+                                            fill="#fffde7", outline="black")
+            canvas.tag_lower(badge, text)
             if panel.grain_axis == "x":
-                canvas.create_line(x + width * .3, y + height * .7,
-                                   x + width * .7, y + height * .7, arrow=tk.LAST, width=3)
+                coords = (x + width * .3, y + height * .7, x + width * .7, y + height * .7)
             elif panel.grain_axis == "y":
-                canvas.create_line(x + width * .7, y + height * .3,
-                                   x + width * .7, y + height * .7, arrow=tk.LAST, width=3)
+                coords = (x + width * .7, y + height * .3, x + width * .7, y + height * .7)
             else:
-                canvas.create_text(x + width / 2, y + height * .72, text="Grain unknown")
+                coords = None
+                text = canvas.create_text(x + width / 2, y + height * .72, text="Grain unknown")
+                left, top, right, bottom = canvas.bbox(text)
+                badge = canvas.create_rectangle(left - 2, top - 1, right + 2, bottom + 1,
+                                                fill="#fffde7", outline="black")
+                canvas.tag_lower(badge, text)
+            if coords:
+                canvas.create_line(*coords, arrow=tk.LAST, fill="white", width=5)
+                canvas.create_line(*coords, arrow=tk.LAST, fill="black", width=2)
         legend = "   ".join(
             f"Part {panel.number}: {panel.palette_color} = {display_fabric_name(panel.source_name, panel.source_id)} "
             f"({panel.source_color or 'no color recorded'}); grain {panel.grain_axis or 'unknown'}"
@@ -1880,6 +1901,7 @@ class Application(BlockScreenMixin, QuiltScreenMixin):
             "and check allocations before cutting.</p>"
             f"<p>Assembly order: {assembly_order}. "
             "Join adjacent edges using the stated uniform seam allowance.</p>"
+            "<p>Labels: panel number</p>"
             f"{layout_svg(layout)}{escaped_legend(layout)}"
             '<button onclick="window.print()">Print</button>'
             '<script>window.addEventListener("load",()=>window.print());</script></body></html>'

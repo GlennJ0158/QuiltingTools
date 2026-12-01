@@ -433,6 +433,25 @@ class BlockUITests(unittest.TestCase):
         self.assertIn("~5 9/16 x 10 1/2", report)
         self.assertIn("~ marks cut dimensions rounded up", report)
         self.assertIn("Parts overlap", report)
+        self.assertIn("Labels: part ID / instance number", report)
+        self.assertIn('fill="#fffde7"', report)
+        self.assertIn('stroke="white" stroke-width="2"', report)
+        self.errors.assert_not_called()
+
+    def test_dark_block_sketch_has_contrasting_boundaries_and_labels(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartColor="Black"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        canvas = next(widget for widget in descendants(window) if isinstance(widget, tk.Canvas))
+        items = canvas.find_all()
+        self.assertTrue(any(canvas.type(item) == "polygon" and canvas.itemcget(item, "outline") == "white"
+                            for item in items))
+        self.assertTrue(any(canvas.type(item) == "rectangle" and canvas.itemcget(item, "fill") == "#fffde7"
+                            for item in items))
+        self.assertTrue(any("part ID / instance" in widget.cget("text") for widget in descendants(window)
+                            if isinstance(widget, ttk.Label)))
         self.errors.assert_not_called()
 
     def test_compare_selected_sketches_without_editing_blocks(self):

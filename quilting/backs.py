@@ -257,33 +257,45 @@ def layout_svg(layout):
         f'{length + 2*gutter:.1f}">',
         '<rect width="100%" height="100%" fill="white"/>',
     ]
+    outlines, labels = [], []
     for panel in layout.panels:
         x, y = gutter + panel.x * scale, gutter + panel.y * scale
         w, h = panel.finished_width * scale, panel.finished_length * scale
         color = PALETTE.get(panel.palette_color, PALETTE["Gray"])
         parts.append(
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" '
-            f'fill="{color}" stroke="#222" stroke-width="2"/>'
+            f'fill="{color}"/>'
         )
-        text_color = "#fff" if panel.palette_color in ("Black", "Blue", "Purple", "Brown") else "#222"
+        outlines.append((x, y, w, h))
+        labels.append((panel, x, y, w, h))
+    for x, y, w, h in outlines:
+        for color, stroke_width in (("black", 4), ("white", 2)):
+            parts.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" '
+                         f'fill="none" stroke="{color}" stroke-width="{stroke_width}"/>')
+    for panel, x, y, w, h in labels:
+        text = f"Part {panel.number}"
+        badge_width = len(text) * 9 + 8
+        parts.append(f'<rect x="{x + w/2 - badge_width/2:.1f}" y="{y + h/2 - 10:.1f}" '
+                     f'width="{badge_width}" height="20" fill="#fffde7" stroke="black"/>')
         parts.append(
             f'<text x="{x + w/2:.1f}" y="{y + h/2:.1f}" text-anchor="middle" '
-            f'fill="{text_color}" font-family="sans-serif" font-size="14">'
-            f'Part {panel.number}</text>'
+            f'dominant-baseline="central" fill="#111" font-family="sans-serif" '
+            f'font-size="14" font-weight="bold">{text}</text>'
         )
         if panel.grain_axis:
             if panel.grain_axis == "x":
                 x1, y1, x2, y2 = x + w * .30, y + h * .70, x + w * .70, y + h * .70
             else:
                 x1, y1, x2, y2 = x + w * .70, y + h * .30, x + w * .70, y + h * .70
-            parts.append(
-                f'<path d="M{x1:.1f},{y1:.1f} L{x2:.1f},{y2:.1f}" stroke="#111" '
-                'stroke-width="3" marker-end="url(#arrow)"/>'
-            )
+            parts.append(f'<path d="M{x1:.1f},{y1:.1f} L{x2:.1f},{y2:.1f}" '
+                         'stroke="white" stroke-width="5"/>')
+            parts.append(f'<path d="M{x1:.1f},{y1:.1f} L{x2:.1f},{y2:.1f}" stroke="#111" '
+                         'stroke-width="2" marker-end="url(#arrow)"/>')
         else:
             parts.append(
                 f'<text x="{x + w/2:.1f}" y="{y + h*.7:.1f}" text-anchor="middle" '
-                'fill="#111" font-family="sans-serif" font-size="14">Grain unknown</text>'
+                'fill="#111" stroke="white" stroke-width="3" paint-order="stroke" '
+                'font-family="sans-serif" font-size="14">Grain unknown</text>'
             )
     parts.append(
         '<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" '

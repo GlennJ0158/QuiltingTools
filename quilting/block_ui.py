@@ -36,15 +36,25 @@ def draw_block_sketch(canvas, block, parts, placements):
     canvas.delete("all")
     factor = min((max(canvas.winfo_width(), 100) - 30) / width,
                  (max(canvas.winfo_height(), 100) - 30) / length)
-    canvas.create_rectangle(15, 15, 15 + width * factor, 15 + length * factor, outline="black")
+    outlines, labels = [], []
     for placement in placements:
         part = parts[placement["BlockPartID"]]
         geom = placed_shape(part, placement, scale)
         points = [coord for x, y in geom.exterior.coords for coord in (15 + x * factor, 15 + y * factor)]
-        canvas.create_polygon(*points, fill=part["PartColor"].lower(), outline="black")
+        canvas.create_polygon(*points, fill=part["PartColor"].lower(), outline="")
         center = geom.representative_point()
-        canvas.create_text(15 + center.x * factor, 15 + center.y * factor,
-                           text=f"{part['ID']}/{placement['Instance']}")
+        outlines.append(points)
+        labels.append((15 + center.x * factor, 15 + center.y * factor,
+                       f"{part['ID']}/{placement['Instance']}"))
+    for points in outlines:
+        canvas.create_polygon(*points, fill="", outline="black", width=4)
+        canvas.create_polygon(*points, fill="", outline="white", width=2)
+    for x, y, label in labels:
+        text = canvas.create_text(x, y, text=label, fill="black", font=("TkDefaultFont", 11, "bold"))
+        left, top, right, bottom = canvas.bbox(text)
+        badge = canvas.create_rectangle(left - 3, top - 2, right + 3, bottom + 2,
+                                        fill="#fffde7", outline="black")
+        canvas.tag_lower(badge, text)
 
 
 class BlockScreenMixin:
@@ -525,6 +535,7 @@ class BlockScreenMixin:
         scale = float(Decimal(block["Scale"]) / 100)
         width = block["FinishedWidth"] / UNITS_PER_INCH * scale
         length = block["FinishedLength"] / UNITS_PER_INCH * scale
+        ttk.Label(window, text="Labels: part ID / instance number", padding=(8, 4)).pack(anchor="w")
         canvas = tk.Canvas(window, width=600, height=450, background="white")
         canvas.pack(fill="both", expand=True)
         self.attach_help(canvas, "BlockSketch")
@@ -620,7 +631,7 @@ class BlockScreenMixin:
             placements = self.db.block_placements(block_id)
             issues = validate_layout(current, list(parts.values()), placements)
             factor = min(700 / width, 500 / length)
-            svg = []
+            svg, outlines, labels = [], [], []
             lines = []
             cutting_outlines = []
             for p in placements:
@@ -628,10 +639,10 @@ class BlockScreenMixin:
                 geom = placed_shape(part, p, scale)
                 points = " ".join(f"{x * factor:.4f},{y * factor:.4f}" for x, y in geom.exterior.coords)
                 color = part["PartColor"].lower()
-                svg.append(f'<polygon points="{points}" fill="{color}" stroke="black"/>')
+                svg.append(f'<polygon points="{points}" fill="{color}"/>')
+                outlines.append(points)
                 center = geom.representative_point()
-                svg.append(f'<text x="{center.x * factor:.4f}" y="{center.y * factor:.4f}" '
-                           f'text-anchor="middle">{part["ID"]}/{p["Instance"]}</text>')
+                labels.append((center.x * factor, center.y * factor, f'{part["ID"]}/{p["Instance"]}'))
                 cut = cutting_shape(part, scale, current["SeamAllowance"])
                 x1, y1, x2, y2 = cut.bounds
                 offset_points = " ".join(
@@ -646,11 +657,21 @@ class BlockScreenMixin:
                 cut_length = display_fractional_measurement(Decimal(str(y2 - y1)) * UNITS_PER_INCH, round_up=True)
                 lines.append(f'{part["PartName"]} ({part["ID"]}/{p["Instance"]}, {part["Shape"]}, '
                              f'{part["PartColor"]}): cut outline bounding size {cut_width} x {cut_length} in')
+            for points in outlines:
+                svg.append(f'<polygon points="{points}" fill="none" stroke="black" stroke-width="4"/>')
+                svg.append(f'<polygon points="{points}" fill="none" stroke="white" stroke-width="2"/>')
+            for x, y, label in labels:
+                badge_width = max(34, len(label) * 9 + 8)
+                svg.append(f'<rect x="{x - badge_width / 2:.4f}" y="{y - 10:.4f}" '
+                           f'width="{badge_width}" height="20" fill="#fffde7" stroke="black"/>')
+                svg.append(f'<text x="{x:.4f}" y="{y:.4f}" text-anchor="middle" '
+                           f'dominant-baseline="central" font-size="14" font-weight="bold">{label}</text>')
             report = ('<!doctype html><html><head><meta charset="utf-8"><title>Block sketch</title>'
                       '<style>body{font-family:sans-serif}pre{white-space:pre-wrap}'
                       '@media print{button{display:none}}</style></head><body>'
                       f'<h1>{escape(current["BlockName"])}</h1>'
                       f'<p>{escape("; ".join(issues) if issues else "Layout is valid.")}</p>'
+                      '<p>Labels: part ID / instance number</p>'
                       '<p>~ marks cut dimensions rounded up to 1/16 in.</p>'
                       '<button onclick="window.print()">Print</button>'
                       f'<svg xmlns="http://www.w3.org/2000/svg" width="{width * factor}" '
@@ -701,6 +722,7 @@ class BlockScreenMixin:
                 cards, text=f"{block['BlockName']} (ID {block_id}, revision {block['Revision']}, {block['Status']})",
                 padding=4)
             card.grid(row=index // 3, column=index % 3, sticky="nw", padx=4, pady=4)
+            ttk.Label(card, text="Labels: part ID / instance number").pack(anchor="w")
             sketch = tk.Canvas(card, width=280, height=220, background="white")
             sketch.pack()
             self.attach_help(sketch, "BlockSketch")

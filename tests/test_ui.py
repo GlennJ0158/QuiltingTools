@@ -73,6 +73,12 @@ class ScreenTests(unittest.TestCase):
     def dialog(self):
         return next(widget for widget in self.root.winfo_children() if isinstance(widget, tk.Toplevel))
 
+    def select_dropdown_table(self, name="FabricPiece"):
+        form = self.app.dropdown_form
+        form.variables["TableName"].set(name)
+        form.widgets["TableName"].event_generate("<<ComboboxSelected>>")
+        self.root.update()
+
     def add_piece(self, **overrides):
         self.app.clear()
         self.app.form.assign(fabric(**overrides))
@@ -800,6 +806,7 @@ class ScreenTests(unittest.TestCase):
     def test_fabric_pattern_name_in_dropdown_and_help_maintenance(self):
         self.db.add_dropdown_item("FabricPattern", "Floral")
         self.app.show_screen("DropDown")
+        self.select_dropdown_table()
         form = self.app.dropdown_form
         self.assertIn("Fabric Pattern", form.widgets["FieldName"].cget("values"))
         form.variables["FieldName"].set("Fabric Pattern")
@@ -827,6 +834,7 @@ class ScreenTests(unittest.TestCase):
         piece_id = self.add_piece(Color="Blue")
         self.db.add_dropdown_item("Color", "Red")
         self.app.open_dropdowns()
+        self.select_dropdown_table()
         window = self.app.dropdown_page
         form = self.app.dropdown_form
         form.variables["FieldName"].set("Color")
@@ -870,14 +878,36 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(self.app.form.variables["Color"].get(), "Sage")
         self.errors.assert_not_called()
 
+    def test_dropdown_navigation_and_add_defaults(self):
+        self.app.show_screen("DropDown")
+        form = self.app.dropdown_form
+        self.assertEqual(form.values()["TableName"], ALL_DROPDOWN_SCOPE[0])
+        self.assertEqual(form.values()["Def"], "Clear Default")
+        self.assertEqual(form.values()["Use"], "Set Use")
+        form.variables["TableName"].set("FabricPiece")
+        form.widgets["TableName"].event_generate("<<ComboboxSelected>>")
+        form.variables["FieldName"].set("Color")
+        form.widgets["FieldName"].event_generate("<<ComboboxSelected>>")
+        form.variables["ListItem"].set("Test color")
+        self.click(self.app.dropdown_page, "Add")
+        item = next(row for row in self.db.dropdown_rows("Color") if row["ListItem"] == "Test color")
+        self.assertEqual((item["Def"], item["Use"]), (0, 1))
+        self.assertEqual((form.values()["Def"], form.values()["Use"]), ("Clear Default", "Set Use"))
+        self.app.show_screen("Fabric")
+        self.app.show_screen("DropDown")
+        self.assertEqual(form.values()["TableName"], ALL_DROPDOWN_SCOPE[0])
+        self.errors.assert_not_called()
+
     def test_dropdown_add_update_delete_and_multiple_default_warning(self):
         warning = patch("quilting.ui.messagebox.showwarning").start()
         self.app.open_dropdowns()
+        self.select_dropdown_table()
         form = self.app.dropdown_form
         form.variables["FieldName"].set("Color")
         form.widgets["FieldName"].event_generate("<<ComboboxSelected>>")
         self.root.update()
         form.variables["ListItem"].set("Blue")
+        form.variables["Def"].set("")
         self.click(self.app.dropdown_page, "Add")
         self.assertEqual(self.errors.call_count, 1)
         form.variables["Def"].set("Set Default")
@@ -906,6 +936,7 @@ class ScreenTests(unittest.TestCase):
         self.db.add_dropdown_item("Color", "Blue")
         self.db.add_dropdown_item("Color", "Sage")
         self.app.open_dropdowns()
+        self.select_dropdown_table()
         form = self.app.dropdown_form
         form.variables["FieldName"].set("Color")
         form.widgets["FieldName"].event_generate("<<ComboboxSelected>>")
@@ -1618,6 +1649,7 @@ class ScreenTests(unittest.TestCase):
 
     def test_dropdown_screen_shows_protection_and_limits_supported_keys(self):
         self.app.show_screen("DropDown")
+        self.select_dropdown_table()
         self.assertEqual(tuple(field.name for field in self.app.dropdown_form.fields),
                          ("TableName", "FieldName", "ListItem", "Def", "Use"))
         self.app.dropdown_form.variables["FieldName"].set("Color")
@@ -1655,6 +1687,7 @@ class ScreenTests(unittest.TestCase):
     def test_protected_default_change_requires_warning_confirmation(self):
         warning = patch("quilting.ui.messagebox.showwarning").start()
         self.app.open_dropdowns()
+        self.select_dropdown_table()
         form = self.app.dropdown_form
         form.variables["FieldName"].set("Status")
         form.widgets["FieldName"].event_generate("<<ComboboxSelected>>")

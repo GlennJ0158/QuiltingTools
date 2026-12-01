@@ -250,6 +250,8 @@ report at a new filename and opens the browser print dialog.
 To compare saved layouts side by side, highlight multiple block rows (Ctrl-click
 or Shift-click) and choose **Sketch**. Scroll to see additional blocks; close the
 comparison and select one block to edit its placements.
+Sketch labels show the part ID followed by its instance number. Pale labels
+and contrasting outlines remain visible on dark colors.
 
 **Fabric Rules** controls how each block copy uses fabric. **Legacy** preserves
 the original unrestricted packing behavior. **Distinct** tries to use a different
@@ -367,11 +369,12 @@ warning), or cancel. Clearing the other defaults and saving the item are atomic.
 The same choice is available when setting a default in DropDown maintenance.
 
 Open **DropDown** from the navigation bar and choose a supported table or screen,
-then its **Field Name**. Choose **Show Everything** in Table Name to view all
+then its **Field Name**. **Show Everything** is selected on navigation and shows all
 dropdown rows, including inactive items; Field Name is disabled in this view.
 You can update or delete a highlighted row there, but adding requires a specific
 table and field. Enter a **List Item**
-and choose **Set Default** or **Clear Default**, and **Set Use** or **Clear Use**,
+and choose **Set Default** or **Clear Default**, and **Set Use** or **Clear Use**
+(initially **Clear Default** and **Set Use**),
 then choose **Add**. Highlight a row to **Update** or **Delete** it; on update,
 each flag may be left unchanged with **Ignore for Update**. Blank List Item on update
 leaves its value unchanged. Delete requires confirmation and removes the item from

@@ -43,6 +43,8 @@ class QuiltBackPlanningTests(unittest.TestCase):
         self.assertEqual(palette_suggestion("navy"), "Blue")
         self.assertIn(PALETTE["Blue"], layout_svg(layout))
         self.assertIn("marker-end", layout_svg(layout))
+        self.assertIn('fill="#fffde7"', layout_svg(layout))
+        self.assertIn('stroke="white" stroke-width="2"', layout_svg(layout))
         self.assertEqual(ratio_label(layout.ratio_tier), "20% target met")
 
     def test_legend_rounds_cut_up_but_finished_and_origin_to_nearest(self):
