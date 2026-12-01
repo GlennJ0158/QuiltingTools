@@ -112,6 +112,17 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(self.app.block_list.tree.selection(), (str(self.app.block_id),))
         self.errors.assert_not_called()
 
+    def test_quilt_approved_block_choices_refresh_from_defined_blocks(self):
+        block_id = self.db.create_block_template("Four Patch", block())
+        self.app.show_screen("Quilt")
+        self.assertNotIn(block_id, self.app.approved_blocks.values())
+        self.db.approve_block(block_id, 1)
+        self.app.show_screen("QuiltBlock")
+        self.app.show_screen("Quilt")
+        self.assertIn(block_id, self.app.approved_blocks.values())
+        self.assertNotIn("Add Item", self.app.quilt_form.widgets["ApprovedBlock"].cget("values"))
+        self.errors.assert_not_called()
+
     def test_edit_fabric_rules_per_placement(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part())
