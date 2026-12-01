@@ -130,14 +130,18 @@ class QuiltScreenMixin:
             self.quilt_form.variables["PartColor"].set("")
             self.quilt_initial["PartColor"] = ""
         assigned = self.db.quilt_part_fabrics(quilt_id)
+        placement_assignments = self.db.quilt_placement_fabrics(quilt_id)
         unmapped = sorted(set(colors) - {mapping["PartColor"] for mapping in mappings})
-        unassigned = [f"{part['PartName']} (ID {part['ID']})" for part in parts if part["ID"] not in assigned]
+        part_lookup = {part["ID"]: part for part in parts}
+        unassigned = [f"{part_lookup[p['BlockPartID']]['PartName']} ({p['BlockPartID']}/{p['Instance']})"
+                      for use in uses for p in self.db.block_placements(use["ID"])
+                      if p["BlockPartID"] not in assigned and p["ID"] not in placement_assignments]
         self.quilt_summary.configure(text="Blocks: " + (", ".join(
             f"{r['BlockName']} (ID {r['ID']}): {r['Quantity']}" for r in uses) or "none")
             + "\nColor mappings: " + (", ".join(
                 f"{r['PartColor']} -> {r['InventoryColor']}" for r in mappings) or "none")
             + "\nUnmapped colors: " + (", ".join(unmapped) or "none")
-            + "\nParts without fabric assignments (any matching fabric may be used): "
+            + "\nPositions without fabric assignments (any matching fabric may be used): "
             + (", ".join(unassigned) or "none"))
         self.quilt_plan_choices = {
             f"Plan {plan['ID']} / quilt revision {plan['QuiltRevision']} / {plan['DateCreated']}": plan["ID"]
@@ -201,6 +205,9 @@ class QuiltScreenMixin:
             raise FieldError("Database", "ApprovedBlock",
                              detail="Add this block to the quilt with Set Block Quantity first.")
         self.quilt_initial["ApprovedBlock"] = self.quilt_form.values()["ApprovedBlock"]
+        if self.db.block_fabric_rule(block_id)["mode"] != "Legacy":
+            self.show_group_eligible_fabrics(quilt_id, block_id)
+            return
         revision = self.quilt_revision
         parts = self.db.block_parts(block_id)
         block = self.db.get_block(block_id)
@@ -303,6 +310,129 @@ class QuiltScreenMixin:
         window.protocol("WM_DELETE_WINDOW", cancel)
         window.bind("<Escape>", lambda _: cancel())
 
+    def show_group_eligible_fabrics(self, quilt_id, block_id):
+        from .ui import Form, RecordList
+
+        revision = self.quilt_revision
+        parts = {part["ID"]: part for part in self.db.block_parts(block_id)}
+        placements = self.db.block_placements(block_id)
+        rule = self.db.block_fabric_rule(block_id)
+        grouped = {}
+        for placement in placements:
+            group = rule["groups"].get(placement["ID"])
+            key = ("group", group.casefold()) if group else ("placement", placement["ID"])
+            grouped.setdefault(key, []).append(placement)
+        choices = {}
+        for (kind, _), members in grouped.items():
+            if kind == "group":
+                name = rule["groups"][members[0]["ID"]]
+                label = f"Group: {name} ({len(members)} position(s))"
+            else:
+                member = members[0]
+                part = parts[member["BlockPartID"]]
+                label = f"Ungrouped: {part['PartName']} (part {part['ID']}/{member['Instance']})"
+            choices[label] = members
+        original = {key: set(ids) for key, ids in self.db.quilt_placement_fabrics(quilt_id, block_id).items()}
+        assigned = {key: set(ids) for key, ids in original.items()}
+        window = self.dialog("Eligible Fabrics", "Eligible Fabrics")
+        window.geometry("1100x650")
+        self.dialog_dirty[window] = lambda: assigned != original
+        ttk.Label(window, text="Choose a group or ungrouped position. Assigning pieces to a group applies "
+                  "the restriction to all its positions. A group uses one fabric name, not necessarily one "
+                  "physical piece. No assignment permits any otherwise matching fabric. Color mappings, "
+                  "value ranges, availability and cutting fit still apply.", wraplength=950, padding=8).pack(anchor="w")
+        form = Form(window, (Field("BlockPartChoice", "choice", choices=tuple(choices), width=85),), columns=1)
+        form.pack(fill="x")
+        detail = ttk.Label(window, text="", wraplength=1000, padding=4)
+        detail.pack(anchor="w")
+        listing = RecordList(window, ("ID", "FabricName", "Color", "ColorValue", "UsableWidth", "UsableLength",
+                                      "Assigned", "Eligibility"))
+        listing.pack(fill="both", expand=True)
+
+        def refresh():
+            members = choices[form.variables["BlockPartChoice"].get()]
+            member_parts = [parts[member["BlockPartID"]] for member in members]
+            member_sets = [assigned.get(member["ID"], set()) for member in members]
+            saved_ids = set().union(*member_sets)
+            current = {row["ID"]: row for row in self.available_inventory()}
+            rows = {row["ID"]: row for row in current.values()
+                    if any(matches_color_value(part, row) for part in member_parts)}
+            for piece_id in saved_ids - set(rows):
+                rows[piece_id] = self.db.get_piece(piece_id)
+            mappings = {}
+            for row in self.db.quilt_mappings(quilt_id):
+                mappings.setdefault(row["PartColor"], set()).add(row["InventoryColor"].casefold())
+            decorated = []
+            for row in rows.values():
+                count = sum(row["ID"] in values for values in member_sets)
+                reason = ("Outside available Fabric working selection" if row["ID"] not in current
+                          else "Color and value match no position"
+                          if not row["Color"] or not any(
+                              matches_color_value(part, row) and
+                              row["Color"].casefold() in mappings.get(part["PartColor"], set())
+                              for part in member_parts)
+                          else "Matches some positions; others may need different pieces"
+                          if not all(matches_color_value(part, row) and
+                                     row["Color"].casefold() in mappings.get(part["PartColor"], set())
+                                     for part in member_parts)
+                          else "Color and value match; fit checked during planning")
+                decorated.append({**row, "Assigned": "Yes" if count == len(members) else
+                                  "Some" if count else "", "Eligibility": reason})
+            detail.configure(text=f"{len(members)} position(s); {len(saved_ids)} assigned piece(s). "
+                             "'Some' identifies an existing assignment that applies to only part of the group.")
+            listing.fill(decorated, "fabric pieces", self.sort)
+
+        def change_assignment(add):
+            choice = form.variables["BlockPartChoice"].get()
+            if choice not in choices:
+                raise FieldError("Required", "BlockPartChoice")
+            members = choices[choice]
+            ids = {int(value) for value in listing.tree.selection()}
+            if not ids:
+                raise FieldError("NoHighlight", "Fabric")
+            current = {row["ID"]: row for row in self.available_inventory()}
+            if add and any(piece_id not in current or not any(
+                    matches_color_value(parts[member["BlockPartID"]], current[piece_id])
+                    for member in members) for piece_id in ids):
+                raise FieldError("Database", "Fabric", detail="Assign only available pieces matching at least "
+                                 "one position's color value range.")
+            for member in members:
+                placement_id = member["ID"]
+                if add:
+                    assigned.setdefault(placement_id, set()).update(ids)
+                else:
+                    assigned.setdefault(placement_id, set()).difference_update(ids)
+                    if not assigned[placement_id]:
+                        assigned.pop(placement_id)
+            refresh()
+
+        def cancel():
+            if assigned != original and not messagebox.askyesno(
+                    "Unsaved Changes", "Discard unsaved fabric assignments?", parent=window):
+                return
+            window.destroy()
+
+        def save():
+            if assigned != original:
+                self.db.save_quilt_placement_fabrics(quilt_id, revision, block_id, assigned)
+                self.load_quilt(quilt_id)
+            window.destroy()
+
+        form.widgets["BlockPartChoice"].bind("<<ComboboxSelected>>", self.command(refresh))
+        if choices:
+            form.variables["BlockPartChoice"].set(next(iter(choices)))
+            refresh()
+        else:
+            listing.fill([], "fabric pieces", self.sort)
+        bar = ttk.Frame(window, padding=8)
+        bar.pack(fill="x")
+        self.button(bar, "Assign Fabric", lambda: change_assignment(True))
+        self.button(bar, "Remove Assignment", lambda: change_assignment(False))
+        self.button(bar, "Save Selection and Return", save)
+        self.button(bar, "Cancel", cancel)
+        window.protocol("WM_DELETE_WINDOW", self.command(cancel))
+        window.bind("<Escape>", lambda _: self.command(cancel)())
+
     def generate_quilt_plan(self):
         quilt_id = self.require_quilt()
         if (self.quilt_form.values() != self.quilt_initial
@@ -313,12 +443,15 @@ class QuiltScreenMixin:
         mapped = {row["PartColor"] for row in self.db.quilt_mappings(quilt_id)}
         missing_colors = sorted({part["PartColor"] for part in parts} - mapped)
         assigned = self.db.quilt_part_fabrics(quilt_id)
-        unrestricted = [part for part in parts if part["ID"] not in assigned]
+        placement_assignments = self.db.quilt_placement_fabrics(quilt_id)
+        unrestricted = [placement for use in self.db.quilt_uses(quilt_id)
+                        for placement in self.db.block_placements(use["ID"])
+                        if placement["BlockPartID"] not in assigned and placement["ID"] not in placement_assignments]
         if (missing_colors or unrestricted) and not messagebox.askyesno(
                 "Incomplete Fabric Choices",
                 "Unmapped colors: " + (", ".join(missing_colors) or "none")
-                + f"\nParts without assignments: {len(unrestricted)}. "
-                "Unassigned parts can use any otherwise matching fabric. "
+                + f"\nPositions without assignments: {len(unrestricted)}. "
+                "Unassigned positions can use any otherwise matching fabric. "
                 "Unmapped colors will produce shortages. Continue planning?",
                 parent=self.root):
             return

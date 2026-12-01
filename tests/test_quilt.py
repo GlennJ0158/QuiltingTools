@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +44,59 @@ class QuiltPlanningTests(unittest.TestCase):
         quilt = self.db.add_quilt("Rules quilt")
         self.db.set_quilt_use(quilt, 1, block_id, 1)
         return quilt, block_id, small_part, large_part, placements
+
+    def test_placement_assignments_distinguish_instances_of_same_part(self):
+        block_id = self.db.copy_block(self.block_id)
+        placements = self.db.block_placements(block_id)
+        self.db.save_block_fabric_rule(block_id, 1, "Grouped", {})
+        self.db.approve_block(block_id, 2)
+        quilt = self.db.add_quilt("Position choices")
+        self.db.set_quilt_use(quilt, 1, block_id, 1)
+        first = self.db.save_piece(fabric(FabricName="First", Color="Red", UsableWidth="12", UsableLength="12"))
+        second = self.db.save_piece(fabric(FabricName="Second", Color="Red", UsableWidth="12", UsableLength="12"))
+        self.db.add_quilt_mapping(quilt, 2, "Red", "Red")
+        self.db.save_quilt_placement_fabrics(quilt, 3, block_id,
+                                             {placements[0]["ID"]: [first], placements[1]["ID"]: [second]})
+        plan = self.db.get_quilt_plan(self.db.create_quilt_plan(quilt, 4))["PlanData"]
+        actual = {cut["placement_id"]: entry["source"]["ID"]
+                  for entry in plan["sources"] for cut in entry["cuts"]}
+        self.assertEqual(actual, {placements[0]["ID"]: first, placements[1]["ID"]: second})
+        with self.assertRaises(FieldError):
+            self.db.save_quilt_placement_fabrics(quilt, 4, block_id, {999999: [first]})
+
+    def test_group_assignment_allows_multiple_pieces_with_same_fabric_name(self):
+        quilt, block_id, _, _, placements = self.make_rule_quilt("Grouped")
+        copy_id = self.db.copy_block(block_id)
+        copied = self.db.block_placements(copy_id)
+        self.db.save_block_fabric_rule(copy_id, 1, "Grouped", {p["ID"]: "Same" for p in copied})
+        self.db.approve_block(copy_id, 2)
+        quilt = self.db.add_quilt("Grouped choices")
+        self.db.set_quilt_use(quilt, 1, copy_id, 1)
+        first = self.db.save_piece(fabric(FabricName="Same", Color="Red", UsableWidth="7", UsableLength="11"))
+        second = self.db.save_piece(fabric(FabricName="same", Color="Red", UsableWidth="5", UsableLength="11"))
+        self.db.add_quilt_mapping(quilt, 2, "Red", "Red")
+        self.db.save_quilt_placement_fabrics(
+            quilt, 3, copy_id, {p["ID"]: [first, second] for p in copied})
+        plan = self.db.get_quilt_plan(self.db.create_quilt_plan(quilt, 4))["PlanData"]
+        self.assertEqual({entry["source"]["ID"] for entry in plan["sources"]}, {first, second})
+
+    def test_upgrade_expands_existing_grouped_part_assignments_to_placements(self):
+        quilt, block_id, small, _, placements = self.make_rule_quilt("Grouped")
+        source = self.db.save_piece(fabric(FabricName="Saved", Color="Red"))
+        self.db.save_quilt_part_fabrics(quilt, 2, block_id, {small: [source]})
+        path = self.db.path
+        self.db.close()
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute("DROP TABLE QuiltPlacementFabric")
+            connection.execute("PRAGMA user_version=18")
+            connection.commit()
+        finally:
+            connection.close()
+        self.db = Database(path, upgrade=True)
+        expected = {p["ID"]: [source] for p in placements if p["BlockPartID"] == small}
+        self.assertEqual(self.db.quilt_placement_fabrics(quilt), expected)
+        self.assertEqual(self.db.quilt_part_fabrics(quilt), {})
 
     def test_distinct_uses_smallest_fitting_sources_in_decreasing_part_size(self):
         quilt, _, small_part, large_part, _ = self.make_rule_quilt("Distinct")

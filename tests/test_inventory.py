@@ -4,6 +4,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -24,6 +25,7 @@ def fabric(**overrides):
 
 
 def downgrade_color_value_schema(connection):
+    connection.execute("DROP TABLE IF EXISTS QuiltPlacementFabric")
     connection.execute("DROP TABLE IF EXISTS QuiltPartFabric")
     connection.execute("ALTER TABLE FabricPiece DROP COLUMN ColorValue")
     if connection.execute(
@@ -182,7 +184,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertIsNone(part_row["MinimumColorValue"])
         self.assertIsNone(part_row["MaximumColorValue"])
         self.assertTrue(self.db.upgrade_backup.exists())
-        with sqlite3.connect(self.db.upgrade_backup) as backup:
+        with closing(sqlite3.connect(self.db.upgrade_backup)) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 14)
 
     def test_all_fields_survive_update_and_reopen(self):
@@ -500,7 +502,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(self.db.help_pair("Fabric", "FabricPattern"), ("My custom help", "My PatternName notes"))
         self.assertIn("fabric pattern", self.db.help_pair("Filter", "FabricPattern")[0])
         self.assertIn("Choose Fabric Pattern", self.db.help_pair("Fabric", "Column:FabricPattern")[1])
-        with sqlite3.connect(self.db.upgrade_backup) as backup:
+        with closing(sqlite3.connect(self.db.upgrade_backup)) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 13)
             self.assertEqual(backup.execute("SELECT PatternName FROM FabricPiece").fetchone()[0],
                              "Choose Fabric Pattern")
@@ -516,7 +518,7 @@ class DatabaseTests(unittest.TestCase):
         self.db.close()
         with self.assertRaises(FieldError):
             Database(self.path, upgrade=True)
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 13)
             self.assertEqual(connection.execute("SELECT PatternName FROM FabricPiece").fetchone()[0], "Floral")
     def test_all_dropdown_rows_sort_filter_and_selection_cleanup(self):
@@ -707,7 +709,8 @@ class DatabaseTests(unittest.TestCase):
         self.db.save_set("Keep these", [piece_id])
         self.db.save_sort([("UsableWidth", "desc")])
         with self.db.connection:
-            for table in ("QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
+            for table in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
+                          "QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
                           "BlockSetMember", "BlockSet", "BlockPartPlacement", "BlockPart", "QuiltBlock"):
                 self.db.connection.execute(f"DROP TABLE {table}")
             for table in ("QuiltBackCutSource", "QuiltBackPanel", "QuiltBack"):

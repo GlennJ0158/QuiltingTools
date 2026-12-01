@@ -19,8 +19,9 @@ def matches_color_value(part, source):
     return minimum is None or (value is not None and minimum <= value <= maximum)
 
 
-def plan_quilt(uses, mappings, sources, assignments, reuse_decision=None):
+def plan_quilt(uses, mappings, sources, assignments, reuse_decision=None, placement_assignments=None):
     """Pack cut-outline bounding rectangles; leave inventory untouched and report shortages."""
+    placement_assignments = placement_assignments or {}
     demands = []
     for use in uses:
         scale = float(Decimal(use["block"]["Scale"]) / 100)
@@ -52,7 +53,7 @@ def plan_quilt(uses, mappings, sources, assignments, reuse_decision=None):
                         "outline": [(x - left, y - top) for x, y in cut_outline.exterior.coords],
                     })
     demands.sort(key=lambda d: (-d["cut_width"] * d["cut_length"],
-                                0 if d["part_id"] in assignments else 1,
+                                0 if d["part_id"] in assignments or d["placement_id"] in placement_assignments else 1,
                                 d["MaximumColorValue"] - d["MinimumColorValue"]
                                 if d["MinimumColorValue"] is not None else 10,
                                 d["block_id"], d["part_id"]))
@@ -65,6 +66,9 @@ def plan_quilt(uses, mappings, sources, assignments, reuse_decision=None):
         candidates = []
         for index, stock in enumerate(available):
             if item["part_id"] in assignments and stock["source"]["ID"] not in assignments[item["part_id"]]:
+                continue
+            if (item["placement_id"] in placement_assignments
+                    and stock["source"]["ID"] not in placement_assignments[item["placement_id"]]):
                 continue
             if fabric_name is not None and stock["source"]["FabricName"].strip().casefold() != fabric_name:
                 continue

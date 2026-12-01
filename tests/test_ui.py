@@ -1009,6 +1009,9 @@ class ScreenTests(unittest.TestCase):
                     self.assertTrue(hasattr(widget, "help_key"), str(widget))
                     pair = self.db.help_pair(*widget.help_key())
                     self.assertTrue(all(pair), str(widget))
+                    self.assertTrue(widget.bind("<F1>"), str(widget))
+                    if isinstance(widget, ttk.Button):
+                        self.assertTrue(widget.bind("<Button-3>"), str(widget))
                 if isinstance(widget, Form):
                     for field in widget.widgets.values():
                         self.assertTrue(all(self.db.help_pair(*field.help_key())))

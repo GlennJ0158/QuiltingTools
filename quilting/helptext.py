@@ -50,9 +50,10 @@ SCREEN_HELP = {
                        "Add a template and use Parts, Sketch and Fabric Rules to define its geometry and "
                        "groups. Create from Template makes an independent draft block. Custom templates "
                        "resize proportionally; width and length must keep the template's aspect ratio."),
-    "Eligible Fabrics": ("Assign fabric pieces to a quilt block part.",
-                         "Choose a part, highlight fabric pieces and choose Assign Fabric to Part. "
-                         "Repeat for each part, then Save Selection and Return. Remove Assignment "
+    "Eligible Fabrics": ("Assign fabric pieces to block positions or groups.",
+                         "For Grouped or Distinct rules, choose a group or ungrouped position and assign "
+                         "pieces to every position in that choice. Legacy rules use part assignments. "
+                         "Repeat for each choice, then Save Selection and Return. Remove Assignment "
                          "removes highlighted assignments; Cancel discards changes. No assignment means "
                          "any otherwise matching fabric may be used. Assignments restrict color mappings; "
                          "planning also checks value, availability and fit and does not reserve fabric."),
@@ -61,8 +62,8 @@ SCREEN_HELP = {
               "values, then choose Plan Quilt. Plans pack conservative cut bounding rectangles, "
               "can report shortages and do not reserve or change inventory. Existing plans are "
               "snapshots; regenerate after changes. Available sources follow the Fabric working list. "
-              "Eligible Fabrics lets you assign individual pieces to parts as an additional restriction; "
-              "unassigned parts may use any otherwise matching piece. "
+              "Eligible Fabrics assigns pieces to groups or individual ungrouped positions; Legacy "
+              "rules assign by part. Unassigned positions may use any otherwise matching piece. "
               "Choose Entire Quilt or By Block, then "
               "Print Quilt Plan to print the saved plan."),
     "QuiltBlock": ("Maintain reusable block designs.", "Save a draft block, add parts, set each "
@@ -303,8 +304,8 @@ FIELD_HELP = {
                    "prefers unique fabrics and Grouped enforces matching groups."),
     "FabricGroup": ("Name a fabric-sharing group.", "Positions with the same group name must use "
                     "the same fabric name. Leave blank for an independent position."),
-    "BlockPartChoice": ("Choose a block part.", "Select a part by block, name, ID, color and value range "
-                        "to review and change its assigned fabric pieces."),
+    "BlockPartChoice": ("Choose a block part, group or position.", "Select a group or ungrouped position "
+                        "to review its assigned fabric pieces; Legacy rules select parts."),
     "ColorValue": ("Choose the fabric's lightness value.", "Optional: 1 is very light and 10 is "
                    "very dark. Leave blank if unknown. Ranged block parts cannot use unknown values."),
     "TemplateName": ("Choose a block template.", "Select a template. Its description appears below; "
@@ -421,8 +422,10 @@ BUTTON_HELP = {
                          "then assign pieces to each part and save the selection."),
     "Assign Fabric to Part": ("Assign highlighted fabric pieces.", "Add highlighted eligible pieces "
                               "to the selected part. Changes are saved with Save Selection and Return."),
+    "Assign Fabric": ("Assign highlighted fabric pieces.", "Apply highlighted pieces to every position "
+                      "in the selected group or to the selected ungrouped position."),
     "Remove Assignment": ("Remove highlighted fabric assignments.", "Remove highlighted pieces from "
-                          "the selected part. If none remain, the part is unrestricted by fabric ID."),
+                          "the selected part, group or position. If none remain, it is unrestricted by fabric ID."),
     "Save Selection and Return": ("Save fabric assignments.", "Save all assignment changes for this block "
                                   "and return to the quilt. This does not reserve or consume fabric."),
     "Create": ("Create the selected template.", "Create an editable draft with the dimensions, "
@@ -624,7 +627,7 @@ SCREEN_BUTTONS = {
                        "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort"),
     "Quilt": ("Add Quilt", "Set Block Quantity", "Remove Block", "Map Color", "Remove Mapping",
               "Eligible Fabrics", "Plan Quilt", "Print Quilt Plan"),
-    "Eligible Fabrics": ("Assign Fabric to Part", "Remove Assignment", "Save Selection and Return", "Cancel"),
+    "Eligible Fabrics": ("Assign Fabric to Part", "Assign Fabric", "Remove Assignment", "Save Selection and Return", "Cancel"),
     "QuiltBlock": ("Add", "Update", "Create from Template", "Create", "Cancel", "Delete", "Clear",
                    "New Version", "Parts", "Sketch", "Fabric Rules", "Approve",
                    "Select Highlighted", "Filter", "Set Selection", "Sort", "Reset Selection", "Refresh"),
@@ -719,8 +722,9 @@ PROTECTED_LIST_HELP = {
     ("History Filter", "Action"),
 }
 COLUMN_HELP = {
-    "Assigned": ("Whether this piece is assigned to the selected part.",
-                 "Yes means the piece is assigned; save to keep assignment changes."),
+    "Assigned": ("Whether this piece is assigned to the selected part or positions.",
+                 "Yes means all selected positions are assigned; Some means only part of the group is assigned. "
+                 "Save to keep assignment changes."),
     "Eligibility": ("Whether this piece can be considered.", "Color mapping and color value are shown here; "
                     "the planner also checks availability and fit. Assigned pieces outside the working list remain visible."),
     "Revision": ("Saved revision number.", "Changes whenever this block or its parts are saved."),

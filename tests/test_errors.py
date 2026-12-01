@@ -2,6 +2,7 @@ import ast
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -168,7 +169,8 @@ class ErrorMessageTests(unittest.TestCase):
         self.db.save_set("Keep", [piece_id])
         self.db.save_sort((("UsableWidth", "desc"),))
         with self.db.connection:
-            for table in ("QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
+            for table in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
+                          "QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
                           "BlockSetMember", "BlockSet", "BlockPartPlacement", "BlockPart", "QuiltBlock"):
                 self.db.connection.execute(f"DROP TABLE {table}")
             for table in ("QuiltBackCutSource", "QuiltBackPanel", "QuiltBack"):
@@ -198,7 +200,7 @@ class ErrorMessageTests(unittest.TestCase):
             assert_legacy_rows_preserved(self, self.db, table, rows)
         self.assertTrue(self.db.error_rows())
         self.assertEqual(self.db.connection.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
-        with sqlite3.connect(self.db.upgrade_backup) as backup:
+        with closing(sqlite3.connect(self.db.upgrade_backup)) as backup:
             Database.validate(backup, allow_legacy=True)
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 3)
 
@@ -207,7 +209,7 @@ class ErrorMessageTests(unittest.TestCase):
         with patch.object(Database, "_seed_errors", side_effect=sqlite3.IntegrityError("seed failed")):
             with self.assertRaises(sqlite3.IntegrityError):
                 Database(self.path, upgrade=True)
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
             self.assertEqual(connection.execute("SELECT * FROM FabricPiece").fetchall(), before["FabricPiece"])
             for name in ("ErrorMessage", "ErrorMessageSet", "ErrorMessageMember"):

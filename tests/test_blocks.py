@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from quilting.blocks import cutting_shape, finished_shape, parse_part, validate_layout
@@ -285,7 +286,8 @@ class BlockTests(unittest.TestCase):
 
     def test_upgrade_v6_requires_consent_and_retains_backup(self):
         with self.db.connection:
-            for name in ("QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
+            for name in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
+                         "QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
                          "BlockSetMember", "BlockSet", "BlockPartPlacement", "BlockPart", "QuiltBlock"):
                 self.db.connection.execute(f"DROP TABLE {name}")
             downgrade_dropdown_schema(self.db.connection)
@@ -298,7 +300,7 @@ class BlockTests(unittest.TestCase):
             Database(self.path)
         self.db = Database(self.path, upgrade=True)
         self.assertTrue(self.db.upgrade_backup.exists())
-        with sqlite3.connect(self.db.upgrade_backup) as backup:
+        with closing(sqlite3.connect(self.db.upgrade_backup)) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 6)
         self.assertEqual(self.db.blocks(), [])
 
@@ -307,7 +309,8 @@ class BlockTests(unittest.TestCase):
         row = next(row for row in self.db.dropdown_rows("Color") if row["ListItem"] == "Blue")
         set_id = self.db.save_set("Fabric colors", [row["ID"]], "DropDown", ("FabricPiece", "Color"))
         with self.db.connection:
-            for name in ("QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
+            for name in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
+                         "QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
                          "BlockSetMember", "BlockSet", "BlockPartPlacement", "BlockPart", "QuiltBlock"):
                 self.db.connection.execute(f"DROP TABLE {name}")
             self.db.connection.execute("ALTER TABLE Dropdown RENAME TO DropdownCurrent")

@@ -19,7 +19,7 @@ python QuiltingTools.py --database "/path/to/QuiltingInventory.db"
 
 The default database is `QuiltingTools/QuiltingInventory.db` in your home directory.
 Fabric and Setup show the actual database path. A new database is initialized
-automatically. Schema version 18 is the current development baseline. Upgrade
+automatically. Schema version 19 is the current development baseline. Upgrade
 code for older versions remains in place for now; the application is not yet
 deployed. Upgrades add optional fabric color values and block-part ranges and
 later database features; declining leaves the database unchanged. Close all
@@ -311,13 +311,14 @@ entered physical allowance. Changes of scale require a new version once approved
 Choose a used **Part Color**, then an **Inventory Color**, and choose **Map Color**;
 repeat for every part color. Mappings apply to every part of that color in the
 quilt, and one part color can map to multiple inventory colors.
-Choose a block already added to the quilt and open **Eligible Fabrics**. For each
-part, highlight the desired pieces and choose **Assign Fabric to Part**; use
-**Remove Assignment** to remove choices and **Save Selection and Return** to
-save all changes. Assignments are per quilt and part, even when parts share a
-color, and restrict rather than replace the color mappings. If a part has no
-assignments, any otherwise matching piece may be used, preserving existing
-quilts' behavior. Eligible Fabrics uses the current Fabric working selection and
+Choose a block already added to the quilt and open **Eligible Fabrics**. For
+Grouped or Distinct rules, choose a named group or an ungrouped position, highlight
+pieces and choose **Assign Fabric**. A group assignment applies to every position
+in the group; pieces can be different inventory rectangles with the same fabric
+name. Legacy rules instead assign pieces to each part. Use **Remove Assignment**
+and **Save Selection and Return** to save changes. Assignments restrict rather
+than replace color mappings. Unassigned positions may use any otherwise matching
+piece. Eligible Fabrics uses the current Fabric working selection and
 also shows previously assigned pieces outside that selection. Planning checks
 the working selection, availability, color mapping, value range, and fit;
 assignments do not reserve fabric. **Plan Quilt**

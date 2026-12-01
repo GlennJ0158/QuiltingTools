@@ -344,21 +344,23 @@ class BlockUITests(unittest.TestCase):
         listing = next(child for child in window.winfo_children() if isinstance(child, RecordList))
         for color, piece_id in (("Red", red_b), ("Yellow", yellow)):
             label = next(value for value in form.widgets["BlockPartChoice"].cget("values")
-                         if f"; {color};" in value)
+                         if value.startswith(f"Group: {color} "))
             form.variables["BlockPartChoice"].set(label)
             form.widgets["BlockPartChoice"].event_generate("<<ComboboxSelected>>")
             self.root.update()
             self.assertEqual(listing.tree.set(str(piece_id), "FabricName"),
                              f"{self.db.get_piece(piece_id)['FabricName']} ({piece_id})")
             listing.tree.selection_set(str(piece_id))
-            self.click(window, "Assign Fabric to Part")
+            self.click(window, "Assign Fabric")
             self.assertEqual(listing.tree.set(str(piece_id), "Assigned"), "Yes")
         self.assertTrue(self.app.unfinished())
         self.click(window, "Save Selection and Return")
         self.assertFalse(window.winfo_exists())
-        expected = {p["ID"]: [red_b if p["PartColor"] == "Red" else yellow] for p in parts}
-        self.assertEqual(self.db.quilt_part_fabrics(quilt), expected)
-        self.assertIn("Parts without fabric assignments", self.app.quilt_summary.cget("text"))
+        colors = {p["ID"]: p["PartColor"] for p in parts}
+        expected = {p["ID"]: [red_b if colors[p["BlockPartID"]] == "Red" else yellow]
+                    for p in self.db.block_placements(block_id)}
+        self.assertEqual(self.db.quilt_placement_fabrics(quilt), expected)
+        self.assertIn("Positions without fabric assignments", self.app.quilt_summary.cget("text"))
         plan = self.db.get_quilt_plan(self.db.create_quilt_plan(quilt, self.app.quilt_revision))
         self.assertEqual({source["source"]["ID"] for source in plan["PlanData"]["sources"]}, {red_b, yellow})
         self.assertNotIn(red_a, {source["source"]["ID"] for source in plan["PlanData"]["sources"]})
@@ -367,7 +369,8 @@ class BlockUITests(unittest.TestCase):
         window = self.app.dialogs[-1]
         form = next(child for child in window.winfo_children() if isinstance(child, Form))
         listing = next(child for child in window.winfo_children() if isinstance(child, RecordList))
-        label = next(value for value in form.widgets["BlockPartChoice"].cget("values") if "; Red;" in value)
+        label = next(value for value in form.widgets["BlockPartChoice"].cget("values")
+                     if value.startswith("Group: Red "))
         form.variables["BlockPartChoice"].set(label)
         form.widgets["BlockPartChoice"].event_generate("<<ComboboxSelected>>")
         self.root.update()
@@ -376,12 +379,14 @@ class BlockUITests(unittest.TestCase):
         listing.tree.selection_set(str(red_b))
         self.click(window, "Remove Assignment")
         self.click(window, "Save Selection and Return")
-        self.assertNotIn(next(p["ID"] for p in parts if p["PartColor"] == "Red"),
-                         self.db.quilt_part_fabrics(quilt))
+        red_part_id = next(p["ID"] for p in parts if p["PartColor"] == "Red")
+        for placement in self.db.block_placements(block_id):
+            if placement["BlockPartID"] == red_part_id:
+                self.assertNotIn(placement["ID"], self.db.quilt_placement_fabrics(quilt))
         existing_plans = len(self.db.quilt_plans(quilt))
         with patch("quilting.quilt_ui.messagebox.askyesno", return_value=False) as warning:
             self.click(self.app.quilt_page, "Plan Quilt")
-        self.assertIn("Parts without assignments: 1", warning.call_args.args[1])
+        self.assertIn("Positions without assignments: 2", warning.call_args.args[1])
         self.assertEqual(len(self.db.quilt_plans(quilt)), existing_plans)
         self.errors.assert_not_called()
 
@@ -402,14 +407,79 @@ class BlockUITests(unittest.TestCase):
         window = self.app.dialogs[-1]
         listing = next(child for child in window.winfo_children() if isinstance(child, RecordList))
         listing.tree.selection_set(str(source))
-        self.click(window, "Assign Fabric to Part")
+        self.click(window, "Assign Fabric")
         with patch("quilting.quilt_ui.messagebox.askyesno", return_value=False):
             self.click(window, "Cancel")
             self.assertTrue(window.winfo_exists())
             self.app.show_screen("Fabric")
             self.assertEqual(self.app.current, "Quilt")
         self.click(window, "Cancel")
-        self.assertEqual(self.db.quilt_part_fabrics(quilt), {})
+        self.assertEqual(self.db.quilt_placement_fabrics(quilt), {})
+        self.errors.assert_not_called()
+
+    def test_assignment_picker_separates_groups_and_ungrouped_instances(self):
+        block_id = self.db.add_block(block(FinishedWidth="9"))
+        self.db.save_block_part(block_id, 1, part(PartWidth="3", NumberInBlock="3"))
+        placements = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 2, placements[1]["ID"], 3_000_000, 0, 0, False)
+        self.db.save_block_placement(block_id, 3, placements[2]["ID"], 6_000_000, 0, 0, False)
+        self.db.save_block_fabric_rule(block_id, 4, "Grouped",
+                                       {placements[0]["ID"]: "A", placements[1]["ID"]: "B"})
+        self.db.approve_block(block_id, 5)
+        sources = [self.db.save_piece(fabric(FabricName=f"Choice {i}", Color="Red"))
+                   for i in range(3)]
+        quilt = self.db.add_quilt("Separate groups")
+        self.db.set_quilt_use(quilt, 1, block_id, 1)
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        self.app.quilt_form.variables["ApprovedBlock"].set(next(
+            name for name, value in self.app.approved_blocks.items() if value == block_id))
+        self.click(self.app.quilt_page, "Eligible Fabrics")
+        window = self.app.dialogs[-1]
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        listing = next(child for child in window.winfo_children() if isinstance(child, RecordList))
+        labels = form.widgets["BlockPartChoice"].cget("values")
+        for prefix, source in zip(("Group: A ", "Group: B ", "Ungrouped:"), sources):
+            form.variables["BlockPartChoice"].set(next(label for label in labels if label.startswith(prefix)))
+            form.widgets["BlockPartChoice"].event_generate("<<ComboboxSelected>>")
+            self.root.update()
+            listing.tree.selection_set(str(source))
+            self.click(window, "Assign Fabric")
+        self.click(window, "Save Selection and Return")
+        self.assertEqual(self.db.quilt_placement_fabrics(quilt),
+                         {placement["ID"]: [source] for placement, source in zip(placements, sources)})
+        self.errors.assert_not_called()
+
+    def test_group_assignment_can_use_same_named_pieces_with_different_value_ranges(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartName="Light", NumberInBlock="1",
+                                                   MinimumColorValue="1", MaximumColorValue="3"))
+        self.db.save_block_part(block_id, 2, part(PartName="Dark", NumberInBlock="1",
+                                                   MinimumColorValue="8", MaximumColorValue="10"))
+        placements = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 3, placements[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.save_block_fabric_rule(block_id, 4, "Grouped", {p["ID"]: "Same" for p in placements})
+        self.db.approve_block(block_id, 5)
+        sources = [self.db.save_piece(fabric(FabricName="Same", Color="Red", ColorValue=value,
+                                              UsableWidth="6", UsableLength="11")) for value in ("2", "9")]
+        quilt = self.db.add_quilt("Mixed values")
+        self.db.set_quilt_use(quilt, 1, block_id, 1)
+        self.db.add_quilt_mapping(quilt, 2, "Red", "Red")
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        self.app.quilt_form.variables["ApprovedBlock"].set(next(
+            name for name, value in self.app.approved_blocks.items() if value == block_id))
+        self.click(self.app.quilt_page, "Eligible Fabrics")
+        window = self.app.dialogs[-1]
+        listing = next(child for child in window.winfo_children() if isinstance(child, RecordList))
+        self.assertEqual(set(listing.tree.get_children()), set(map(str, sources)))
+        listing.tree.selection_set(tuple(map(str, sources)))
+        self.click(window, "Assign Fabric")
+        self.click(window, "Save Selection and Return")
+        plan = self.db.get_quilt_plan(self.db.create_quilt_plan(quilt, self.app.quilt_revision))["PlanData"]
+        self.assertEqual({entry["source"]["ID"] for entry in plan["sources"]}, set(sources))
         self.errors.assert_not_called()
 
     def test_scale_displays_plain_percentage_without_changing_values_or_range(self):

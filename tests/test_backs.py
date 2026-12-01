@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
@@ -108,7 +109,7 @@ class QuiltBackPlanningTests(unittest.TestCase):
         self.assertEqual((back["Margin"], back["SideMargin"]), (4 * INCH, 4 * INCH))
         self.assertIn("top and bottom", self.db.help_pair("Quilt Backs", "Margin")[0])
         self.assertIn("left and right", self.db.help_pair("Quilt Backs", "SideMargin")[0])
-        with sqlite3.connect(self.db.upgrade_backup) as backup:
+        with closing(sqlite3.connect(self.db.upgrade_backup)) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 12)
 
     def test_v13_upgrade_renames_cut_snapshot_keys(self):
@@ -271,7 +272,8 @@ class QuiltBackPlanningTests(unittest.TestCase):
     def test_version_five_upgrade_adds_back_tables_and_keeps_a_verified_backup(self):
         self.add_piece(FabricName="Legacy")
         with self.db.connection:
-            for table in ("QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
+            for table in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
+                          "QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
                           "BlockSetMember", "BlockSet", "BlockPartPlacement", "BlockPart", "QuiltBlock"):
                 self.db.connection.execute(f"DROP TABLE {table}")
             for table in ("QuiltBackCutSource", "QuiltBackPanel", "QuiltBack"):
@@ -286,7 +288,7 @@ class QuiltBackPlanningTests(unittest.TestCase):
         self.db = Database(self.path, upgrade=True)
         self.assertEqual(self.db.connection.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
         self.assertEqual(self.db.pieces()[0]["FabricName"], "Legacy")
-        with sqlite3.connect(self.db.upgrade_backup) as backup:
+        with closing(sqlite3.connect(self.db.upgrade_backup)) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 5)
         self.assertEqual(
             [row[0] for row in self.db.connection.execute(
@@ -300,7 +302,8 @@ class QuiltBackPlanningTests(unittest.TestCase):
         set_id = self.db.save_set("Existing help", [help_id], "HelpText")
         connection = self.db.connection
         with connection:
-            for table in ("QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
+            for table in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
+                          "QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
                           "BlockSetMember", "BlockSet", "BlockPartPlacement", "BlockPart", "QuiltBlock"):
                 connection.execute(f"DROP TABLE {table}")
             connection.execute("ALTER TABLE WorkingListMember RENAME TO NewMember")
@@ -335,7 +338,7 @@ class QuiltBackPlanningTests(unittest.TestCase):
         self.db = Database(self.path, upgrade=True)
         self.assertEqual(self.db.set_members(set_id, "HelpText"), [help_id])
         self.assertEqual(self.db.connection.execute("PRAGMA foreign_key_check").fetchall(), [])
-        with sqlite3.connect(self.db.upgrade_backup) as backup:
+        with closing(sqlite3.connect(self.db.upgrade_backup)) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 6)
             self.assertEqual(
                 backup.execute("SELECT RecordID FROM WorkingListMember").fetchone()[0], help_id,

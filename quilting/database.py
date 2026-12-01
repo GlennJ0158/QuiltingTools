@@ -29,7 +29,7 @@ from .model import (
 )
 
 APPLICATION_ID = 0x5155494C
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 
 class MissingHelp(FieldError):
@@ -147,6 +147,16 @@ CREATE TABLE IF NOT EXISTS TemplateSetMember (
     SelectionSetID INTEGER NOT NULL REFERENCES TemplateSet(ID) ON DELETE CASCADE,
     QuiltBlockID INTEGER NOT NULL REFERENCES BlockTemplate(QuiltBlockID) ON DELETE CASCADE,
     PRIMARY KEY (SelectionSetID, QuiltBlockID)
+);
+"""
+PLACEMENT_ASSIGNMENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS QuiltPlacementFabric (
+    QuiltID INTEGER NOT NULL,
+    QuiltBlockID INTEGER NOT NULL,
+    PlacementID INTEGER NOT NULL REFERENCES BlockPartPlacement(ID) ON DELETE CASCADE,
+    FabricPieceID INTEGER NOT NULL REFERENCES FabricPiece(ID),
+    PRIMARY KEY (QuiltID, PlacementID, FabricPieceID),
+    FOREIGN KEY (QuiltID, QuiltBlockID) REFERENCES QuiltBlockUse(QuiltID, QuiltBlockID) ON DELETE CASCADE
 );
 """
 ERROR_SCHEMA = """
@@ -308,7 +318,7 @@ CREATE TABLE ScreenState (
 );
 CREATE INDEX FabricNameIndex ON FabricPiece(FabricName COLLATE NOCASE, ID);
 CREATE INDEX FabricHistoryPieceIndex ON FabricHistory(FabricPieceID, ID);
-""" + DROPDOWN_SCHEMA + HELP_SCHEMA + ERROR_SCHEMA + WORKING_LIST_SCHEMA + BACK_SCHEMA + BLOCK_SCHEMA + TEMPLATE_SCHEMA
+""" + DROPDOWN_SCHEMA + HELP_SCHEMA + ERROR_SCHEMA + WORKING_LIST_SCHEMA + BACK_SCHEMA + BLOCK_SCHEMA + TEMPLATE_SCHEMA + PLACEMENT_ASSIGNMENT_SCHEMA
 TABLE_COLUMNS = {
     "FabricPiece": ("ID", *(name for name in FABRIC_NAMES if name != "ColorValue"),
                     "Revision", "DateCreated", "DateModified", "ColorValue"),
@@ -357,6 +367,7 @@ TABLE_COLUMNS = {
     "BlockTemplate": ("QuiltBlockID",),
     "TemplateSet": ("ID", "SetName", "DateCreated"),
     "TemplateSetMember": ("SelectionSetID", "QuiltBlockID"),
+    "QuiltPlacementFabric": ("QuiltID", "QuiltBlockID", "PlacementID", "FabricPieceID"),
 }
 SAVED_SORTS = {
     "FabricInventorySort": (SORT_FIELDS, DEFAULT_SORT),
@@ -444,6 +455,8 @@ class Database:
                                    if allow_legacy else (SCHEMA_VERSION,))):
             raise FieldError("DatabaseFormat", "Database", detail="Unsupported database or schema version.")
         for table, expected in TABLE_COLUMNS.items():
+            if version < 19 and table == "QuiltPlacementFabric":
+                continue
             if version < 18 and table in ("BlockTemplate", "TemplateSet", "TemplateSetMember"):
                 continue
             if version < 17 and table in ("BlockFabricRule", "PlacementFabricGroup"):
@@ -585,6 +598,18 @@ class Database:
                 for statement in TEMPLATE_SCHEMA.split(";"):
                     if statement.strip():
                         self.connection.execute(statement)
+            if version < 19:
+                self.connection.execute(PLACEMENT_ASSIGNMENT_SCHEMA)
+                self.connection.execute(
+                    "INSERT OR IGNORE INTO QuiltPlacementFabric "
+                    "(QuiltID, QuiltBlockID, PlacementID, FabricPieceID) "
+                    "SELECT q.QuiltID, q.QuiltBlockID, p.ID, q.FabricPieceID FROM QuiltPartFabric q "
+                    "JOIN BlockFabricRule r ON r.QuiltBlockID=q.QuiltBlockID "
+                    "JOIN BlockPartPlacement p ON p.BlockPartID=q.BlockPartID")
+                self.connection.execute(
+                    "DELETE FROM QuiltPartFabric WHERE QuiltBlockID IN "
+                    "(SELECT QuiltBlockID FROM BlockFabricRule) AND EXISTS "
+                    "(SELECT 1 FROM BlockPartPlacement p WHERE p.BlockPartID=QuiltPartFabric.BlockPartID)")
             self.connection.execute(
                 "DELETE FROM WorkingListMember WHERE SelectionSetID IN "
                 "(SELECT ID FROM WorkingListSet WHERE ScreenName = 'DropDown') "
@@ -1852,6 +1877,40 @@ class Database:
                  for part_id, ids in assignments.items() for piece_id in sorted(set(ids))))
             self._touch_quilt(quilt_id)
 
+    def quilt_placement_fabrics(self, quilt_id, block_id=None):
+        self.get_quilt(quilt_id)
+        sql = "SELECT PlacementID, FabricPieceID FROM QuiltPlacementFabric WHERE QuiltID=?"
+        args = [quilt_id]
+        if block_id is not None:
+            sql += " AND QuiltBlockID=?"
+            args.append(block_id)
+        assignments = {}
+        for row in self.connection.execute(sql + " ORDER BY PlacementID, FabricPieceID", args):
+            assignments.setdefault(row["PlacementID"], []).append(row["FabricPieceID"])
+        return assignments
+
+    def save_quilt_placement_fabrics(self, quilt_id, revision, block_id, assignments):
+        with self._write_transaction():
+            self._quilt_revision(quilt_id, revision)
+            if not self.connection.execute(
+                    "SELECT 1 FROM QuiltBlockUse WHERE QuiltID=? AND QuiltBlockID=?",
+                    (quilt_id, block_id)).fetchone():
+                raise FieldError("Choice", "ApprovedBlock")
+            valid = {placement["ID"] for placement in self.block_placements(block_id)}
+            if not set(assignments) <= valid:
+                raise FieldError("Choice", "BlockPartChoice")
+            for ids in assignments.values():
+                for piece_id in ids:
+                    self.get_piece(piece_id)
+            self.connection.execute(
+                "DELETE FROM QuiltPlacementFabric WHERE QuiltID=? AND QuiltBlockID=?", (quilt_id, block_id))
+            self.connection.executemany(
+                "INSERT INTO QuiltPlacementFabric (QuiltID, QuiltBlockID, PlacementID, FabricPieceID) "
+                "VALUES (?, ?, ?, ?)",
+                ((quilt_id, block_id, placement_id, piece_id)
+                 for placement_id, ids in assignments.items() for piece_id in sorted(set(ids))))
+            self._touch_quilt(quilt_id)
+
     def quilt_plans(self, quilt_id):
         self.get_quilt(quilt_id)
         return [dict(row) for row in self.connection.execute(
@@ -1887,13 +1946,14 @@ class Database:
         for row in self.quilt_mappings(quilt_id):
             mappings.setdefault(row["PartColor"], []).append(row["InventoryColor"])
         return (self.get_quilt(quilt_id), uses, mappings, self.pieces(selected_ids=selected_ids),
-                self.quilt_part_fabrics(quilt_id))
+                self.quilt_part_fabrics(quilt_id), self.quilt_placement_fabrics(quilt_id))
 
     def create_quilt_plan(self, quilt_id, revision, selected_ids=None, reuse_decision=None):
         inputs = self._quilt_plan_inputs(quilt_id, revision, selected_ids)
-        quilt, uses, mappings, sources, assignments = inputs
-        draft = plan_quilt(uses, mappings, sources, assignments, reuse_decision)
-        draft.update(quilt=quilt, uses=uses, mappings=mappings, assignments=assignments)
+        quilt, uses, mappings, sources, assignments, placement_assignments = inputs
+        draft = plan_quilt(uses, mappings, sources, assignments, reuse_decision, placement_assignments)
+        draft.update(quilt=quilt, uses=uses, mappings=mappings, assignments=assignments,
+                     placement_assignments=placement_assignments)
         with self._write_transaction():
             if self._quilt_plan_inputs(quilt_id, revision, selected_ids) != inputs:
                 raise FieldError("Database", "Quilt", reason="planning", detail=(

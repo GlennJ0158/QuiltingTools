@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -164,7 +165,8 @@ class HelpTextTests(unittest.TestCase):
         })
         self.db.save_set("Existing errors", [message_id], "ErrorMessage")
         with self.db.connection:
-            for table in ("QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
+            for table in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
+                          "QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
                           "BlockSetMember", "BlockSet", "BlockPartPlacement", "BlockPart", "QuiltBlock"):
                 self.db.connection.execute(f"DROP TABLE {table}")
             for table in ("QuiltBackCutSource", "QuiltBackPanel", "QuiltBack"):
@@ -184,7 +186,7 @@ class HelpTextTests(unittest.TestCase):
         self.assertEqual(self.db.get_error(message_id)["ErrorText"], "Existing error")
         self.assertEqual(self.db.sets("ErrorMessage")[0]["SetName"], "Existing errors")
         self.assertEqual(self.db.sets("History", piece_id), [])
-        with sqlite3.connect(self.db.upgrade_backup) as backup:
+        with closing(sqlite3.connect(self.db.upgrade_backup)) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 4)
 
     def test_version_five_upgrade_scopes_dropdown_keys_and_preserves_sets(self):
@@ -197,7 +199,8 @@ class HelpTextTests(unittest.TestCase):
                 "INSERT INTO WorkingListSet (ScreenName, ScopeName, SetName, DateCreated) "
                 "VALUES ('DropDown', 'InventoryColor', 'Legacy dynamic colors', '2000-01-01')",
             ).lastrowid
-            for table in ("QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
+            for table in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
+                          "QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
                           "BlockSetMember", "BlockSet", "BlockPartPlacement", "BlockPart", "QuiltBlock"):
                 self.db.connection.execute(f"DROP TABLE {table}")
             self.db.connection.execute("DROP INDEX IF EXISTS DropdownDefaultIndex")
@@ -248,7 +251,8 @@ class HelpTextTests(unittest.TestCase):
         color_id = next(row["ID"] for row in self.db.dropdown_rows("Color") if row["ListItem"] == "Blue")
         color_set = self.db.save_set("Colors", [color_id], "DropDown", "Color")
         with self.db.connection:
-            for table in ("QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
+            for table in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
+                          "QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
                           "BlockSetMember", "BlockSet", "BlockPartPlacement", "BlockPart", "QuiltBlock"):
                 self.db.connection.execute(f"DROP TABLE {table}")
             self.db.connection.execute(
@@ -286,7 +290,7 @@ class HelpTextTests(unittest.TestCase):
         self.assertEqual(self.db.set_members(back_set, "Quilt Backs"), [back_id])
         self.assertEqual(self.db.get_quilt_back(back_id)["BackName"], "Legacy back")
         self.assertEqual(self.db.connection.execute("PRAGMA foreign_key_check").fetchall(), [])
-        with sqlite3.connect(self.db.upgrade_backup) as backup:
+        with closing(sqlite3.connect(self.db.upgrade_backup)) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 7)
             self.assertEqual(
                 backup.execute("SELECT ScopeName FROM WorkingListSet WHERE ID = ?", (color_set,)).fetchone()[0],
@@ -296,7 +300,8 @@ class HelpTextTests(unittest.TestCase):
     def make_version_two(self):
         self.db.save_piece(fabric(Color="Sage"))
         with self.db.connection:
-            for table in ("QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
+            for table in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
+                          "QuiltPartFabric", "QuiltPlan", "QuiltColorMap", "QuiltBlockUse", "Quilt",
                           "BlockSetMember", "BlockSet", "BlockPartPlacement", "BlockPart", "QuiltBlock"):
                 self.db.connection.execute(f"DROP TABLE {table}")
             for table in ("QuiltBackCutSource", "QuiltBackPanel", "QuiltBack"):
@@ -326,7 +331,7 @@ class HelpTextTests(unittest.TestCase):
             assert_legacy_rows_preserved(self, self.db, name, rows)
         self.assertEqual(self.db.connection.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
         self.assertEqual(len(self.db.help_rows()), len(default_help()))
-        with sqlite3.connect(self.db.upgrade_backup) as backup:
+        with closing(sqlite3.connect(self.db.upgrade_backup)) as backup:
             self.assertEqual(backup.execute("PRAGMA user_version").fetchone()[0], 2)
             Database.validate(backup, allow_legacy=True)
 
@@ -335,7 +340,7 @@ class HelpTextTests(unittest.TestCase):
         with patch.object(Database, "_seed_help", side_effect=sqlite3.IntegrityError("seed failed")):
             with self.assertRaises(sqlite3.IntegrityError):
                 Database(self.path, upgrade=True)
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
             self.assertIsNone(connection.execute(
                 "SELECT name FROM sqlite_master WHERE name = 'HelpText'").fetchone())
