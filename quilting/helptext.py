@@ -48,8 +48,12 @@ HISTORY_FILTER_FIELDS = (
 SCREEN_HELP = {
     "Block Template": ("Maintain reusable block templates.",
                        "Add a template and use Parts, Sketch and Fabric Rules to define its geometry and "
-                       "groups. Create from Template makes an independent draft block. Custom templates "
-                       "resize proportionally; width and length must keep the template's aspect ratio."),
+                       "groups. Built-in designs are editable templates. Create from Template makes an "
+                       "independent draft. Straight-sided parts can resize independently when their "
+                       "resulting geometry is supported; curves require proportional resizing."),
+    "Block Import Review": ("Review a block before importing.", "Inspect the sketch, dimensions, "
+                            "part colors, positions and fabric groups. Choose a unique template name, "
+                            "then Import to create a draft. Edit its parts and rules afterward."),
     "Eligible Fabrics": ("Assign fabric pieces to block positions or groups.",
                          "For Grouped or Distinct rules, choose a group or ungrouped position and assign "
                          "pieces to every position in that choice. Legacy rules use part assignments. "
@@ -449,6 +453,11 @@ BUTTON_HELP = {
     "Sketch": ("Open or compare sketches.", "Select one block to edit placements, or highlight multiple "
                "blocks to compare their saved layouts."),
     "Fabric Rules": ("Edit per-position fabric rules.", "Set the block's selection mode and sharing groups."),
+    "Import Block": ("Import a block template.", "Open a Quilting Tools block exchange file or a "
+                     "supported assembled SVG drawing, then review it before importing."),
+    "Export Block": ("Export the selected template.", "Save its validated geometry, colors and fabric "
+                     "rules to a new Quilting Tools block exchange file."),
+    "Import": ("Import the reviewed block.", "Create an independent draft template with a unique name."),
     "Apply Group": ("Set the selected positions' group.", "Use Ctrl or Shift to select multiple positions, "
                     "then apply the same name to share fabric; leave blank to remove their groups."),
     "Approve": ("Approve a complete layout.", "Approval requires all instances and no gaps, overlap or overflow."),
@@ -548,6 +557,7 @@ BUTTON_HELP = {
 
 SCREEN_FIELDS = {
     "Block Template": BLOCK_FIELDS,
+    "Block Import Review": (Field("BlockName"), Field("BlockSketch")),
     "Eligible Fabrics": (Field("BlockPartChoice"),),
     "Quilt": (Field("QuiltName"), Field("SavedQuilt"), Field("ApprovedBlock"), Field("Quantity"),
               Field("PartColor"), Field("InventoryColor"), Field("SavedQuiltPlan"), Field("QuiltReportFormat"),
@@ -624,7 +634,9 @@ SCREEN_COLUMNS = {
 }
 SCREEN_BUTTONS = {
     "Block Template": ("Add", "Update", "Delete", "Clear", "Parts", "Sketch", "Fabric Rules",
-                       "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort"),
+                       "Import Block", "Export Block", "Select Highlighted", "Filter", "Set Selection",
+                       "Reset Selection", "Sort"),
+    "Block Import Review": ("Import", "Cancel"),
     "Quilt": ("Add Quilt", "Set Block Quantity", "Remove Block", "Map Color", "Remove Mapping",
               "Eligible Fabrics", "Plan Quilt", "Print Quilt Plan"),
     "Eligible Fabrics": ("Assign Fabric to Part", "Assign Fabric", "Remove Assignment", "Save Selection and Return", "Cancel"),

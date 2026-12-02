@@ -11,7 +11,6 @@ from tkinter import font as tkfont
 from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, cutting_shape, placed_shape, validate_layout,
 )
-from .block_templates import BLOCK_TEMPLATES
 from .model import (
     Field, FieldError, UNITS_PER_INCH, caption, display_fractional_measurement, display_measurement,
     normalize_sort, validate_fields,
@@ -196,34 +195,33 @@ class BlockScreenMixin:
     def create_block_template(self):
         if self.block_id is not None and not self.allow_block_discard():
             return
+        saved = {f"{row['BlockName']} (template ID {row['ID']})": row
+                 for row in self.db.blocks(templates=True)}
+        if not saved:
+            raise FieldError("Database", "Block Template", detail="Create a template before creating a block.")
         window = self.dialog("Create Block from Template", "QuiltBlock")
         content = ttk.Frame(window, padding=8)
         content.pack(fill="both", expand=True)
         ttk.Label(
             content, text="Set finished width and length on the Quilt Block form before creating a template."
         ).pack(anchor="w", pady=(0, 8))
-        saved = {f"{row['BlockName']} (template ID {row['ID']})": row
-                 for row in self.db.blocks(templates=True)}
-        choices = (*BLOCK_TEMPLATES, *saved)
+        choices = tuple(saved)
         selected = tk.StringVar(value=choices[0])
         chooser = ttk.Combobox(
             content, textvariable=selected, values=choices, state="readonly",
         )
         chooser.pack(fill="x")
         self.attach_help(chooser, "TemplateName")
-        description = ttk.Label(content, text=BLOCK_TEMPLATES[selected.get()], wraplength=480)
+        description = ttk.Label(content, text=saved[selected.get()]["Description"], wraplength=480)
         description.pack(anchor="w", pady=8)
         def update_description(_event):
             name = selected.get()
-            description.configure(text=BLOCK_TEMPLATES[name] if name in BLOCK_TEMPLATES
-                                  else saved[name]["Description"])
+            description.configure(text=saved[name]["Description"])
         chooser.bind("<<ComboboxSelected>>", update_description)
 
         def create():
             name = selected.get()
-            block_id = (self.db.create_block_template(name, self.block_form.values())
-                        if name in BLOCK_TEMPLATES
-                        else self.db.create_block_from_saved_template(saved[name]["ID"], self.block_form.values()))
+            block_id = self.db.create_block_from_saved_template(saved[name]["ID"], self.block_form.values())
             window.destroy()
             self.refresh_blocks(block_id)
 

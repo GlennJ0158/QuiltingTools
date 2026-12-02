@@ -102,7 +102,7 @@ class BlockUITests(unittest.TestCase):
                 self.assertTrue(all(self.db.help_pair(*widget.help_key())), str(widget))
                 widget.tooltip.show()
                 widget.tooltip.hide()
-        chooser.set("Flying Geese")
+        chooser.set(next(choice for choice in chooser.cget("values") if str(choice).startswith("Flying Geese ")))
         chooser.event_generate("<<ComboboxSelected>>")
         self.click(window, "Create")
         saved = self.db.get_block(self.app.block_id)
@@ -111,6 +111,57 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(saved["FinishedLength"], 10_000_000)
         self.assertEqual(self.app.block_list.tree.selection(), (str(self.app.block_id),))
         self.errors.assert_not_called()
+
+    def test_export_and_review_import_creates_independent_template(self):
+        self.app.show_screen("Block Template")
+        source = next(row for row in self.db.blocks(templates=True) if row["BlockName"] == "Flying Geese")
+        self.app.refresh_templates(source["ID"])
+        path = Path(self.temp.name) / "geese.qtblock"
+        with patch("quilting.template_ui.filedialog.asksaveasfilename", return_value=str(path)):
+            self.click(self.app.template_page, "Export Block")
+        self.assertTrue(path.exists())
+        with patch("quilting.template_ui.filedialog.askopenfilename", return_value=str(path)):
+            self.click(self.app.template_page, "Import Block")
+        window = self.app.dialogs[-1]
+        for widget in descendants(window):
+            if isinstance(widget, (ttk.Button, ttk.Entry, tk.Canvas)):
+                self.assertTrue(all(self.db.help_pair(*widget.help_key())), str(widget))
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form.variables["BlockName"].set("Imported geese")
+        self.click(window, "Import")
+        imported = self.app.template_id
+        expected = self.db.template_exchange(source["ID"])
+        expected["block"]["BlockName"] = "Imported geese"
+        self.assertEqual(self.db.template_exchange(imported), expected)
+        self.errors.assert_not_called()
+
+    def test_svg_review_cancel_and_invalid_import_leave_library_unchanged(self):
+        self.app.show_screen("Block Template")
+        before = len(self.db.blocks(templates=True))
+        path = Path(self.temp.name) / "square.svg"
+        path.write_text('<svg width="10in" height="10in" viewBox="0 0 10 10">'
+                        '<rect width="10" height="10" fill="red"/></svg>', encoding="utf-8")
+        with patch("quilting.template_ui.filedialog.askopenfilename", return_value=str(path)):
+            self.click(self.app.template_page, "Import Block")
+        window = self.app.dialogs[-1]
+        self.click(window, "Cancel")
+        self.assertEqual(len(self.db.blocks(templates=True)), before)
+        path.write_text('<svg width="10in" height="10in"><ellipse/></svg>', encoding="utf-8")
+        with patch("quilting.template_ui.filedialog.askopenfilename", return_value=str(path)):
+            self.click(self.app.template_page, "Import Block")
+        self.assertEqual(len(self.db.blocks(templates=True)), before)
+        self.assertIn("Unsupported SVG element", self.errors.call_args.args[1])
+
+    def test_export_never_overwrites_existing_file(self):
+        self.app.show_screen("Block Template")
+        source = self.db.blocks(templates=True)[0]
+        self.app.refresh_templates(source["ID"])
+        path = Path(self.temp.name) / "existing.qtblock"
+        path.write_text("unchanged", encoding="utf-8")
+        with patch("quilting.template_ui.filedialog.asksaveasfilename", return_value=str(path)):
+            self.click(self.app.template_page, "Export Block")
+        self.assertEqual(path.read_text(encoding="utf-8"), "unchanged")
+        self.errors.assert_called_once()
 
     def test_quilt_approved_block_choices_refresh_from_defined_blocks(self):
         block_id = self.db.create_block_template("Four Patch", block())
@@ -175,7 +226,7 @@ class BlockUITests(unittest.TestCase):
         first = self.db.add_template(block(BlockName="Alpha"))
         self.db.add_template(block(BlockName="Beta"))
         self.app.show_screen("Block Template")
-        self.assertIn("2 templates", self.app.template_list.heading.cget("text"))
+        self.assertIn("8 templates", self.app.template_list.heading.cget("text"))
         self.click(self.app.template_page, "Filter")
         window = self.app.dialogs[-1]
         form = next(child for child in window.winfo_children() if isinstance(child, Form))

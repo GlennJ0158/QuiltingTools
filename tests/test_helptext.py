@@ -122,6 +122,28 @@ class HelpTextTests(unittest.TestCase):
         self.db = Database(self.path)
         self.assertEqual(self.db.help_pair(*key), custom)
 
+    def test_template_help_updates_old_default_but_preserves_custom_text(self):
+        key = ("Block Template", "ScreenHelp")
+        previous = ("Maintain reusable block templates.",
+                    "Add a template and use Parts, Sketch and Fabric Rules to define its geometry and "
+                    "groups. Create from Template makes an independent draft block. Custom templates "
+                    "resize proportionally; width and length must keep the template's aspect ratio.")
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                (*previous, *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key), default_help()[key])
+        custom = ("My hover", "My template help")
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                (*custom, *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key), custom)
+
     def test_help_sort_is_validated_and_persists_independently(self):
         self.db.save_sort((("UsableWidth", "desc"),))
         self.db.save_sort((("HoverText", "desc"),), "HelpTextSort")

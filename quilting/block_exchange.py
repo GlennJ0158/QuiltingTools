@@ -1,0 +1,132 @@
+"""Versioned, validated interchange for editable block templates."""
+
+import json
+import re
+from pathlib import Path
+
+from .blocks import BLOCK_FIELDS, PART_FIELDS, parse_block, parse_part, validate_layout
+from .model import FieldError, display_measurement, measurement
+
+
+FORMAT = "QuiltingTools Block"
+VERSION = 1
+MAX_FILE_BYTES = 5 * 1024 * 1024
+MAX_PLACEMENTS = 10000
+BLOCK_NAMES = tuple(field.name for field in BLOCK_FIELDS)
+PART_NAMES = tuple(field.name for field in PART_FIELDS)
+DIMENSIONS = ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")
+
+
+def _invalid(detail):
+    raise FieldError("Database", "Block Template", detail=detail)
+
+
+def _object(value, keys, label):
+    if not isinstance(value, dict) or set(value) != set(keys):
+        _invalid(f"{label} must contain exactly: {', '.join(keys)}.")
+    return value
+
+
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            _invalid(f"Duplicate JSON field: {key}.")
+        result[key] = value
+    return result
+
+
+def read_file(path):
+    path = Path(path)
+    with path.open("rb") as stream:
+        content = stream.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        _invalid("Block files must not exceed 5 MiB.")
+    return content
+
+
+def decode_exchange(content, choices=None):
+    if len(content) > MAX_FILE_BYTES:
+        _invalid("Block files must not exceed 5 MiB.")
+    try:
+        document = json.loads(content.decode("utf-8-sig"), object_pairs_hook=_unique_pairs)
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
+        raise FieldError("Database", "Block Template", detail="The exchange file is not valid UTF-8 JSON.") from error
+    validate_exchange(document, choices)
+    return document
+
+
+def validate_exchange(document, choices=None):
+    _object(document, ("format", "version", "units", "block", "rule", "parts"), "Exchange file")
+    if document["format"] != FORMAT or type(document["version"]) is not int or document["version"] != VERSION:
+        _invalid("Unsupported block exchange format or version.")
+    if document["units"] != "inch" or document["rule"] not in ("Legacy", "Distinct", "Grouped"):
+        _invalid("The file must use inches and a supported fabric rule.")
+    block_values = _object(document["block"], BLOCK_NAMES, "Block")
+    if any(not isinstance(value, str) for value in block_values.values()):
+        _invalid("Block fields must be text values.")
+    block = parse_block(block_values)
+    if not isinstance(document["parts"], list) or not document["parts"]:
+        _invalid("A block must contain at least one part.")
+    parts, placements, groups = [], [], {}
+    for index, item in enumerate(document["parts"], 1):
+        _object(item, ("values", "placements"), f"Part {index}")
+        values = _object(item["values"], PART_NAMES, f"Part {index} values")
+        if any(not isinstance(value, str) for value in values.values()):
+            _invalid(f"Part {index} fields must be text values.")
+        part = parse_part(values, choices)
+        if not isinstance(item["placements"], list) or len(item["placements"]) != part["NumberInBlock"]:
+            _invalid(f"Part {index} must have one placement for each instance.")
+        part["ID"] = index
+        parts.append(part)
+        for instance, placement in enumerate(item["placements"], 1):
+            _object(placement, ("x", "y", "rotation", "mirrored", "group"), f"Part {index} placement")
+            coordinates = {}
+            for name in ("x", "y"):
+                value = placement[name]
+                if not isinstance(value, str):
+                    _invalid(f"Part {index} placement {name} must be a measurement.")
+                if re.fullmatch(r"0(?:\.0{1,6})?", value.strip()):
+                    position = 0
+                else:
+                    position = measurement(value, "BlockPartPlacement")
+                coordinates[name] = position
+            if (type(placement["rotation"]) is not int or not 0 <= placement["rotation"] < 360
+                    or type(placement["mirrored"]) is not bool):
+                _invalid(f"Part {index} has an invalid rotation or mirror value.")
+            group = placement["group"]
+            if not isinstance(group, str) or len(group.strip()) > 120 or group != group.strip():
+                _invalid(f"Part {index} has an invalid fabric group.")
+            placement_id = len(placements) + 1
+            placements.append({"ID": placement_id, "BlockPartID": index, "Instance": instance,
+                               "X": coordinates["x"], "Y": coordinates["y"], "Rotation": placement["rotation"],
+                               "Mirrored": placement["mirrored"]})
+            if group:
+                groups[placement_id] = group
+            if len(placements) > MAX_PLACEMENTS:
+                _invalid("A block may contain at most 10,000 placements.")
+    issues = validate_layout(block, parts, placements)
+    if issues:
+        _invalid(" ".join(issues))
+    return {"block": block, "parts": parts, "placements": placements,
+            "rule": document["rule"], "groups": groups}
+
+
+def encode_template(block, parts, placements, rule):
+    block_values = {name: str(block[name]) for name in BLOCK_NAMES}
+    for name in ("FinishedWidth", "FinishedLength", "SeamAllowance"):
+        block_values[name] = display_measurement(block[name])
+    document = {"format": FORMAT, "version": VERSION, "units": "inch",
+                "block": block_values, "rule": rule["mode"], "parts": []}
+    for part in parts:
+        values = {name: "" if part[name] is None else str(part[name]) for name in PART_NAMES}
+        for name in DIMENSIONS:
+            values[name] = "" if part[name] is None else display_measurement(part[name])
+        rows = []
+        for placement in placements:
+            if placement["BlockPartID"] == part["ID"]:
+                rows.append({"x": display_measurement(placement["X"]), "y": display_measurement(placement["Y"]),
+                             "rotation": placement["Rotation"], "mirrored": bool(placement["Mirrored"]),
+                             "group": rule["groups"].get(placement["ID"], "")})
+        document["parts"].append({"values": values, "placements": rows})
+    return document

@@ -267,13 +267,50 @@ names and fabric names are compared without regard to case. Apply each group
 before selecting another position, then save the rules. Rules are editable on
 drafts, copied by New Version, and immutable after approval.
 
-**Block Template** maintains reusable custom templates separately from blocks.
-Add a template, then use **Parts**, **Sketch**, and **Fabric Rules** to define
-its instances, placement, and fabric groups. Filter, sort, highlighted selection,
-and named selection sets apply to the template list. **Create from Template** on
-QuiltBlock includes both the built-in designs and saved templates. Custom templates
-resize proportionally: the entered width and length must retain the saved aspect
-ratio. Created blocks have independent copies of their parts and fabric rules.
+**Block Template** maintains reusable templates separately from blocks. The six
+starter designs are added to the library once per database; they can be edited
+or deleted like other templates and are not recreated after deletion. Add a
+template, then use **Parts**, **Sketch**, and **Fabric Rules** to define its
+instances, placements, color-value limits, and fabric groups. Filter, sort,
+highlighted selection, and named selection sets apply to the template list.
+**Create from Template** on QuiltBlock creates an independent draft from the
+saved library, including the starter designs and any edits made to them.
+
+Width and length may scale independently for straight-sided parts when every
+transformed piece is still a supported square, rectangle, right triangle or
+isosceles triangle with a whole-degree rotation. A square may become a rectangle.
+For example, a rotated square can become a rhombus, which cannot currently be
+represented; such a resize is rejected without creating a block. Templates
+containing circles or semicircles require a single proportional scale factor;
+ovals and curved-piece editing are not supported. Each placement's fabric group
+is preserved, even if differently transformed instances require separate part
+definitions.
+
+**Export Block** saves a complete, valid selected template to a new `.qtblock`
+file; existing files are never replaced. The version 1 UTF-8 JSON exchange
+format uses inches and carries the name, description, dimensions, scale, seam
+allowance, part definitions, placements, colors, value limits, rule mode and
+fabric groups; database IDs and inventory are not included. **Import Block**
+accepts this format or an assembled SVG of up to 5 MiB. It shows a sketch and
+the dimensions, parts, colors, placements, and groups for review before
+creating an independent draft. Choose a unique template name; colors must exist
+in the destination's active Block Parts color list. Use Parts, Sketch and Fabric
+Rules to make further changes after import.
+
+SVG import intentionally supports a limited, fully assembled drawing: an SVG
+root with explicit positive width and height, an optional matching-aspect
+`viewBox`, untransformed groups, rectangles, polygons, and single closed paths
+using `M`, `L`, `H`, `V`, and `Z` commands. Width and height may use inches,
+cm, mm, pt, pc, or pixels; pixels and unitless viewport sizes use 96 per inch.
+Basic named colors and common hex equivalents are mapped to part colors.
+Supported parts must exactly tile the block and fit the existing geometric
+shapes. Curves, ellipses, transforms, styles, external resources, unsupported
+colors or shapes, and ambiguous viewport scaling are rejected explicitly.
+SVG drawings do not encode Quilting Tools fabric relationships or color-value
+rules: imported SVGs start in Legacy mode with no groups or value limits, which
+must be reviewed and set manually. A converted cutting-pattern PDF may contain
+separate pieces rather than an assembled block and cannot be imported as a
+block without first arranging its pieces.
 
 **Approve** checks all instances, overlaps, gaps and overflow against the block
 rectangle before making the version immutable. The geometry check allows an area

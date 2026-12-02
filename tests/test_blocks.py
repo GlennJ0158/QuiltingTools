@@ -48,10 +48,80 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(new_placements[1]["X"], 10_000_000)
         self.assertEqual(self.db.block_fabric_rule(block_id)["groups"],
                          {p["ID"]: "Same" for p in new_placements})
-        with self.assertRaises(FieldError):
-            self.db.create_block_from_saved_template(template_id, block(FinishedWidth="20", FinishedLength="10"))
+        resized = self.db.create_block_from_saved_template(
+            template_id, block(FinishedWidth="20", FinishedLength="10"))
+        self.assertEqual(self.db.block_parts(resized)[0]["PartWidth"], 10_000_000)
+        self.assertEqual(self.db.block_parts(resized)[0]["PartLength"], 10_000_000)
         self.db.delete_block(template_id, 4)
         self.assertEqual(len(self.db.block_parts(block_id)), 1)
+
+    def test_builtin_templates_are_editable_and_seeded_only_once(self):
+        templates = {row["BlockName"]: row for row in self.db.blocks(templates=True)}
+        self.assertEqual(set(templates), set(BLOCK_TEMPLATES))
+        chosen = templates["Flying Geese"]
+        self.db.update_block(chosen["ID"], chosen["Revision"], block(
+            BlockName="My geese", Description="Customized"))
+        deleted = templates["Four Patch"]
+        self.db.delete_block(deleted["ID"], deleted["Revision"])
+        self.db.close()
+        self.db = Database(self.path)
+        names = {row["BlockName"] for row in self.db.blocks(templates=True)}
+        self.assertIn("My geese", names)
+        self.assertNotIn("Four Patch", names)
+        self.assertEqual(len(names), len(BLOCK_TEMPLATES) - 1)
+
+    def test_existing_template_name_is_preserved_when_builtins_are_first_seeded(self):
+        for row in self.db.blocks(templates=True):
+            self.db.delete_block(row["ID"], row["Revision"])
+        existing = self.db.add_template(block(BlockName="Flying Geese", Description="My custom design"))
+        with self.db.connection:
+            self.db.connection.execute("DELETE FROM ScreenState WHERE ScreenName='BuiltInTemplatesSeeded'")
+        self.db.close()
+        self.db = Database(self.path)
+        templates = self.db.blocks(templates=True)
+        self.assertEqual(self.db.get_template(existing)["Description"], "My custom design")
+        self.assertIn("Flying Geese (Built-in)", {row["BlockName"] for row in templates})
+        self.assertEqual(len({row["BlockName"].casefold() for row in templates}), len(templates))
+
+    def test_builtin_templates_support_safe_independent_width_and_height(self):
+        for template in self.db.blocks(templates=True):
+            with self.subTest(template=template["BlockName"]):
+                block_id = self.db.create_block_from_saved_template(
+                    template["ID"], block(FinishedWidth="8", FinishedLength="12"))
+                self.assertEqual(validate_layout(self.db.get_block(block_id), self.db.block_parts(block_id),
+                                                 self.db.block_placements(block_id)), [])
+
+    def test_independent_resize_converts_squares_and_preserves_groups(self):
+        template_id = self.db.add_template(block(BlockName="Four square pieces"))
+        self.db.save_block_part(template_id, 1, part(Shape="Square", PartWidth="5", PartLength="5",
+                                                    NumberInBlock="4"))
+        placements = self.db.block_placements(template_id)
+        for revision, (placement, (x, y)) in enumerate(zip(placements, (
+                (0, 0), (5_000_000, 0), (0, 5_000_000), (5_000_000, 5_000_000))), 2):
+            self.db.save_block_placement(template_id, revision, placement["ID"], x, y, 0, False)
+        self.db.save_block_fabric_rule(template_id, 6, "Grouped",
+                                       {p["ID"]: "Same" for p in placements})
+        block_id = self.db.create_block_from_saved_template(
+            template_id, block(FinishedWidth="8", FinishedLength="12"))
+        parts = self.db.block_parts(block_id)
+        self.assertEqual([(p["Shape"], p["PartWidth"], p["PartLength"], p["NumberInBlock"]) for p in parts],
+                         [("Rectangle", 4_000_000, 6_000_000, 4)])
+        self.assertEqual(len(self.db.block_fabric_rule(block_id)["groups"]), 4)
+        self.assertEqual(validate_layout(self.db.get_block(block_id), parts,
+                                         self.db.block_placements(block_id)), [])
+
+    def test_independent_resize_rejects_curves_and_unrepresentable_shapes_atomically(self):
+        curved = self.db.add_template(block(BlockName="Circle"))
+        self.db.save_block_part(curved, 1, part(Shape="Circle", PartWidth="", PartLength="", Diameter="5"))
+        rotated = self.db.add_template(block(BlockName="Rotated"))
+        self.db.save_block_part(rotated, 1, part(NumberInBlock="1"))
+        placement = self.db.block_placements(rotated)[0]
+        self.db.save_block_placement(rotated, 2, placement["ID"], 0, 0, 45, False)
+        before = len(self.db.blocks())
+        for template_id in (curved, rotated):
+            with self.subTest(template=template_id), self.assertRaises(FieldError):
+                self.db.create_block_from_saved_template(template_id, block(FinishedWidth="8", FinishedLength="12"))
+        self.assertEqual(len(self.db.blocks()), before)
 
     def test_version_17_upgrade_adds_templates_without_losing_blocks(self):
         block_id = self.db.add_block(block())

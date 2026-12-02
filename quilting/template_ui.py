@@ -1,11 +1,16 @@
 """Editable block-template maintenance."""
 
-from tkinter import messagebox, ttk
+import json
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
 
+from .block_exchange import decode_exchange, read_file, validate_exchange
 from .blocks import BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS
 from .block_ui import (PART_LIST_COLUMNS, PART_MEASUREMENTS, configure_part_list,
-                       display_part_measurement, display_scale, size_part_columns)
+                       display_part_measurement, display_scale, draw_block_sketch, size_part_columns)
 from .model import Field, FieldError, caption, display_measurement, normalize_sort, validate_fields
+from .svg_blocks import import_svg
 
 
 class TemplateScreenMixin:
@@ -26,7 +31,8 @@ class TemplateScreenMixin:
         for label, action in (("Add", self.add_template), ("Update", self.update_template),
                               ("Delete", self.delete_template), ("Clear", self.clear_template_entry),
                               ("Parts", self.template_parts), ("Sketch", self.template_sketch),
-                              ("Fabric Rules", self.template_rules)):
+                              ("Fabric Rules", self.template_rules), ("Import Block", self.import_block),
+                              ("Export Block", self.export_block)):
             self.button(actions, label, action)
         tools = ttk.Frame(entry, padding=4, style="Entry.TFrame")
         tools.pack(fill="x")
@@ -147,6 +153,96 @@ class TemplateScreenMixin:
         template_id = self.template_editor_id()
         if template_id is not None:
             self.open_fabric_rules(template_id, self.template_revision, self.template_changed)
+
+    def export_block(self):
+        template_id = self.template_editor_id()
+        if template_id is None:
+            return
+        document = self.db.template_exchange(template_id)
+        destination = filedialog.asksaveasfilename(
+            parent=self.root, title="Export Block (new file only)", defaultextension=".qtblock",
+            filetypes=(("Quilting Tools Block", "*.qtblock"),))
+        if destination:
+            with Path(destination).open("x", encoding="utf-8") as output:
+                json.dump(document, output, ensure_ascii=False, indent=2)
+                output.write("\n")
+
+    def import_block(self):
+        if not self.allow_template_discard():
+            return
+        source = filedialog.askopenfilename(
+            parent=self.root, title="Import Block",
+            filetypes=(("Block exchange or SVG", "*.qtblock *.json *.svg"), ("All files", "*")))
+        if not source:
+            return
+        content = read_file(source)
+        choices = self.db.template_part_choices()
+        if Path(source).suffix.lower() == ".svg":
+            document = import_svg(content, source, choices)
+            note = ("SVG colors are mapped to basic colors; review them and set fabric rules after import. "
+                    "Pixels are 1/96 inch. No fabric groups or color-value rules are inferred.")
+        else:
+            document = decode_exchange(content, choices)
+            note = "Review the imported dimensions, positions, colors and fabric groups before saving."
+        self.review_import_block(document, note)
+
+    def review_import_block(self, document, note):
+        from .ui import Form
+
+        parsed = validate_exchange(document, self.db.template_part_choices())
+        window = self.dialog("Review Imported Block", "Block Import Review")
+        window.geometry("850x760")
+        form = Form(window, (Field("BlockName", required=True),), columns=1)
+        form.pack(fill="x")
+        form.assign({"BlockName": document["block"]["BlockName"]})
+        self.watch_dialog(window, form)
+        block = parsed["block"]
+        ttk.Label(window, text=(f"Finished size: {display_measurement(block['FinishedWidth'])} x "
+                                f"{display_measurement(block['FinishedLength'])} inches; "
+                                f"scale {block['Scale']}%; fabric rule: {parsed['rule']}")).pack(anchor="w", padx=8)
+        ttk.Label(window, text=note, wraplength=800).pack(anchor="w", padx=8, pady=4)
+        sketch = tk.Canvas(window, width=400, height=300, background="white")
+        sketch.pack(fill="both", expand=True, padx=8)
+        self.attach_help(sketch, "BlockSketch")
+        parts = {part["ID"]: part for part in parsed["parts"]}
+        sketch.bind("<Configure>", lambda _: draw_block_sketch(sketch, block, parts, parsed["placements"]))
+        columns = ("ID/Instance", "Part", "Shape", "Color", "Min", "Max", "Size", "X", "Y",
+                   "Rotation", "Mirror", "Group")
+        list_frame = ttk.Frame(window)
+        list_frame.pack(fill="x", padx=8, pady=4)
+        listing = ttk.Treeview(list_frame, columns=columns, show="headings", height=5)
+        horizontal = ttk.Scrollbar(list_frame, orient="horizontal", command=listing.xview)
+        vertical = ttk.Scrollbar(list_frame, orient="vertical", command=listing.yview)
+        listing.configure(xscrollcommand=horizontal.set, yscrollcommand=vertical.set)
+        for column in columns:
+            listing.heading(column, text=column)
+            listing.column(column, width=80, anchor="w")
+        for placement in parsed["placements"]:
+            part = parts[placement["BlockPartID"]]
+            sizes = " / ".join(display_measurement(part[name]) for name in
+                               ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")
+                               if part[name] is not None)
+            listing.insert("", "end", values=(f"{part['ID']}/{placement['Instance']}",
+                           part["PartName"], part["Shape"], part["PartColor"],
+                           part["MinimumColorValue"] or "", part["MaximumColorValue"] or "", sizes,
+                           display_measurement(placement["X"]), display_measurement(placement["Y"]),
+                           placement["Rotation"], "Yes" if placement["Mirrored"] else "No",
+                           parsed["groups"].get(placement["ID"], "")))
+        listing.grid(row=0, column=0, sticky="nsew")
+        vertical.grid(row=0, column=1, sticky="ns")
+        horizontal.grid(row=1, column=0, sticky="ew")
+        list_frame.columnconfigure(0, weight=1)
+        actions = ttk.Frame(window, padding=8)
+        actions.pack(fill="x")
+
+        def save():
+            document["block"]["BlockName"] = form.values()["BlockName"]
+            template_id = self.db.import_template(document)
+            window.destroy()
+            self.refresh_templates(template_id)
+
+        self.button(actions, "Import", save)
+        self.button(actions, "Cancel", window.destroy)
 
     def template_highlight(self):
         ids = [int(item) for item in self.template_list.tree.selection()]

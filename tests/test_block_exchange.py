@@ -1,0 +1,126 @@
+import copy
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from quilting.block_exchange import decode_exchange, validate_exchange
+from quilting.database import Database
+from quilting.model import FieldError
+from quilting.svg_blocks import import_svg
+
+
+class BlockExchangeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Database(Path(self.tmp.name) / "blocks.db")
+        self.template = next(row for row in self.db.blocks(templates=True) if row["BlockName"] == "Flying Geese")
+        self.document = self.db.template_exchange(self.template["ID"])
+        self.choices = self.db.template_part_choices()
+
+    def tearDown(self):
+        self.db.close()
+        self.tmp.cleanup()
+
+    def test_round_trip_preserves_geometry_and_fabric_rules_without_database_ids(self):
+        source = copy.deepcopy(self.document)
+        document = decode_exchange(json.dumps(source).encode(), self.choices)
+        document["block"]["BlockName"] = "Flying Geese copy"
+        imported = self.db.import_template(document)
+        result = self.db.template_exchange(imported)
+        self.assertEqual(result["parts"], source["parts"])
+        self.assertEqual(result["rule"], source["rule"])
+        self.assertEqual(result["block"], {**source["block"], "BlockName": "Flying Geese copy"})
+        self.assertEqual(self.db.get_template(imported)["Status"], "Draft")
+
+    def test_duplicate_name_and_invalid_documents_do_not_create_templates(self):
+        before = len(self.db.blocks(templates=True))
+        with self.assertRaises(FieldError):
+            self.db.import_template(self.document)
+        for mutate in (
+                lambda doc: doc.update(version=2),
+                lambda doc: doc["parts"][0]["placements"][0].update(rotation=360),
+                lambda doc: doc["parts"][0]["placements"][0].update(group="x" * 121),
+                lambda doc: doc["parts"][0]["placements"][0].update(x="999"),
+                lambda doc: doc["parts"][0].update(placements=[]),
+                lambda doc: doc["parts"][0]["values"].update(Shape="Oval")):
+            document = copy.deepcopy(self.document)
+            document["block"]["BlockName"] = "Invalid"
+            mutate(document)
+            with self.subTest(document=document), self.assertRaises(FieldError):
+                self.db.import_template(document)
+        self.assertEqual(len(self.db.blocks(templates=True)), before)
+
+    def test_json_rejects_duplicate_fields_invalid_utf8_and_bad_syntax(self):
+        for content in (b'{"version":1,"version":1}', b"\xff", b"{"):
+            with self.subTest(content=content), self.assertRaises(FieldError):
+                decode_exchange(content, self.choices)
+
+    def test_import_rolls_back_if_writing_a_placement_fails(self):
+        self.document["block"]["BlockName"] = "Failure"
+        before = len(self.db.blocks(templates=True))
+        self.db.connection.execute(
+            "CREATE TEMP TRIGGER fail_import BEFORE INSERT ON BlockPartPlacement "
+            "BEGIN SELECT RAISE(ABORT, 'placement failed'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.import_template(self.document)
+        self.assertEqual(len(self.db.blocks(templates=True)), before)
+        self.assertFalse(any(row["BlockName"] == "Failure" for row in self.db.blocks()))
+
+    def test_svg_import_preserves_shapes_positions_and_colors_but_not_inferred_rules(self):
+        content = b'''<svg xmlns="http://www.w3.org/2000/svg" width="10in" height="10in"
+                       viewBox="0 0 100 100">
+          <path d="M 0 0 L 100 0 L 0 100 z" fill="#ff0000"/>
+          <polygon points="100,0 100,100 0,100" fill="blue"/>
+        </svg>'''
+        document = import_svg(content, "triangles.svg", self.choices)
+        parsed = validate_exchange(document, self.choices)
+        self.assertEqual(parsed["block"]["FinishedWidth"], 10_000_000)
+        self.assertEqual([p["PartColor"] for p in parsed["parts"]], ["Red", "Blue"])
+        self.assertEqual(parsed["rule"], "Legacy")
+        self.assertEqual(parsed["groups"], {})
+        imported = self.db.import_template(document)
+        self.assertEqual(len(self.db.block_placements(imported)), 2)
+
+    def test_svg_pixel_units_and_relative_paths(self):
+        content = b'''<svg width="960px" height="960px" viewBox="0 0 10 10">
+          <path d="m 0 0 h 10 v 10 h -10 z" fill="white"/>
+        </svg>'''
+        document = import_svg(content, "square.svg", self.choices)
+        self.assertEqual(validate_exchange(document, self.choices)["block"]["FinishedWidth"], 10_000_000)
+
+    def test_independent_scaling_rejects_rotated_square_that_becomes_a_rhombus(self):
+        content = b'''<svg width="10in" height="10in" viewBox="0 0 10 10">
+          <polygon points="5,0 10,5 5,10 0,5" fill="red"/>
+          <polygon points="0,0 5,0 0,5" fill="white"/>
+          <polygon points="5,0 10,0 10,5" fill="white"/>
+          <polygon points="10,5 10,10 5,10" fill="white"/>
+          <polygon points="5,10 0,10 0,5" fill="white"/>
+        </svg>'''
+        template = self.db.import_template(import_svg(content, "diamond.svg", self.choices))
+        before = len(self.db.blocks())
+        from tests.test_blocks import block
+        with self.assertRaises(FieldError) as error:
+            self.db.create_block_from_saved_template(template, block(FinishedWidth="8", FinishedLength="12"))
+        self.assertIn("cannot be represented", error.exception.details["detail"])
+        self.assertEqual(len(self.db.blocks()), before)
+
+    def test_svg_rejects_unsafe_or_unrepresentable_content(self):
+        files = (
+            b'<!DOCTYPE svg [<!ENTITY x "bad">]><svg width="1in" height="1in">&x;</svg>',
+            b'<svg width="1in" height="1in"><image href="https://example.com/a.png"/></svg>',
+            b'<svg width="1in" height="1in"><rect width="96" height="96" transform="rotate(5)"/></svg>',
+            b'<svg width="1in" height="1in"><path d="M0 0 C0 1 1 1 1 0 Z"/></svg>',
+            b'<svg width="1in" height="1in"><rect width="96" height="96" fill="url(#f)"/></svg>',
+            b'<svg width="1in" height="1in"><rect width="96" height="96" stroke="url(https://x)"/></svg>',
+            b'<svg width="1in" height="1in"><rect width="48" height="96"/></svg>',
+            b'<svg width="1in" height="2in" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+        )
+        for content in files:
+            with self.subTest(content=content), self.assertRaises(FieldError):
+                import_svg(content, "bad.svg", self.choices)
+
+
+if __name__ == "__main__":
+    unittest.main()

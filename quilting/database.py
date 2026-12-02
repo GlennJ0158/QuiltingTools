@@ -8,9 +8,13 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from shapely import affinity
+
 from .backs import MAX_PANELS, MINIMUM_PART, PALETTE
-from .blocks import BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, parse_block, parse_part, validate_layout
+from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, fit_linear_polygon, parse_block, parse_part,
+                     placed_shape, validate_layout)
 from .block_templates import BLOCK_TEMPLATES, build_block_template
+from .block_exchange import encode_template, validate_exchange
 from .quilt_planner import plan_quilt
 from .helptext import (
     BACK_COLUMNS, BACK_FILTER_FIELDS, DROPDOWN_COLUMNS, DROPDOWN_FILTER_FIELDS,
@@ -438,8 +442,10 @@ class Database:
             self.validate(self.connection)
             with self.connection:
                 self._seed_help()
+                self._seed_builtin_templates()
                 self._update_fabric_filter_help()
                 self._update_fabric_group_help()
+                self._update_template_help()
                 self._update_conflict_reference()
         except (sqlite3.Error, OSError, FieldError):
             self.connection.close()
@@ -845,6 +851,23 @@ class Database:
             ((screen, name, *pair) for (screen, name), pair in default_help().items()),
         )
 
+    def _seed_builtin_templates(self):
+        if self.connection.execute(
+                "SELECT 1 FROM ScreenState WHERE ScreenName='BuiltInTemplatesSeeded'").fetchone():
+            return
+        values = {"BlockName": "", "Description": "", "FinishedWidth": "10", "FinishedLength": "10",
+                  "Scale": "100", "SeamAllowance": "1/4"}
+        for name in BLOCK_TEMPLATES:
+            label, suffix = name, 1
+            while self.connection.execute(
+                    "SELECT 1 FROM QuiltBlock b JOIN BlockTemplate t ON t.QuiltBlockID=b.ID "
+                    "WHERE b.BlockName=? COLLATE NOCASE", (label,)).fetchone():
+                label = f"{name} (Built-in{f' {suffix}' if suffix > 1 else ''})"
+                suffix += 1
+            block_id = self._insert_builtin_block(name, values, stored_name=label)
+            self.connection.execute("INSERT INTO BlockTemplate VALUES (?)", (block_id,))
+        self.connection.execute("INSERT INTO ScreenState VALUES ('BuiltInTemplatesSeeded', '1')")
+
     def _update_fabric_filter_help(self):
         hover, full = default_help()["Filter", "ScreenHelp"]
         previous = full.replace(
@@ -866,6 +889,16 @@ class Database:
             "AND FieldName='Button:Apply Group' AND HoverText=? AND FullText=?",
             (*default_help()["Fabric Rules", "Button:Apply Group"], *previous),
         )
+
+    def _update_template_help(self):
+        previous = ("Maintain reusable block templates.",
+                    "Add a template and use Parts, Sketch and Fabric Rules to define its geometry and "
+                    "groups. Create from Template makes an independent draft block. Custom templates "
+                    "resize proportionally; width and length must keep the template's aspect ratio.")
+        self.connection.execute(
+            "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Block Template' "
+            "AND FieldName='ScreenHelp' AND HoverText=? AND FullText=?",
+            (*default_help()["Block Template", "ScreenHelp"], *previous))
 
     def _upgrade_margin_help(self):
         defaults = default_help()
@@ -1548,20 +1581,91 @@ class Database:
             raise FieldError("MissingRecord", "Block Template")
         return self.get_block(template_id)
 
+    def template_exchange(self, template_id):
+        block = self.get_template(template_id)
+        parts = self.block_parts(template_id)
+        document = encode_template(block, parts, self.block_placements(template_id),
+                                   self.block_fabric_rule(template_id))
+        validate_exchange(document, {"PartColor": tuple(part["PartColor"] for part in parts)})
+        return document
+
+    def template_part_choices(self):
+        return {name: self.dropdown_items("Block Parts", name) for name in ("Shape", "PartColor")}
+
+    def import_template(self, document):
+        parsed = validate_exchange(document, self.template_part_choices())
+        block = parsed["block"]
+        timestamp = now()
+        with self._write_transaction():
+            if self.connection.execute(
+                    "SELECT 1 FROM QuiltBlock b JOIN BlockTemplate t ON t.QuiltBlockID=b.ID "
+                    "WHERE b.BlockName = ? COLLATE NOCASE", (block["BlockName"],)).fetchone():
+                raise FieldError("Database", "Block Template",
+                                 detail="A template with this name already exists. Choose a different name.")
+            block_id = self.connection.execute(
+                "INSERT INTO QuiltBlock (BlockName, Description, FinishedWidth, FinishedLength, Scale, "
+                "SeamAllowance, Status, DateCreated, DateModified) VALUES (?, ?, ?, ?, ?, ?, 'Draft', ?, ?)",
+                (*block.values(), timestamp, timestamp)).lastrowid
+            self.connection.execute("INSERT INTO BlockTemplate VALUES (?)", (block_id,))
+            part_ids = {}
+            for part in parsed["parts"]:
+                names = ("PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
+                         "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue")
+                part_ids[part["ID"]] = self.connection.execute(
+                    "INSERT INTO BlockPart (QuiltBlockID, " + ", ".join(names) + ") VALUES (" +
+                    ", ".join("?" for _ in range(len(names) + 1)) + ")",
+                    (block_id, *(part[name] for name in names))).lastrowid
+            for placement in parsed["placements"]:
+                placement_id = self.connection.execute(
+                    "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (part_ids[placement["BlockPartID"]], placement["Instance"], placement["X"], placement["Y"],
+                     placement["Rotation"], int(placement["Mirrored"]))).lastrowid
+                group = parsed["groups"].get(placement["ID"])
+                if group:
+                    self.connection.execute("INSERT INTO PlacementFabricGroup VALUES (?, ?)", (placement_id, group))
+            if parsed["rule"] != "Legacy":
+                self.connection.execute("INSERT INTO BlockFabricRule VALUES (?, ?)", (block_id, parsed["rule"]))
+            return block_id
+
     def create_block_from_saved_template(self, template_id, values):
         source = self.get_template(template_id)
         block_values = dict(values)
         block_values["BlockName"] = source["BlockName"]
         block_values["Description"] = source["Description"]
         clean = parse_block(block_values)
-        if clean["FinishedWidth"] * source["FinishedLength"] != clean["FinishedLength"] * source["FinishedWidth"]:
+        uniform = clean["FinishedWidth"] * source["FinishedLength"] == clean["FinishedLength"] * source["FinishedWidth"]
+        width_ratio = clean["FinishedWidth"] / source["FinishedWidth"]
+        length_ratio = clean["FinishedLength"] / source["FinishedLength"]
+        source_parts = self.block_parts(template_id)
+        source_placements = self.block_placements(template_id)
+        rule = self.block_fabric_rule(template_id)
+        if not uniform and any(part["Shape"] in ("Circle", "Semicircle") for part in source_parts):
             raise FieldError("Database", "QuiltBlock", detail=(
-                "Custom templates require proportional width and length; their aspect ratio cannot change."))
-        numerator, denominator = clean["FinishedWidth"], source["FinishedWidth"]
-
-        def resize(value):
-            return None if value is None else (value * numerator + denominator // 2) // denominator
-
+                "Templates with curved parts require proportional width and length."))
+        source_issues = validate_layout(source, source_parts, source_placements)
+        if source_issues:
+            raise FieldError("Database", "Block Template", detail=" ".join(source_issues))
+        dimensions = ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")
+        planned = []
+        for part in source_parts:
+            grouped = {}
+            for placement in (p for p in source_placements if p["BlockPartID"] == part["ID"]):
+                if uniform:
+                    numerator, denominator = clean["FinishedWidth"], source["FinishedWidth"]
+                    def resize(value):
+                        return None if value is None else (value * numerator + denominator // 2) // denominator
+                    candidate = dict(part)
+                    candidate.update({name: resize(part[name]) for name in dimensions})
+                    position = {**placement, "X": resize(placement["X"]), "Y": resize(placement["Y"])}
+                else:
+                    target = affinity.scale(placed_shape(part, placement), width_ratio, length_ratio, origin=(0, 0))
+                    candidate, position = fit_linear_polygon(target, part, placement)
+                key = (candidate["Shape"], *(candidate[name] for name in dimensions))
+                if key not in grouped:
+                    grouped[key] = (candidate, [])
+                grouped[key][1].append((position, rule["groups"].get(placement["ID"])))
+            planned.extend(grouped.values())
         timestamp = now()
         with self._write_transaction():
             self._block_draft(template_id, source["Revision"])
@@ -1570,37 +1674,34 @@ class Database:
                 "Scale, SeamAllowance, Status, DateCreated, DateModified) "
                 "VALUES (?, ?, ?, ?, ?, ?, 'Draft', ?, ?)", (*clean.values(), timestamp, timestamp))
             block_id = cursor.lastrowid
-            rule = self.block_fabric_rule(template_id)
             if rule["mode"] != "Legacy":
                 self.connection.execute("INSERT INTO BlockFabricRule VALUES (?, ?)", (block_id, rule["mode"]))
-            for part in self.block_parts(template_id):
-                dimensions = tuple(resize(part[name]) for name in
-                                   ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter"))
-                if any(value is not None and value <= 0 for value in dimensions):
+            for part, placements in planned:
+                dimension_values = tuple(part[name] for name in dimensions)
+                if any(value is not None and value <= 0 for value in dimension_values):
                     raise FieldError("Database", "QuiltBlock", detail="The requested size makes a part too small.")
-                dimension_names = ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")
                 part_values = {name: str(part[name]) if part[name] is not None else ""
                                for name in ("PartName", "Shape", "PartColor", "NumberInBlock",
                                             "MinimumColorValue", "MaximumColorValue")}
+                part_values["NumberInBlock"] = str(len(placements))
                 part_values.update({name: display_measurement(value) if value is not None else ""
-                                    for name, value in zip(dimension_names, dimensions)})
-                parse_part(part_values)
+                                    for name, value in zip(dimensions, dimension_values)})
+                parsed = parse_part(part_values, {"PartColor": (part_values["PartColor"],)})
                 new_part = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
                     "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, MaximumColorValue) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (block_id, part["PartName"], part["Shape"], part["PartColor"], part["NumberInBlock"],
-                     *dimensions, part["MinimumColorValue"], part["MaximumColorValue"])).lastrowid
-                for placement in self.connection.execute(
-                        "SELECT * FROM BlockPartPlacement WHERE BlockPartID=? ORDER BY Instance", (part["ID"],)):
+                    (block_id, *(parsed[name] for name in ("PartName", "Shape", "PartColor", "NumberInBlock",
+                                                           *dimensions, "MinimumColorValue", "MaximumColorValue")))).lastrowid
+                for instance, (placement, group) in enumerate(placements, 1):
                     new_placement = self.connection.execute(
                         "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
                         "VALUES (?, ?, ?, ?, ?, ?)",
-                        (new_part, placement["Instance"], resize(placement["X"]), resize(placement["Y"]),
+                        (new_part, instance, placement["X"], placement["Y"],
                          placement["Rotation"], placement["Mirrored"])).lastrowid
-                    if placement["ID"] in rule["groups"]:
+                    if group:
                         self.connection.execute("INSERT INTO PlacementFabricGroup VALUES (?, ?)",
-                                                (new_placement, rule["groups"][placement["ID"]]))
+                                                (new_placement, group))
             issues = validate_layout(self.get_block(block_id), self.block_parts(block_id),
                                      self.block_placements(block_id))
             if issues:
@@ -1608,52 +1709,55 @@ class Database:
             return block_id
 
     def create_block_template(self, name, values):
+        with self._write_transaction():
+            return self._insert_builtin_block(name, values, use_dropdowns=True)
+
+    def _insert_builtin_block(self, name, values, use_dropdowns=False, stored_name=None):
         if name not in BLOCK_TEMPLATES:
             raise FieldError("Choice", "QuiltBlock")
         block_values = dict(values)
-        block_values["BlockName"] = name
+        block_values["BlockName"] = stored_name or name
         block_values["Description"] = BLOCK_TEMPLATES[name]
         clean_block = parse_block(block_values)
         specs = build_block_template(name, clean_block["FinishedWidth"], clean_block["FinishedLength"])
         choices = {
             field: self.dropdown_items("Block Parts", field)
             for field in ("Shape", "PartColor")
-        }
+        } if use_dropdowns else None
         timestamp = now()
-        with self._write_transaction():
-            cursor = self.connection.execute(
-                "INSERT INTO QuiltBlock (BlockName, Description, FinishedWidth, FinishedLength, "
-                "Scale, SeamAllowance, Status, DateCreated, DateModified) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'Draft', ?, ?)",
-                (*clean_block.values(), timestamp, timestamp))
-            block_id = cursor.lastrowid
-            for spec in specs:
-                part = parse_part(spec["values"], choices)
-                part_cursor = self.connection.execute(
-                    "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
-                    "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, MaximumColorValue) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (block_id, *(part[field] for field in (
-                        "PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
-                        "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue"))))
-                part_id = part_cursor.lastrowid
-                self.connection.executemany(
-                    "INSERT INTO BlockPartPlacement "
-                    "(BlockPartID, Instance, X, Y, Rotation, Mirrored) VALUES (?, ?, ?, ?, ?, ?)",
-                    ((part_id, instance, x, y, rotation, int(mirrored))
-                     for instance, (x, y, rotation, mirrored) in enumerate(spec["placements"], 1)))
-            mode = "Distinct" if name.startswith("Log Cabin") else "Grouped"
-            self.connection.execute("INSERT INTO BlockFabricRule VALUES (?, ?)", (block_id, mode))
-            if mode == "Grouped":
-                self.connection.execute(
-                    "INSERT INTO PlacementFabricGroup SELECT p.ID, b.PartColor "
-                    "FROM BlockPartPlacement p JOIN BlockPart b ON b.ID=p.BlockPartID "
-                    "WHERE b.QuiltBlockID=?", (block_id,))
-            issues = validate_layout(
-                self.get_block(block_id), self.block_parts(block_id), self.block_placements(block_id),
-            )
-            if issues:
-                raise FieldError("Database", "QuiltBlock", detail=" ".join(issues))
+        cursor = self.connection.execute(
+            "INSERT INTO QuiltBlock (BlockName, Description, FinishedWidth, FinishedLength, "
+            "Scale, SeamAllowance, Status, DateCreated, DateModified) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'Draft', ?, ?)",
+            (*clean_block.values(), timestamp, timestamp))
+        block_id = cursor.lastrowid
+        for spec in specs:
+            part = parse_part(spec["values"], choices)
+            part_cursor = self.connection.execute(
+                "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
+                "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, MaximumColorValue) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (block_id, *(part[field] for field in (
+                    "PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
+                    "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue"))))
+            part_id = part_cursor.lastrowid
+            self.connection.executemany(
+                "INSERT INTO BlockPartPlacement "
+                "(BlockPartID, Instance, X, Y, Rotation, Mirrored) VALUES (?, ?, ?, ?, ?, ?)",
+                ((part_id, instance, x, y, rotation, int(mirrored))
+                 for instance, (x, y, rotation, mirrored) in enumerate(spec["placements"], 1)))
+        mode = "Distinct" if name.startswith("Log Cabin") else "Grouped"
+        self.connection.execute("INSERT INTO BlockFabricRule VALUES (?, ?)", (block_id, mode))
+        if mode == "Grouped":
+            self.connection.execute(
+                "INSERT INTO PlacementFabricGroup SELECT p.ID, b.PartColor "
+                "FROM BlockPartPlacement p JOIN BlockPart b ON b.ID=p.BlockPartID "
+                "WHERE b.QuiltBlockID=?", (block_id,))
+        issues = validate_layout(
+            self.get_block(block_id), self.block_parts(block_id), self.block_placements(block_id),
+        )
+        if issues:
+            raise FieldError("Database", "QuiltBlock", detail=" ".join(issues))
         return block_id
 
     def update_block(self, block_id, revision, values):

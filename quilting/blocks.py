@@ -3,12 +3,13 @@
 import math
 import re
 from decimal import Decimal, InvalidOperation
+from itertools import permutations
 
 from shapely import affinity
 from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
 
-from .model import COLOR_VALUES, Field, FieldError, UNITS_PER_INCH, measurement, validate_fields
+from .model import COLOR_VALUES, Field, FieldError, UNITS_PER_INCH, display_measurement, measurement, validate_fields
 
 SHAPES = ("Rectangle", "Square", "Right Triangle", "Isosceles Triangle", "Circle", "Semicircle")
 COLORS = ("Red", "Yellow", "Blue", "Green", "Orange", "Purple", "Black", "White", "Gray")
@@ -119,6 +120,70 @@ def placed_shape(part, placement, scale=1):
     minx, miny, _, _ = geom.bounds
     return affinity.translate(geom, xoff=placement["X"] / UNITS_PER_INCH * scale - minx,
                               yoff=placement["Y"] / UNITS_PER_INCH * scale - miny)
+
+
+def fit_linear_polygon(polygon, values, reference=None):
+    """Represent a polygon exactly enough using the existing straight-sided part types."""
+    polygon = polygon.simplify(1e-10, preserve_topology=True)
+    if not isinstance(polygon, Polygon) or not polygon.is_valid or polygon.interiors:
+        raise FieldError("Database", "BlockPart", detail="The transformed part is not a supported polygon.")
+    points = list(polygon.exterior.coords)[:-1]
+    if len(points) not in (3, 4):
+        raise FieldError("Database", "BlockPart", detail="The transformed part has an unsupported number of sides.")
+    minx, miny, _, _ = polygon.bounds
+    if minx < -1e-6 or miny < -1e-6:
+        raise FieldError("Database", "BlockPart", detail="The transformed part has a negative position.")
+    x, y = max(0, round(minx * UNITS_PER_INCH)), max(0, round(miny * UNITS_PER_INCH))
+    reference = reference or {}
+    preferred_rotation = int(reference.get("Rotation", 0))
+    preferred_mirror = bool(reference.get("Mirrored", False))
+    candidates = []
+    for ordered in permutations(points):
+        first, second = ordered[:2]
+        a = round(math.dist(first, second) * UNITS_PER_INCH)
+        if a <= 0:
+            continue
+        edge_angle = math.degrees(math.atan2(second[1] - first[1], second[0] - first[0]))
+        for mirrored in (preferred_mirror, not preferred_mirror):
+            rotation = round(edge_angle - (180 if mirrored else 0)) % 360
+            data = {field.name: "" for field in PART_FIELDS}
+            data.update({name: str(values.get(name, "") or "") for name in
+                         ("PartName", "PartColor", "MinimumColorValue", "MaximumColorValue")})
+            data["NumberInBlock"] = "1"
+            if len(points) == 4:
+                # The second edge must be adjacent; candidate comparison rejects diagonals and parallelograms.
+                b = round(math.dist(second, ordered[2]) * UNITS_PER_INCH)
+                data.update(Shape="Square" if a == b else "Rectangle",
+                            PartWidth=display_measurement(a), PartLength=display_measurement(b))
+                shapes = (data["Shape"],)
+            else:
+                b = round(math.dist(first, ordered[2]) * UNITS_PER_INCH)
+                c = round(math.dist(second, ordered[2]) * UNITS_PER_INCH)
+                data.update(SideA=display_measurement(a), SideB=display_measurement(b),
+                            SideC=display_measurement(c))
+                original_shape = values.get("Shape")
+                shapes = tuple(dict.fromkeys((original_shape, "Right Triangle", "Isosceles Triangle")))
+            for shape in shapes:
+                if shape not in SHAPES:
+                    continue
+                data["Shape"] = shape
+                try:
+                    part = parse_part(data, {"PartColor": (data["PartColor"],)})
+                except FieldError:
+                    continue
+                placement = {"X": x, "Y": y, "Rotation": rotation, "Mirrored": mirrored}
+                actual = placed_shape(part, placement)
+                tolerance = max(1e-10, polygon.length * 1e-6)
+                if actual.symmetric_difference(polygon).area <= tolerance:
+                    distance = min((rotation - preferred_rotation) % 360, (preferred_rotation - rotation) % 360)
+                    candidates.append(((shape != values.get("Shape"), mirrored != preferred_mirror, distance),
+                                       part, placement))
+    if not candidates:
+        raise FieldError("Database", "BlockPart", detail=(
+            "The transformed part cannot be represented as a supported rectangle or triangle "
+            "with whole-degree rotation. Use proportional resizing or edit the template."))
+    _, part, placement = min(candidates, key=lambda candidate: candidate[0])
+    return part, placement
 
 
 def cutting_shape(part, scale, allowance):
