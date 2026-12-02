@@ -510,7 +510,9 @@ class BlockScreenMixin:
         self.attach_help(chooser, "FabricRule")
         tree = ttk.Treeview(window, columns=("part", "instance", "group"), show="headings", selectmode="extended")
         for column, title in (("part", "Part"), ("instance", "Instance"), ("group", "Fabric group")):
-            tree.heading(column, text=title)
+            anchor = "e" if column == "instance" else "w"
+            tree.heading(column, text=title, anchor=anchor)
+            tree.column(column, anchor=anchor)
         tree.pack(fill="both", expand=True, padx=8)
         group = tk.StringVar()
         edit = ttk.Frame(window, padding=6)
