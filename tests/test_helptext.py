@@ -102,6 +102,26 @@ class HelpTextTests(unittest.TestCase):
         for field in ("AfterDateModified", "BeforeDateModified"):
             self.assertIn("00:01 local time", self.db.help_pair("Filter", field)[1])
 
+    def test_group_help_updates_old_default_but_preserves_custom_text(self):
+        key = ("Fabric Rules", "Button:Apply Group")
+        previous = ("Set the selected position's group.",
+                    "Use the same name for positions that must share fabric; leave blank to remove a group.")
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                (*previous, *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key), default_help()[key])
+        custom = ("My hover", "My group help")
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                (*custom, *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key), custom)
+
     def test_help_sort_is_validated_and_persists_independently(self):
         self.db.save_sort((("UsableWidth", "desc"),))
         self.db.save_sort((("HoverText", "desc"),), "HelpTextSort")

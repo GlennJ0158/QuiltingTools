@@ -239,7 +239,8 @@ Circles and semicircles use a diameter; the semicircle occupies the upper half
 of its diameter's circle. Choose a controlled sketch color.
 The Parts list shows all dimensions, color-value limits and Count; sizes are
 rounded up to the nearest 1/8 inch for display only. Editing and calculations use
-the actual stored values. **Fabric Rules** is also available from Parts.
+the actual stored values. Diameter is editable only for circles and semicircles.
+**Fabric Rules** is also available from Parts.
 
 **Sketch** shows every part instance using finished dimensions; choose an instance
 and save its unscaled position from the top left of the block, rotation in whole
@@ -254,7 +255,8 @@ comparison and select one block to edit its placements.
 Sketch labels show the part ID followed by its instance number. Pale labels
 and contrasting outlines remain visible on dark colors.
 
-**Fabric Rules** controls how each block copy uses fabric. **Legacy** preserves
+**Fabric Rules** controls how each block copy uses fabric. Select multiple
+positions to apply or clear a group for all of them at once. **Legacy** preserves
 the original unrestricted packing behavior. **Distinct** tries to use a different
 fabric name for every position; **Grouped** permits reuse between positions.
 Legacy ignores saved groups without deleting them.

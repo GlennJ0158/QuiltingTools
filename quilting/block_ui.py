@@ -29,6 +29,32 @@ def display_part_measurement(value):
     return display_fractional_measurement(((value + eighth - 1) // eighth) * eighth)
 
 
+PART_MEASUREMENTS = ("SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength")
+PART_LIST_COLUMNS = ("ID", "PartName", "Shape", "PartColor", "MinimumColorValue", "MaximumColorValue",
+                     *PART_MEASUREMENTS, "NumberInBlock")
+PART_NUMERIC_COLUMNS = frozenset(("ID", "MinimumColorValue", "MaximumColorValue",
+                                  *PART_MEASUREMENTS, "NumberInBlock"))
+
+
+def configure_part_list(listing):
+    titles = {"MinimumColorValue": "Min Col Val", "MaximumColorValue": "Max Col Val",
+              "NumberInBlock": "Count"}
+    for name in listing.columns:
+        anchor = "e" if name in PART_NUMERIC_COLUMNS else "w"
+        listing.tree.heading(name, text=titles.get(name, caption(name)), anchor=anchor)
+        listing.tree.column(name, anchor=anchor)
+
+
+def size_part_columns(listing):
+    heading_font = tkfont.nametofont("TkHeadingFont")
+    data_font = tkfont.nametofont("TkDefaultFont")
+    for name in listing.columns:
+        values = [listing.tree.set(item, name) for item in listing.tree.get_children()]
+        width = max(heading_font.measure(listing.tree.heading(name)["text"]),
+                    *(data_font.measure(value) for value in ("", *values))) + 18
+        listing.tree.column(name, width=width, minwidth=width, stretch=False)
+
+
 def draw_block_sketch(canvas, block, parts, placements):
     scale = float(Decimal(block["Scale"]) / 100)
     width = block["FinishedWidth"] / UNITS_PER_INCH * scale
@@ -351,22 +377,36 @@ class BlockScreenMixin:
         window = self.dialog("Block Parts", "Block Parts")
         form = Form(window, PART_FIELDS, columns=3, style="Entry.TFrame",
                     database=self.db, dropdown_scope="Block Parts")
+        form.labels["MinimumColorValue"].configure(text="Min Color Val")
+        form.labels["MaximumColorValue"].configure(text="Max Color Val")
+
+        def update_diameter(*_):
+            enabled = form.variables["Shape"].get() in ("Circle", "Semicircle")
+            form.widgets["Diameter"].state(("!disabled",) if enabled else ("disabled",))
+
+        form.variables["Shape"].trace_add("write", update_diameter)
+        update_diameter()
         form.pack(fill="x")
         self.watch_dialog(window, form)
         controls = ttk.Frame(window, padding=4)
         controls.pack(fill="x")
-        measurements = ("SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength")
         listing = RecordList(
-            window,
-            ("ID", "PartName", "Shape", "PartColor", "MinimumColorValue", "MaximumColorValue",
-             *measurements, "NumberInBlock"),
-            formatters={name: display_part_measurement for name in measurements},
+            window, PART_LIST_COLUMNS,
+            formatters={name: display_part_measurement for name in PART_MEASUREMENTS},
         )
-        for name, title in (("MinimumColorValue", "Min Color"), ("MaximumColorValue", "Max Val"),
-                            ("NumberInBlock", "Count")):
-            listing.tree.heading(name, text=title)
+        configure_part_list(listing)
         listing.pack(fill="both", expand=True)
         previous_selection = ()
+
+        def size_window():
+            if not window.winfo_exists():
+                return
+            width = max(520, form.winfo_reqwidth(), controls.winfo_reqwidth(),
+                        window.nav.winfo_reqwidth(),
+                        sum(listing.tree.column(name, "width") for name in listing.columns) + 48)
+            width = min(width, window.winfo_screenwidth())
+            height = min(max(window.winfo_reqheight(), 400), window.winfo_screenheight())
+            window.geometry(f"{width}x{height}")
 
         def refresh():
             nonlocal previous_selection
@@ -374,6 +414,8 @@ class BlockScreenMixin:
             rows = self.db.block_parts(block_id)
             listing.fill(rows, "part definitions", (("ID", "asc"),),
                          "    Size values are rounded to 1/8 inch for display. Actual value may be different")
+            size_part_columns(listing)
+            window.after_idle(size_window)
             form.defaults()
             self.dialog_forms[window] = (form, form.values())
 
@@ -401,7 +443,10 @@ class BlockScreenMixin:
             selected = listing.tree.selection()
             if update and len(selected) != 1:
                 raise FieldError("OneRecord", "BlockPart")
-            self.db.save_block_part(block_id, revision, form.values(),
+            values = form.values()
+            if values["Shape"] not in ("Circle", "Semicircle"):
+                values["Diameter"] = ""
+            self.db.save_block_part(block_id, revision, values,
                                     int(selected[0]) if update else None)
             revision_changed(revision + 1)
             refresh()
@@ -455,7 +500,7 @@ class BlockScreenMixin:
         ttk.Label(window, text="Distinct uses a different fabric name for each position or group until "
                   "reuse is approved. Grouped only requires positions with the same group name to match. "
                   "Legacy retains the previous planner and ignores groups. "
-                  "Blank group names leave positions independent.",
+                  "Blank group names leave positions independent. Use Ctrl or Shift to select multiple positions.",
                   wraplength=700, padding=8).pack(anchor="w")
         mode = tk.StringVar(value=original["mode"])
         row = ttk.Frame(window, padding=6)
@@ -465,7 +510,7 @@ class BlockScreenMixin:
                                values=("Legacy", "Distinct", "Grouped"), width=15)
         chooser.pack(side="left", padx=8)
         self.attach_help(chooser, "FabricRule")
-        tree = ttk.Treeview(window, columns=("part", "instance", "group"), show="headings", selectmode="browse")
+        tree = ttk.Treeview(window, columns=("part", "instance", "group"), show="headings", selectmode="extended")
         for column, title in (("part", "Part"), ("instance", "Instance"), ("group", "Fabric group")):
             tree.heading(column, text=title)
         tree.pack(fill="both", expand=True, padx=8)
@@ -477,6 +522,7 @@ class BlockScreenMixin:
         entry.pack(side="left", padx=8)
         self.attach_help(entry, "FabricGroup")
         previous = ()
+        displayed_group = ""
 
         def refresh():
             for p in placements:
@@ -487,35 +533,40 @@ class BlockScreenMixin:
                     tree.insert("", "end", iid=str(p["ID"]), values=values)
 
         def choose(_event):
-            nonlocal previous
+            nonlocal previous, displayed_group
             selection = tree.selection()
             if selection == previous:
                 return
-            if (previous and group.get().strip() != groups.get(int(previous[0]), "")
+            if (previous and group.get().strip() != displayed_group
                     and not messagebox.askyesno("Unsaved Changes", "Discard the unapplied group name?",
                                                parent=window)):
                 tree.selection_set(previous)
                 return
-            group.set(groups.get(int(selection[0]), "") if selection else "")
+            selected_groups = {groups.get(int(item), "") for item in selection}
+            displayed_group = selected_groups.pop() if len(selected_groups) == 1 else ""
+            group.set(displayed_group)
             previous = selection
 
         def apply_group():
+            nonlocal displayed_group
             selection = tree.selection()
-            if len(selection) != 1:
-                raise FieldError("OneRecord", "BlockPartPlacement")
+            if not selection:
+                raise FieldError("NoHighlight", "BlockPartPlacement")
             value = group.get().strip()
             if len(value) > 120:
                 raise FieldError("TooLong", "FabricGroup", limit=120)
-            if value:
-                groups[int(selection[0])] = value
-            else:
-                groups.pop(int(selection[0]), None)
+            for item in selection:
+                if value:
+                    groups[int(item)] = value
+                else:
+                    groups.pop(int(item), None)
+            displayed_group = value
             group.set(value)
             refresh()
 
         def dirty():
             selection = tree.selection()
-            pending = bool(selection) and group.get().strip() != groups.get(int(selection[0]), "")
+            pending = bool(selection) and group.get().strip() != displayed_group
             return mode.get() != original["mode"] or groups != original["groups"] or pending
 
         self.dialog_dirty[window] = dirty
@@ -527,7 +578,7 @@ class BlockScreenMixin:
 
         def save():
             selection = tree.selection()
-            if selection and group.get().strip() != groups.get(int(selection[0]), ""):
+            if selection and group.get().strip() != displayed_group:
                 apply_group()
             self.db.save_block_fabric_rule(block_id, revision, mode.get(), groups)
             window.destroy()

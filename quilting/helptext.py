@@ -449,8 +449,8 @@ BUTTON_HELP = {
     "Sketch": ("Open or compare sketches.", "Select one block to edit placements, or highlight multiple "
                "blocks to compare their saved layouts."),
     "Fabric Rules": ("Edit per-position fabric rules.", "Set the block's selection mode and sharing groups."),
-    "Apply Group": ("Set the selected position's group.", "Use the same name for positions that must share fabric; "
-                    "leave blank to remove a group."),
+    "Apply Group": ("Set the selected positions' group.", "Use Ctrl or Shift to select multiple positions, "
+                    "then apply the same name to share fabric; leave blank to remove their groups."),
     "Approve": ("Approve a complete layout.", "Approval requires all instances and no gaps, overlap or overflow."),
     "Save Placement": ("Save the selected placement.", "Persist the part instance position and orientation."),
     "Print Sketch": ("Print this block sketch.", "Save an HTML report at a new filename; "

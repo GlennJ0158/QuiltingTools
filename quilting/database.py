@@ -439,6 +439,7 @@ class Database:
             with self.connection:
                 self._seed_help()
                 self._update_fabric_filter_help()
+                self._update_fabric_group_help()
                 self._update_conflict_reference()
         except (sqlite3.Error, OSError, FieldError):
             self.connection.close()
@@ -855,6 +856,15 @@ class Database:
         self.connection.execute(
             "UPDATE HelpText SET FullText=? WHERE TableName='Filter' AND FieldName='ScreenHelp' "
             "AND HoverText=? AND FullText=?", (full, hover, previous),
+        )
+
+    def _update_fabric_group_help(self):
+        previous = ("Set the selected position's group.",
+                    "Use the same name for positions that must share fabric; leave blank to remove a group.")
+        self.connection.execute(
+            "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Fabric Rules' "
+            "AND FieldName='Button:Apply Group' AND HoverText=? AND FullText=?",
+            (*default_help()["Fabric Rules", "Button:Apply Group"], *previous),
         )
 
     def _upgrade_margin_help(self):

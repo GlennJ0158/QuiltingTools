@@ -225,6 +225,168 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(rule["groups"], {p["ID"]: "Same" for p in placements})
         self.errors.assert_not_called()
 
+    def test_multi_select_groups_preserve_mixed_values_and_apply_or_clear_together(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(NumberInBlock="3"))
+        placements = self.db.block_placements(block_id)
+        ids = tuple(str(p["ID"]) for p in placements)
+        self.db.save_block_fabric_rule(block_id, 2, "Grouped",
+                                       {placements[0]["ID"]: "First", placements[1]["ID"]: "Second"})
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Fabric Rules")
+        window = self.app.dialogs[-1]
+        tree = next(widget for widget in descendants(window) if isinstance(widget, ttk.Treeview))
+        entry = next(widget for widget in descendants(window)
+                     if isinstance(widget, ttk.Entry) and not isinstance(widget, ttk.Combobox))
+        self.assertEqual(str(tree.cget("selectmode")), "extended")
+        tree.selection_set(ids[:2])
+        self.root.update()
+        self.assertEqual(entry.get(), "")
+        self.click(window, "Save Selection and Return")
+        self.assertEqual(self.db.block_fabric_rule(block_id)["groups"],
+                         {placements[0]["ID"]: "First", placements[1]["ID"]: "Second"})
+
+        self.click(self.app.block_page, "Fabric Rules")
+        window = self.app.dialogs[-1]
+        tree = next(widget for widget in descendants(window) if isinstance(widget, ttk.Treeview))
+        entry = next(widget for widget in descendants(window)
+                     if isinstance(widget, ttk.Entry) and not isinstance(widget, ttk.Combobox))
+        tree.selection_set(ids[0])
+        self.root.update()
+        entry.delete(0, "end")
+        entry.insert(0, "Unapplied")
+        self.confirm.return_value = False
+        tree.selection_set(ids[1])
+        self.root.update()
+        self.assertEqual(tree.selection(), (ids[0],))
+        self.assertEqual(entry.get(), "Unapplied")
+        self.confirm.return_value = True
+        entry.delete(0, "end")
+        entry.insert(0, "First")
+        tree.selection_set(ids[:2])
+        self.root.update()
+        entry.insert(0, "Together")
+        self.click(window, "Apply Group")
+        tree.selection_set(ids)
+        self.root.update()
+        entry.insert(0, "All")
+        self.click(window, "Save Selection and Return")
+        self.assertEqual(self.db.block_fabric_rule(block_id)["groups"], {p["ID"]: "All" for p in placements})
+
+        self.click(self.app.block_page, "Fabric Rules")
+        window = self.app.dialogs[-1]
+        tree = next(widget for widget in descendants(window) if isinstance(widget, ttk.Treeview))
+        entry = next(widget for widget in descendants(window)
+                     if isinstance(widget, ttk.Entry) and not isinstance(widget, ttk.Combobox))
+        tree.selection_set(ids[:2])
+        self.root.update()
+        entry.delete(0, "end")
+        self.click(window, "Apply Group")
+        self.click(window, "Save Selection and Return")
+        self.assertEqual(self.db.block_fabric_rule(block_id)["groups"], {placements[2]["ID"]: "All"})
+        self.errors.assert_not_called()
+
+    def test_fabric_rules_groups_multiple_positions_selected_with_mouse(self):
+        self.root.deiconify()
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        placements = self.db.block_placements(block_id)
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Fabric Rules")
+        window = self.app.dialogs[-1]
+        tree = next(widget for widget in descendants(window) if isinstance(widget, ttk.Treeview))
+        chooser = next(widget for widget in descendants(window) if isinstance(widget, ttk.Combobox))
+        entry = next(widget for widget in descendants(window)
+                     if isinstance(widget, ttk.Entry) and not isinstance(widget, ttk.Combobox))
+        chooser.set("Grouped")
+        for index, placement in enumerate(placements):
+            x, y, width, height = tree.bbox(str(placement["ID"]))
+            modifiers = 0x4 if index else 0
+            tree.event_generate("<ButtonPress-1>", x=x + 5, y=y + height // 2, state=modifiers)
+            tree.event_generate("<ButtonRelease-1>", x=x + 5, y=y + height // 2, state=modifiers)
+            self.root.update()
+        self.assertEqual(set(tree.selection()), {str(p["ID"]) for p in placements})
+        entry.insert(0, "Wings")
+        self.click(window, "Apply Group")
+        self.click(window, "Save Selection and Return")
+        self.assertEqual(self.db.block_fabric_rule(block_id)["groups"], {p["ID"]: "Wings" for p in placements})
+        self.errors.assert_not_called()
+
+    def test_parts_form_ranges_and_shape_sensitive_diameter(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Parts")
+        window = self.app.dialogs[-1]
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        self.assertEqual(form.labels["MinimumColorValue"].cget("text"), "Min Color Val")
+        self.assertEqual(form.labels["MaximumColorValue"].cget("text"), "Max Color Val")
+        minimum = form.labels["MinimumColorValue"].grid_info()
+        maximum = form.labels["MaximumColorValue"].grid_info()
+        self.assertEqual(minimum["row"], maximum["row"])
+        self.assertGreater(maximum["column"], minimum["column"])
+        diameter = form.widgets["Diameter"]
+        form.assign(part(Shape="Circle", PartWidth="", PartLength="", Diameter="4",
+                         MinimumColorValue="2", MaximumColorValue="8"))
+        self.assertFalse(diameter.instate(("disabled",)))
+        form.variables["Shape"].set("Semicircle")
+        self.assertFalse(diameter.instate(("disabled",)))
+        form.variables["Shape"].set("Rectangle")
+        self.assertTrue(diameter.instate(("disabled",)))
+        form.variables["Shape"].set("Circle")
+        self.assertEqual(form.variables["Diameter"].get(), "4")
+        self.click(window, "Add")
+        saved = self.db.block_parts(block_id)[0]
+        self.assertEqual((saved["Diameter"], saved["MinimumColorValue"], saved["MaximumColorValue"]),
+                         (4_000_000, 2, 8))
+        listing = next(child for child in window.winfo_children() if isinstance(child, RecordList))
+        listing.tree.selection_set(str(saved["ID"]))
+        self.root.update()
+        form.variables["Shape"].set("Rectangle")
+        form.variables["PartWidth"].set("5")
+        form.variables["PartLength"].set("10")
+        form.variables["MaximumColorValue"].set("9")
+        self.assertTrue(diameter.instate(("disabled",)))
+        self.click(window, "Update")
+        saved = self.db.block_parts(block_id)[0]
+        self.assertEqual((saved["Diameter"], saved["MinimumColorValue"], saved["MaximumColorValue"]),
+                         (None, 2, 9))
+        self.errors.assert_not_called()
+
+    def test_parts_list_columns_fit_and_align_values_in_both_views(self):
+        self.root.deiconify()
+        self.root.update()
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartName="Longer part name",
+                                                 PartWidth="123.875", PartLength="10"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Parts")
+        window = self.app.dialogs[-1]
+        listing = next(child for child in window.winfo_children() if isinstance(child, RecordList))
+        self.assertEqual(listing.tree.heading("MinimumColorValue")["text"], "Min Col Val")
+        self.assertEqual(listing.tree.heading("MaximumColorValue")["text"], "Max Col Val")
+        numeric = {"ID", "MinimumColorValue", "MaximumColorValue", "SideA", "SideB", "SideC",
+                   "Diameter", "PartWidth", "PartLength", "NumberInBlock"}
+        for column in listing.columns:
+            expected = "e" if column in numeric else "w"
+            self.assertEqual(listing.tree.heading(column)["anchor"], expected)
+            self.assertEqual(str(listing.tree.column(column, "anchor")), expected)
+            self.assertFalse(listing.tree.column(column, "stretch"))
+            self.assertEqual(listing.tree.column(column, "width"), listing.tree.column(column, "minwidth"))
+        data_font = tkfont.nametofont("TkDefaultFont")
+        self.assertGreaterEqual(listing.tree.column("PartWidth", "width"), data_font.measure("123 7/8"))
+        self.assertGreater(listing.winfo_height(), 100)
+        self.assertGreaterEqual(window.winfo_width(), sum(listing.tree.column(name, "width")
+                                                          for name in listing.columns))
+        self.click(window, "Close")
+        template_id = self.db.add_template(block(BlockName="Template"))
+        self.db.save_block_part(template_id, 1, part())
+        self.app.show_screen("Block Template")
+        self.app.refresh_templates(template_id)
+        tree = self.app.template_part_list.tree
+        self.assertEqual(tree.heading("MinimumColorValue")["text"], "Min Col Val")
+        self.assertEqual(str(tree.column("Diameter", "anchor")), "e")
+        self.errors.assert_not_called()
+
     def test_parts_listing_and_nested_fabric_rules_preserve_part_edits(self):
         block_id = self.db.add_block(block())
         part_id = self.db.save_block_part(

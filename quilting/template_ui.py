@@ -3,7 +3,8 @@
 from tkinter import messagebox, ttk
 
 from .blocks import BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS
-from .block_ui import display_part_measurement, display_scale
+from .block_ui import (PART_LIST_COLUMNS, PART_MEASUREMENTS, configure_part_list,
+                       display_part_measurement, display_scale, size_part_columns)
 from .model import Field, FieldError, caption, display_measurement, normalize_sort, validate_fields
 
 
@@ -37,14 +38,10 @@ class TemplateScreenMixin:
                                         formatters={"Scale": lambda value: f"{display_scale(value)}%"})
         self.template_list.pack(fill="both", expand=True)
         self.template_list.tree.bind("<<TreeviewSelect>>", self.command(self.select_template))
-        sizes = ("SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength")
-        columns = ("ID", "PartName", "Shape", "PartColor", "MinimumColorValue", "MaximumColorValue",
-                   *sizes, "NumberInBlock")
-        self.template_part_list = RecordList(self.template_page, columns,
-                                             formatters={name: display_part_measurement for name in sizes})
-        for name, title in (("MinimumColorValue", "Min Color"), ("MaximumColorValue", "Max Val"),
-                            ("NumberInBlock", "Count")):
-            self.template_part_list.tree.heading(name, text=title)
+        self.template_part_list = RecordList(
+            self.template_page, PART_LIST_COLUMNS,
+            formatters={name: display_part_measurement for name in PART_MEASUREMENTS})
+        configure_part_list(self.template_part_list)
         self.template_part_list.pack(fill="both", expand=True)
         self.template_initial = self.template_form.values()
         self.refresh_templates()
@@ -71,6 +68,7 @@ class TemplateScreenMixin:
         self.template_part_list.fill(
             rows, "part definitions", (("ID", "asc"),),
             "    Size values are rounded to 1/8 inch for display. Actual value may be different")
+        size_part_columns(self.template_part_list)
 
     def refresh_templates(self, prefer=None):
         state = self.template_state
