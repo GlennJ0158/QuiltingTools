@@ -199,6 +199,9 @@ class BlockUITests(unittest.TestCase):
         chooser = next(widget for widget in descendants(rules) if isinstance(widget, ttk.Combobox))
         chooser.set("Grouped")
         tree = next(widget for widget in descendants(rules) if isinstance(widget, ttk.Treeview))
+        for column, anchor in (("part", "w"), ("instance", "e"), ("group", "w")):
+            self.assertEqual(tree.heading(column)["anchor"], anchor)
+            self.assertEqual(str(tree.column(column, "anchor")), anchor)
         entry = next(widget for widget in descendants(rules)
                      if isinstance(widget, ttk.Entry) and not isinstance(widget, ttk.Combobox))
         for placement in self.db.block_placements(template_id):
