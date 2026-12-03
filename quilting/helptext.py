@@ -47,9 +47,9 @@ HISTORY_FILTER_FIELDS = (
 
 SCREEN_HELP = {
     "Block Template": ("Maintain reusable block templates.",
-                       "Add a template and use Parts, Sketch and Fabric Rules to define its geometry and "
-                       "groups. Built-in designs are editable templates. Create from Template makes an "
-                       "independent draft. Straight-sided parts can resize independently when their "
+                       "Add a template and use Parts and Sketch to define its geometry. Open Fabric Rules "
+                       "from Parts to define groups. Built-in designs are editable templates. Create from "
+                       "Template makes an independent draft. Straight-sided parts can resize independently when their "
                        "resulting geometry is supported; curves require proportional resizing."),
     "Block Import Review": ("Review a block before importing.", "Inspect the sketch, dimensions, "
                             "part colors, positions and fabric groups. Choose a unique template name, "
@@ -633,7 +633,7 @@ SCREEN_COLUMNS = {
     ))),
 }
 SCREEN_BUTTONS = {
-    "Block Template": ("Add", "Update", "Delete", "Clear", "Parts", "Sketch", "Fabric Rules",
+    "Block Template": ("Add", "Update", "Delete", "Clear", "Parts", "Sketch",
                        "Import Block", "Export Block", "Select Highlighted", "Filter", "Set Selection",
                        "Reset Selection", "Sort"),
     "Block Import Review": ("Import", "Cancel"),

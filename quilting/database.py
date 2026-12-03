@@ -891,14 +891,22 @@ class Database:
         )
 
     def _update_template_help(self):
-        previous = ("Maintain reusable block templates.",
-                    "Add a template and use Parts, Sketch and Fabric Rules to define its geometry and "
-                    "groups. Create from Template makes an independent draft block. Custom templates "
-                    "resize proportionally; width and length must keep the template's aspect ratio.")
-        self.connection.execute(
-            "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Block Template' "
-            "AND FieldName='ScreenHelp' AND HoverText=? AND FullText=?",
-            (*default_help()["Block Template", "ScreenHelp"], *previous))
+        previous = (
+            ("Maintain reusable block templates.",
+             "Add a template and use Parts, Sketch and Fabric Rules to define its geometry and "
+             "groups. Create from Template makes an independent draft block. Custom templates "
+             "resize proportionally; width and length must keep the template's aspect ratio."),
+            ("Maintain reusable block templates.",
+             "Add a template and use Parts, Sketch and Fabric Rules to define its geometry and "
+             "groups. Built-in designs are editable templates. Create from Template makes an "
+             "independent draft. Straight-sided parts can resize independently when their "
+             "resulting geometry is supported; curves require proportional resizing."),
+        )
+        for pair in previous:
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Block Template' "
+                "AND FieldName='ScreenHelp' AND HoverText=? AND FullText=?",
+                (*default_help()["Block Template", "ScreenHelp"], *pair))
 
     def _upgrade_margin_help(self):
         defaults = default_help()
