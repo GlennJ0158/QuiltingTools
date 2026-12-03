@@ -31,7 +31,7 @@ class TemplateScreenMixin:
         for label, action in (("Add", self.add_template), ("Update", self.update_template),
                               ("Delete", self.delete_template), ("Clear", self.clear_template_entry),
                               ("Parts", self.template_parts), ("Sketch", self.template_sketch),
-                              ("Fabric Rules", self.template_rules), ("Import Block", self.import_block),
+                              ("Import Block", self.import_block),
                               ("Export Block", self.export_block)):
             self.button(actions, label, action)
         tools = ttk.Frame(entry, padding=4, style="Entry.TFrame")
@@ -148,11 +148,6 @@ class TemplateScreenMixin:
         template_id = self.template_editor_id()
         if template_id is not None:
             self.open_block_sketch(template_id, self.template_changed)
-
-    def template_rules(self):
-        template_id = self.template_editor_id()
-        if template_id is not None:
-            self.open_fabric_rules(template_id, self.template_revision, self.template_changed)
 
     def export_block(self):
         template_id = self.template_editor_id()

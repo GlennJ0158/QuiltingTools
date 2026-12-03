@@ -270,9 +270,9 @@ drafts, copied by New Version, and immutable after approval.
 **Block Template** maintains reusable templates separately from blocks. The six
 starter designs are added to the library once per database; they can be edited
 or deleted like other templates and are not recreated after deletion. Add a
-template, then use **Parts**, **Sketch**, and **Fabric Rules** to define its
-instances, placements, color-value limits, and fabric groups. Filter, sort,
-highlighted selection, and named selection sets apply to the template list.
+template, then use **Parts** and **Sketch** to define its instances, placements,
+and color-value limits. Open **Fabric Rules** from **Parts** to set fabric groups.
+Filter, sort, highlighted selection, and named selection sets apply to the template list.
 **Create from Template** on QuiltBlock creates an independent draft from the
 saved library, including the starter designs and any edits made to them.
 

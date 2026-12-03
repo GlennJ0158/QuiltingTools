@@ -176,6 +176,8 @@ class BlockUITests(unittest.TestCase):
 
     def test_template_screen_edits_parts_rules_and_creates_independent_block(self):
         self.app.show_screen("Block Template")
+        self.assertFalse(any(isinstance(widget, ttk.Button) and widget.cget("text") == "Fabric Rules"
+                             for widget in descendants(self.app.template_page)))
         self.app.template_form.assign(block(BlockName="Custom design"))
         self.click(self.app.template_page, "Add")
         template_id = self.app.template_id
@@ -194,7 +196,9 @@ class BlockUITests(unittest.TestCase):
         form.variables["PositionX"].set("5")
         self.click(sketch, "Save Placement")
         self.click(sketch, "Close")
-        self.click(self.app.template_page, "Fabric Rules")
+        self.click(self.app.template_page, "Parts")
+        parts_window = self.app.dialogs[-1]
+        self.click(parts_window, "Fabric Rules")
         rules = self.app.dialogs[-1]
         chooser = next(widget for widget in descendants(rules) if isinstance(widget, ttk.Combobox))
         chooser.set("Grouped")
@@ -211,6 +215,7 @@ class BlockUITests(unittest.TestCase):
             entry.insert(0, "Same")
             self.click(rules, "Apply Group")
         self.click(rules, "Save Selection and Return")
+        self.click(parts_window, "Close")
         self.app.show_screen("QuiltBlock")
         self.app.block_form.assign(block(FinishedWidth="20", FinishedLength="20"))
         self.click(self.app.block_page, "Create from Template")
