@@ -166,8 +166,9 @@ exceed the available space or overlap: verify fit and allocations before cutting
   otherwise the current Fabric working list, in its current sort order. Print
   List creates a landscape, double-spaced worksheet with exact measurements.
   Print Labels creates Avery 8660 sheets with a prominent rectangle ID and
-  12-point name and dimensions; width and length round up to 1/16 inch without
-  a rounding marker. Print labels at actual size (100%) on Avery 8660 stock.
+  12-point name, pattern (Type), color, length and width. Dimensions round up to
+  1/16 inch without a rounding marker; long text may be clipped. Print labels
+  at actual size (100%) on Avery 8660 stock.
 
 ### Quilt backs
 

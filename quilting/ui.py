@@ -773,9 +773,11 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             labels.append(
                 f'<div class="label"><div class="id" style="font-size:{id_font_size}pt">'
                 f'{escape(piece_id)}</div><div class="details">'
-                f'<div class="name">{escape(display_fabric_name(row["FabricName"], row["ID"]))}</div>'
-                f'<div>W:{escape(display_label_measurement(row["UsableWidth"]))}</div>'
-                f'<div>L:{escape(display_label_measurement(row["UsableLength"]))}</div>'
+                f'<div class="name">{escape(row["FabricName"])}</div>'
+                f'<div>Type: {escape(row["FabricPattern"] or "")} '
+                f'Color: {escape(row["Color"] or "")}</div>'
+                f'<div>L:{escape(display_label_measurement(row["UsableLength"]))} '
+                f'W:{escape(display_label_measurement(row["UsableWidth"]))}</div>'
                 "</div></div>"
             )
         sheets = []

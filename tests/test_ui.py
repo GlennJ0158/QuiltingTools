@@ -156,7 +156,8 @@ class ScreenTests(unittest.TestCase):
                              f"{name} ({piece_id})")
 
     def test_print_fabric_list_and_labels_use_highlights_or_current_working_list(self):
-        first = self.add_piece(FabricName="Zeta", UsableWidth="42.01", UsableLength="72.01")
+        first = self.add_piece(FabricName="Zeta", FabricPattern="Floral & Vine", Color="Blue <Green>",
+                               UsableWidth="42.01", UsableLength="72.01")
         second = self.add_piece(FabricName="Alpha", UsableWidth="40", UsableLength="60")
         third = self.add_piece(FabricName="Other")
         self.app.list.tree.selection_set((str(first), str(second)))
@@ -179,7 +180,8 @@ class ScreenTests(unittest.TestCase):
             cells.cells,
             [
                 str(second), f"Alpha ({second})", "", "", "", "60", "40", "Unknown", "Unknown", "",
-                str(first), f"Zeta ({first})", "", "", "", "72.01", "42.01", "Unknown", "Unknown", "",
+                str(first), f"Zeta ({first})", "Blue <Green>", "", "Floral & Vine",
+                "72.01", "42.01", "Unknown", "Unknown", "",
             ],
         )
         self.assertNotIn(str(third), cells.cells)
@@ -195,12 +197,17 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("font-size:52pt", labels)
         self.assertEqual(labels.count("font-size:52pt"), 2)
         self.assertIn("Math.min(e.clientWidth/w,e.clientHeight)", labels)
-        self.assertIn(f"Zeta ({first})", labels)
-        self.assertIn(f"Alpha ({second})", labels)
-        self.assertIn("W:42 1/16", labels)
-        self.assertIn("L:72 1/16", labels)
+        self.assertIn(
+            f'{first}</div><div class="details"><div class="name">Zeta</div>'
+            '<div>Type: Floral &amp; Vine Color: Blue &lt;Green&gt;</div>'
+            '<div>L:72 1/16 W:42 1/16</div>', labels,
+        )
+        self.assertIn(
+            f'{second}</div><div class="details"><div class="name">Alpha</div>'
+            '<div>Type:  Color: </div><div>L:60 W:40</div>', labels,
+        )
         self.assertNotIn("~", labels)
-        self.assertNotIn(f"Other ({third})", labels)
+        self.assertNotIn('<div class="name">Other</div>', labels)
 
         self.app.list.tree.selection_remove(self.app.list.tree.selection())
         self.app.filters["FabricName"] = "Alpha"

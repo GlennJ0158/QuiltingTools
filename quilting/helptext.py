@@ -495,7 +495,8 @@ BUTTON_HELP = {
     "Print Labels": ("Print Avery 8660 labels for fabric rectangles.", "Save an HTML label sheet and print "
                      "it in a browser at actual size on Avery 8660 stock. Highlighted rows are labeled "
                      "if any; otherwise the current working list is used in its current sort order. "
-                     "IDs are prominent; widths and lengths round up to 1/16 in without a rounding marker."),
+                     "IDs are prominent; labels show the fabric name, pattern (Type), color, length and "
+                     "width. Dimensions round up to 1/16 in without a rounding marker. Long text may be clipped."),
     "Select Highlighted": ("Restrict the list to highlighted records.", "Requires at least one "
                            "highlight. Restricts the working list without changing inventory."),
     "Filter": ("Set Fabric list criteria.", "Open text, minimum-size and status filters. "
