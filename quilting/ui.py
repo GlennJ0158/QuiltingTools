@@ -23,6 +23,7 @@ from .database import (
     HISTORY_FILTER_FIELDS, HISTORY_COLUMNS, SCHEMA_VERSION, Database, MissingHelp,
 )
 from .block_ui import BlockScreenMixin
+from .back_plan_ui import BackPlanToolsMixin
 from .template_ui import TemplateScreenMixin
 from .quilt_ui import QuiltScreenMixin
 from .errors import ERROR_COLUMNS, ERROR_FIELDS, ERROR_FILTER_FIELDS
@@ -364,7 +365,7 @@ class RecordList(ttk.Frame):
                                + ("; ~ means rounded to 1/16 in" if has_rounded_measurement else ""))
 
 
-class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
+class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
     def __init__(self, root, database):
         self.root, self.db = root, database
         root.bind_class("Text", "<Tab>", self.focus_next)
@@ -1560,10 +1561,21 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.back_stock.grid(row=6, column=0, sticky="nsew")
         actions = ttk.Frame(self.backs_page, padding=(8, 0))
         actions.grid(row=7, column=0, sticky="ew")
-        self.button(actions, "Generate Plans", self.generate_back_plans)
-        self.button(actions, "Preview Sketch", self.preview_back)
-        self.button(actions, "Save Draft", self.save_back_draft)
-        self.back_print_button = self.button(actions, "Print Plan", self.print_back_plan)
+        primary_actions = ttk.Frame(actions)
+        primary_actions.pack(fill="x")
+        self.button(primary_actions, "Generate Plans", self.generate_back_plans)
+        self.button(primary_actions, "Preview Sketch", self.preview_back)
+        self.button(primary_actions, "Save Draft", self.save_back_draft)
+        self.back_print_button = self.button(primary_actions, "Print Plan", self.print_back_plan)
+        plan_actions = ttk.Frame(actions)
+        plan_actions.help_screen = "Quilt Back Plans"
+        plan_actions.pack(fill="x")
+        for label, action in (
+            ("Select Highlighted", self.select_plan_highlights), ("Filter", self.filter_plans),
+            ("Set Selection", self.plan_selection_sets), ("Reset Selection", self.reset_plan_selection),
+            ("Sort", self.sort_plans), ("Refresh", self.refresh_plan_list),
+        ):
+            self.button(plan_actions, label, action)
         self.back_candidates = RecordList(self.backs_page, BACK_LAYOUT_COLUMNS)
         self.back_candidates.tree.configure(height=4)
         for column in ("Parts", "Seams", "FabricArea"):
@@ -1582,6 +1594,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.back_record = None
         self.back_selection = ()
         self.back_palette = {}
+        self.reset_plan_batch()
         self.back_initial = self.back_form.values()
         self.refresh_back_stock()
         self.back_candidates.fill([], "ranked layout plans", None)
@@ -1694,21 +1707,8 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             values["seam_allowance"], self.back_palette, side_margin=values["side_margin"],
         )
         self.back_layout_values = values
-        self.back_candidates.fill([
-            {
-                "ID": index,
-                "Layout": layout.direction.title(),
-                "Parts": len(layout.panels),
-                "Seams": layout.seam_count,
-                "Grain": (
-                    "Unknown" if layout.grain_unknown else
-                    "Consistent" if layout.grain_consistent else "Mixed"
-                ),
-                "Minimum": ratio_label(layout.ratio_tier),
-                "FabricArea": f"{layout.stock_area / (INCH * INCH):,.1f} sq in",
-            }
-            for index, layout in enumerate(self.back_layouts, 1)
-        ], "ranked layout plans", None)
+        self.reset_plan_batch()
+        self.refresh_plan_list()
         self.back_selected_layout = self.back_layouts[0] if self.back_layouts else None
         if self.back_layouts:
             self.back_candidates.tree.selection_set("1")
@@ -1727,6 +1727,9 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             index = int(selected[0]) - 1
             if 0 <= index < len(self.back_layouts):
                 self.back_selected_layout = self.back_layouts[index]
+                return
+        if self.back_layout_values is not None:
+            self.back_selected_layout = None
 
     def set_back_palette(self):
         selected = self.back_stock.tree.selection()
@@ -1758,21 +1761,26 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         window.destroy()
 
     def preview_back(self):
-        layout = self.back_selected_layout
-        if layout is None:
-            raise FieldError("NoHighlight", "QuiltBackPlan")
+        plan_ids = []
+        position = 0
+        if self.back_layout_values is not None:
+            displayed = list(self.back_candidates.tree.get_children())
+            highlighted = set(self.back_candidates.tree.selection())
+            plan_ids = [int(item) for item in displayed if item in highlighted] if len(highlighted) > 1 \
+                else [int(item) for item in displayed]
+            if not plan_ids:
+                raise FieldError("NoHighlight", "QuiltBackPlan")
+            if len(highlighted) == 1:
+                position = plan_ids.index(int(next(iter(highlighted))))
+            layout = self.back_layouts[plan_ids[position] - 1]
+        else:
+            layout = self.back_selected_layout
+            if layout is None:
+                raise FieldError("NoHighlight", "QuiltBackPlan")
         if self.back_layout_values is None:
             sources = self.saved_back_sources(self.back_record)
         else:
             sources = self.back_layout_sources
-        remnants = planned_remnants(layout, sources)
-        if self.back_layout_values is not None:
-            plan_id = next((str(index) for index, candidate in enumerate(self.back_layouts, 1)
-                            if candidate is layout), None)
-            if plan_id is None:
-                raise FieldError("Conflict", "QuiltBackPlan")
-        else:
-            plan_id = "Not saved"
         window = self.dialog("Quilt Back Sketch", "Quilt Backs")
         window.geometry("1000x700")
         ttk.Label(window, text="Labels: panel number", padding=(8, 4)).pack(anchor="w")
@@ -1787,10 +1795,10 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         canvas.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         self.attach_help(canvas, "ScreenHelp")
 
-        def draw(event):
+        def draw(event=None):
             canvas.delete("all")
-            scale = min(max(1, event.width - 40) / layout.target_width,
-                        max(1, event.height - 40) / layout.target_length)
+            scale = min(max(1, canvas.winfo_width() - 40) / layout.target_width,
+                        max(1, canvas.winfo_height() - 40) / layout.target_length)
             rectangles = []
             for panel in layout.panels:
                 x, y = 20 + panel.x * scale, 20 + panel.y * scale
@@ -1828,7 +1836,8 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         canvas.bind("<Configure>", draw)
         side = ttk.Frame(content)
         side.grid(row=0, column=1, sticky="nsew")
-        ttk.Label(side, text=f"Layout Plan {plan_id}", font=("TkDefaultFont", 11, "bold")).pack(anchor="w")
+        heading = ttk.Label(side, font=("TkDefaultFont", 11, "bold"))
+        heading.pack(anchor="w")
         notice = ttk.Label(side, text="Estimated remnants: measure actual fabric before confirming cuts.")
         notice.pack(fill="x", pady=4)
         notice.bind("<Configure>", lambda event: notice.configure(wraplength=max(1, event.width)))
@@ -1840,21 +1849,42 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         scroll.pack(side="right", fill="y")
         legend.configure(yscrollcommand=scroll.set)
         self.attach_help(legend, "ScreenHelp")
-        for panel in layout.panels:
-            source = sources[panel.source_id]
-            remaining = remnants[panel.source_id]
-            remnant = (f"L {display_measurement(remaining[1])} × W {display_measurement(remaining[0])} in"
-                       if remaining else "none")
-            legend.insert(
-                "end", f"Part {panel.number}: {panel.palette_color} = "
-                f"{display_fabric_name(panel.source_name, panel.source_id)} "
-                f"({panel.source_color or 'no color recorded'}); grain {panel.grain_axis or 'unknown'}; "
-                f"Fabric L {display_measurement(source['UsableLength'])} × "
-                f"W {display_measurement(source['UsableWidth'])} in; Remnant {remnant}\n",
-            )
-        legend.configure(state="disabled")
-        self.button(actions, "Print Plan", self.print_back_plan)
+        def render():
+            remnants = planned_remnants(layout, sources)
+            heading.configure(text=f"Layout Plan {plan_ids[position] if plan_ids else 'Not saved'}")
+            legend.configure(state="normal")
+            legend.delete("1.0", "end")
+            for panel in layout.panels:
+                source = sources[panel.source_id]
+                remaining = remnants[panel.source_id]
+                remnant = (f"L {display_measurement(remaining[1])} × W {display_measurement(remaining[0])} in"
+                           if remaining else "none")
+                legend.insert(
+                    "end", f"Part {panel.number}: {panel.palette_color} = "
+                    f"{display_fabric_name(panel.source_name, panel.source_id)} "
+                    f"({panel.source_color or 'no color recorded'}); grain {panel.grain_axis or 'unknown'}; "
+                    f"Fabric L {display_measurement(source['UsableLength'])} × "
+                    f"W {display_measurement(source['UsableWidth'])} in; Remnant {remnant}\n",
+                )
+            legend.configure(state="disabled")
+            prior.state(["!disabled"] if position > 0 else ["disabled"])
+            next_button.state(["!disabled"] if position + 1 < len(plan_ids) else ["disabled"])
+            draw()
+
+        def move(delta):
+            nonlocal position, layout
+            position += delta
+            layout = self.back_layouts[plan_ids[position] - 1]
+            render()
+
+        prior = self.button(actions, "Prior", lambda: move(-1))
+        next_button = self.button(actions, "Next", lambda: move(1))
+        multiple = self.button(actions, "Multiple", lambda: self.show_multiple_back_plans(window, plan_ids))
+        if not plan_ids:
+            multiple.state(["disabled"])
+        self.button(actions, "Print Plan", lambda: self.print_back_plan(layout))
         self.button(actions, "Close", window.destroy)
+        render()
 
     @staticmethod
     def saved_back_sources(back):
@@ -1865,10 +1895,18 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             for panel in back["Panels"]
         }
 
-    def save_back_draft(self):
-        layout = self.back_selected_layout
-        if layout is None:
+    def selected_back_plan(self):
+        if self.back_layout_values is not None:
+            selected = self.back_candidates.tree.selection()
+            if len(selected) != 1:
+                raise FieldError("OneRecord", "QuiltBackPlan")
+            return self.back_layouts[int(selected[0]) - 1]
+        if self.back_selected_layout is None:
             raise FieldError("NoHighlight", "QuiltBackPlan")
+        return self.back_selected_layout
+
+    def save_back_draft(self):
+        layout = self.selected_back_plan()
         back_id = self.db.save_back_draft(
             **self.back_entry_values(), layout=layout,
             back_id=self.back_selected_id, original=self.back_record,
@@ -1950,6 +1988,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.back_selected_layout = layout_from_record(back) if back["Panels"] else None
         self.back_layout_values = None
         self.back_layouts = []
+        self.reset_plan_batch()
         self.back_candidates.fill([], "ranked layout plans", None)
         self.back_update_button.state(["!disabled"] if back["Status"] == "Draft" else ["disabled"])
         self.back_delete_button.state(["!disabled"] if back["Status"] == "Draft" else ["disabled"])
@@ -2075,11 +2114,10 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         back = self.db.mark_quilt_back_assembled(self.back_selected_id)
         self.refresh_backs(back["ID"])
 
-    def print_back_plan(self):
-        if self.back_selected_layout is None:
-            raise FieldError("NoHighlight", "QuiltBackPlan")
+    def print_back_plan(self, preview_layout=None):
+        chosen = preview_layout if preview_layout is not None else self.selected_back_plan()
         if self.back_layout_values is not None:
-            layout = self.back_selected_layout
+            layout = chosen
             title = self.back_layout_values["back_name"] or "Quilt Back Draft"
             quilt_width = self.back_layout_values["quilt_width"]
             quilt_length = self.back_layout_values["quilt_length"]
@@ -2091,7 +2129,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             title = back["BackName"]
             quilt_width, quilt_length = back["QuiltWidth"], back["QuiltLength"]
         else:
-            layout = self.back_selected_layout
+            layout = chosen
             values = self.back_form.values()
             title = values["BackName"] or "Quilt Back Draft"
             quilt_width = measurement(values["QuiltWidth"], "QuiltWidth")

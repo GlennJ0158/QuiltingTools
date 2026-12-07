@@ -10,6 +10,7 @@ from quilting.backs import (
     INCH, PALETTE, escaped_legend, generate_layouts, layout_from_record, layout_svg,
     palette_suggestion, planned_remnants, ratio_label,
 )
+from quilting.back_plan_ui import PLAN_FILTER_FIELDS, matching_plan, plan_filter_values
 from quilting.database import Database, SCHEMA_VERSION, UpgradeRequired
 from quilting.model import FieldError
 from tests.test_inventory import downgrade_color_value_schema, downgrade_dropdown_schema, fabric
@@ -27,6 +28,31 @@ class QuiltBackPlanningTests(unittest.TestCase):
 
     def add_piece(self, **overrides):
         return self.db.save_piece(fabric(**overrides))
+
+    def test_candidate_filters_match_one_source_and_count_distinct_rectangles(self):
+        first = self.add_piece(UsableWidth="60", UsableLength="70", GrainDirection="Along Width")
+        second = self.add_piece(UsableWidth="80", UsableLength="90", GrainDirection="Along Length")
+        sources = {i: self.db.get_piece(i) for i in (first, second)}
+        first_layout = generate_layouts([sources[first]], 30 * INCH, 30 * INCH, 0, 0)[0]
+        second_layout = generate_layouts([sources[second]], 30 * INCH, 30 * INCH, 0, 0)[0]
+        layout = replace(first_layout, panels=(first_layout.panels[0], second_layout.panels[0],
+                                               first_layout.panels[0]), stock_area=11_400 * INCH * INCH)
+        values = {field.name: "" for field in PLAN_FILTER_FIELDS}
+        values.update(GrainDirection="Along Width", MinimumSourceWidth="75", MinimumFabrics="2")
+        self.assertFalse(matching_plan(layout, sources, plan_filter_values(values)))
+        values["GrainDirection"] = "Along Length"
+        self.assertTrue(matching_plan(layout, sources, plan_filter_values(values)))
+        values["MinimumFabrics"] = "3"
+        self.assertFalse(matching_plan(layout, sources, plan_filter_values(values)))
+        values.update(MinimumFabrics="", MinimumParts="3", MaximumSeams="2",
+                      MinimumFabricArea="11400", MaximumFabricArea="11400", Layout="Single")
+        self.assertTrue(matching_plan(layout, sources, plan_filter_values(values)))
+        for field, value in (("MinimumParts", "-1"), ("MaximumSeams", "abc"),
+                             ("MinimumFabricArea", "NaN")):
+            with self.subTest(field=field), self.assertRaises(FieldError):
+                plan_filter_values({**values, field: value})
+        with self.assertRaises(FieldError):
+            plan_filter_values({**values, "MinimumSourceWidth": "90", "MaximumSourceWidth": "80"})
 
     def test_planned_remnant_uses_largest_unused_rectangle_across_all_cuts(self):
         source_id = self.add_piece(UsableWidth="100", UsableLength="100")

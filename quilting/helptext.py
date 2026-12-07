@@ -7,6 +7,7 @@ from .model import (
 from .errors import ERROR_COLUMNS, ERROR_FIELDS, ERROR_FILTER_FIELDS
 from .blocks import BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, COLORS, PART_FIELDS, SHAPES
 from .backs import PALETTE
+from .back_plan_ui import PLAN_FILTER_FIELDS, PLAN_SORT_COLUMNS
 
 NAVIGATION = ("Fabric", "Quilt Backs", "Block Template", "QuiltBlock", "Quilt", "DropDown", "HelpText", "ErrorMessage", "Setup", "Screen Help")
 DROPDOWN_FORM_FIELDS = (
@@ -46,6 +47,22 @@ HISTORY_FILTER_FIELDS = (
 )
 
 SCREEN_HELP = {
+    "Quilt Back Plans": ("Manage the generated potential plans.",
+                         "The six controls apply only to generated plans. Selected plans are displayed; "
+                         "highlighted plans are chosen with the mouse. Sets last for this generated batch."),
+    "Quilt Back Plan Filter": ("Filter generated potential plans.",
+                               "Blank fields impose no restriction. Grain direction and source-size "
+                               "criteria must all match at least one source rectangle. Fabric counts "
+                               "count distinct physical source IDs; area is in square inches."),
+    "Quilt Back Plan Sort": ("Sort generated potential plans.",
+                             "Choose distinct columns and directions. Plan ID breaks ties."),
+    "Quilt Back Plan Set": ("Save or recall a potential-plan selection.",
+                            "Sets contain all displayed plan IDs and last only until plans are regenerated "
+                            "or the current batch is cleared."),
+    "Quilt Back Plan Multiple": ("Compare potential plan sketches.",
+                                 "Click sketches to highlight or unhighlight them. Apply narrows the main "
+                                 "plan list to highlights; with no highlights it leaves the list unchanged. "
+                                 "Cancel leaves the list unchanged."),
     "Block Template": ("Maintain reusable block templates.",
                        "Add a template and use Parts and Sketch to define its geometry. Open Fabric Rules "
                        "from Parts to define groups. Built-in designs are editable templates. Create from "
@@ -443,6 +460,9 @@ FIELD_HELP = {
 }
 
 BUTTON_HELP = {
+    "Prior": ("Show the prior potential plan.", "Move backward through the current preview group."),
+    "Next": ("Show the next potential plan.", "Move forward through the current preview group."),
+    "Multiple": ("Compare multiple potential plans.", "Open a scrollable thumbnail gallery of the preview group."),
     "Eligible Fabrics": ("Assign fabric to block parts.", "Choose a block already added to the quilt, "
                          "then assign pieces to each part and save the selection."),
     "Assign Fabric to Part": ("Assign highlighted fabric pieces.", "Add highlighted eligible pieces "
@@ -577,6 +597,10 @@ BUTTON_HELP = {
 }
 
 SCREEN_FIELDS = {
+    "Quilt Back Plan Filter": PLAN_FILTER_FIELDS,
+    "Quilt Back Plan Sort": tuple(field for index in range(1, len(PLAN_SORT_COLUMNS) + 1) for field in (
+        Field(f"SortField{index}"), Field(f"Direction{index}"))),
+    "Quilt Back Plan Set": (Field("SavedSet"), Field("SetName")),
     "Block Template": BLOCK_FIELDS,
     "Block Import Review": (Field("BlockName"), Field("BlockSketch")),
     "Eligible Fabrics": (Field("BlockPartChoice"),),
@@ -655,6 +679,11 @@ SCREEN_COLUMNS = {
     ))),
 }
 SCREEN_BUTTONS = {
+    "Quilt Back Plans": ("Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh"),
+    "Quilt Back Plan Filter": ("Apply", "Clear Fields", "Cancel"),
+    "Quilt Back Plan Sort": ("Apply", "Clear Fields", "Cancel"),
+    "Quilt Back Plan Set": ("Save Current", "Apply Saved", "Delete Saved", "Cancel"),
+    "Quilt Back Plan Multiple": ("Apply", "Cancel"),
     "Block Template": ("Add", "Update", "Delete", "Clear", "Parts", "Sketch",
                        "Import Block", "Export Block", "Select Highlighted", "Filter", "Set Selection",
                        "Reset Selection", "Sort", "Refresh"),
@@ -682,7 +711,7 @@ SCREEN_BUTTONS = {
     "Quilt Backs": ("Add", "Update", "Delete", "Generate Plans", "Set Sketch Color", "Preview Sketch", "Save Draft",
                     "Confirm Cuts", "Mark Assembled", "Print Plan", "Use Named Selection",
                     "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh",
-                    "Apply", "Cancel", "Close"),
+                    "Apply", "Cancel", "Close", "Prior", "Next", "Multiple"),
     "Quilt Backs Fabric Selection": ("Apply", "Cancel"),
     "Quilt Backs Filter": ("Apply", "Clear Fields", "Cancel"),
     "Quilt Backs Sort": ("Apply", "Clear Fields", "Cancel"),
@@ -818,6 +847,17 @@ def default_help():
                 hover, full = ("Reload available source rectangles.",
                                "Refresh the source list using its current selection, filters and sort "
                                "before generating or confirming a plan.")
+            if screen == "Quilt Back Plans" and button in (
+                    "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh"):
+                hover, full = {
+                    "Select Highlighted": ("Keep highlighted potential plans.",
+                                           "Restrict the displayed plan list to highlighted plans."),
+                    "Filter": SCREEN_HELP["Quilt Back Plan Filter"],
+                    "Set Selection": SCREEN_HELP["Quilt Back Plan Set"],
+                    "Reset Selection": ("Show all generated plans.", "Clear plan filters and selection restrictions."),
+                    "Sort": SCREEN_HELP["Quilt Back Plan Sort"],
+                    "Refresh": ("Refresh potential plans.", "Reapply the current plan selection, filters and sort."),
+                }[button]
             if screen == "Quilt Backs" and button == "Apply":
                 hover, full = ("Apply the chosen sketch color.",
                                "Use this palette color for the selected source in sketches; "
@@ -901,7 +941,7 @@ def default_help():
                         if screen == "Quilt Backs" else ())
         for field in (*SCREEN_FIELDS.get(screen, ()), *extra_fields):
             if screen in ("Sort", "Error Sort", "DropDown Sort", "HelpText Sort", "History Sort",
-                          "QuiltBlock Sort", "Quilt Backs Sort"):
+                          "QuiltBlock Sort", "Quilt Backs Sort", "Quilt Back Plan Sort"):
                 pair = (("Choose a distinct field for this priority.",
                          "Choose a list column; earlier rows have higher priority. Leave unused "
                          "rows blank. ID is appended as a tie-breaker.") if field.name.startswith("SortField")
@@ -953,7 +993,8 @@ def default_help():
                 pair = ("Match a saved inventory action.", SCREEN_HELP[screen][1])
             elif screen == "History Filter" and field.name == "Values":
                 pair = ("Search saved Before and After values.", SCREEN_HELP[screen][1])
-            elif screen in ("DropDown Filter", "HelpText Filter", "History Filter", "Quilt Backs Filter"):
+            elif screen in ("DropDown Filter", "HelpText Filter", "History Filter", "Quilt Backs Filter",
+                            "Quilt Back Plan Filter"):
                 pair = (f"Filter by {field.label.lower()}.", SCREEN_HELP[screen][1])
             elif screen.endswith(" Set") and field.name == "SavedSet":
                 pair = ("Choose a saved working-list snapshot.", SCREEN_HELP[screen][1])

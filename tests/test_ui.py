@@ -691,6 +691,156 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(self.app.back_list.tree.get_children(), saved_ids)
         self.errors.assert_not_called()
 
+    def test_potential_plan_tools_filter_sort_and_batch_sets(self):
+        self.add_piece(FabricName="A", UsableWidth="60", UsableLength="70", GrainDirection="Along Width")
+        second = self.add_piece(FabricName="B", UsableWidth="80", UsableLength="90",
+                                GrainDirection="Along Length")
+        self.app.show_screen("Quilt Backs")
+        self.app.back_form.assign({
+            "BackName": "Back", "QuiltWidth": "30", "QuiltLength": "30",
+            "Margin": "0", "SideMargin": "0", "SeamAllowance": "0",
+        })
+        self.app.generate_back_plans()
+        tree = self.app.back_candidates.tree
+        all_ids = tree.get_children()
+        self.assertGreater(len(all_ids), 1)
+        plan_tools = next(widget.master for widget in descendants(self.app.backs_page)
+                          if isinstance(widget, ttk.Button) and widget.cget("text") == "Filter"
+                          and self.app.context(widget) == "Quilt Back Plans")
+        self.assertEqual([w.cget("text") for w in plan_tools.winfo_children()],
+                         ["Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh"])
+        self.click(plan_tools, "Filter")
+        form = self.app.dialog_forms[self.app.dialogs[-1]][0]
+        form.variables["GrainDirection"].set("Along Width")
+        form.variables["MinimumSourceWidth"].set("75")
+        self.click(self.app.dialogs[-1], "Apply")
+        self.assertEqual(tree.get_children(), ())
+        self.click(plan_tools, "Filter")
+        form = self.app.dialog_forms[self.app.dialogs[-1]][0]
+        form.variables["GrainDirection"].set("Along Length")
+        self.click(self.app.dialogs[-1], "Apply")
+        self.assertTrue(tree.get_children())
+        self.assertTrue(all(any(panel.source_id == second for panel in self.app.back_layouts[int(item)-1].panels)
+                            for item in tree.get_children()))
+        filtered = tree.get_children()
+        self.click(plan_tools, "Set Selection")
+        form = self.app.dialog_forms[self.app.dialogs[-1]][0]
+        form.variables["SetName"].set("Larger fabric")
+        self.click(self.app.dialogs[-1], "Save Current")
+        self.click(plan_tools, "Reset Selection")
+        self.assertEqual(tree.get_children(), all_ids)
+        self.click(plan_tools, "Set Selection")
+        form = self.app.dialog_forms[self.app.dialogs[-1]][0]
+        form.variables["SavedSet"].set("Larger fabric")
+        self.click(self.app.dialogs[-1], "Apply Saved")
+        self.assertEqual(tree.get_children(), filtered)
+        self.click(plan_tools, "Sort")
+        form = self.app.dialog_forms[self.app.dialogs[-1]][0]
+        form.variables["Direction1"].set("desc")
+        self.click(self.app.dialogs[-1], "Apply")
+        self.assertEqual(tree.get_children(), tuple(reversed(filtered)))
+        self.click(plan_tools, "Refresh")
+        self.assertEqual(tree.get_children(), tuple(reversed(filtered)))
+        self.app.generate_back_plans()
+        self.assertFalse(self.app.plan_sets)
+        tree.selection_set((all_ids[0], all_ids[1]))
+        self.root.update()
+        self.click(plan_tools, "Select Highlighted")
+        self.assertEqual(tree.get_children(), all_ids[:2])
+        self.click(plan_tools, "Reset Selection")
+        self.assertEqual(tree.get_children(), all_ids)
+        for widget in plan_tools.winfo_children():
+            self.assertTrue(all(self.db.help_pair(*widget.help_key())))
+        self.errors.assert_not_called()
+
+    def test_potential_plan_preview_navigation_and_thumbnail_selection(self):
+        for index in range(3):
+            self.add_piece(FabricName=f"Source {index}", UsableWidth="60", UsableLength="60")
+        self.app.show_screen("Quilt Backs")
+        self.app.back_form.assign({
+            "BackName": "Back", "QuiltWidth": "30", "QuiltLength": "30",
+            "Margin": "0", "SideMargin": "0", "SeamAllowance": "0",
+        })
+        self.app.generate_back_plans()
+        tree = self.app.back_candidates.tree
+        self.app.plan_sort = (("ID", "desc"),)
+        self.app.refresh_plan_list()
+        ids = tree.get_children()
+        self.assertGreaterEqual(len(ids), 3)
+        tree.selection_remove(tree.selection())
+        self.root.update()
+        self.app.preview_back()
+        window = self.app.dialogs[-1]
+        heading = next(w for w in descendants(window) if isinstance(w, ttk.Label)
+                       and w.cget("text").startswith("Layout Plan"))
+        self.assertEqual(heading.cget("text"), f"Layout Plan {ids[0]}")
+        self.click(window, "Multiple")
+        gallery = self.app.dialogs[-1]
+        gallery.geometry("900x700")
+        self.root.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(gallery) if isinstance(w, tk.Canvas))
+        self.assertIsNotNone(canvas.bbox(f"plan-{ids[-1]}"))
+        canvas.yview_moveto(1)
+        self.assertGreater(canvas.yview()[0], 0)
+        self.click(gallery, "Cancel")
+        self.click(window, "Next")
+        self.assertEqual(heading.cget("text"), f"Layout Plan {ids[1]}")
+        with patch.object(self.app, "print_back_plan") as printing:
+            self.click(window, "Print Plan")
+            self.assertIs(printing.call_args.args[0], self.app.back_layouts[int(ids[1])-1])
+        window.destroy()
+        tree.selection_set(ids[1])
+        self.root.update()
+        self.app.preview_back()
+        window = self.app.dialogs[-1]
+        heading = next(w for w in descendants(window) if isinstance(w, ttk.Label)
+                       and w.cget("text").startswith("Layout Plan"))
+        self.assertEqual(heading.cget("text"), f"Layout Plan {ids[1]}")
+        self.click(window, "Prior")
+        self.assertEqual(heading.cget("text"), f"Layout Plan {ids[0]}")
+        window.destroy()
+        tree.selection_set((ids[0], ids[2]))
+        self.root.update()
+        with self.assertRaises(FieldError):
+            self.app.save_back_draft()
+        with self.assertRaises(FieldError):
+            self.app.print_back_plan()
+        self.app.preview_back()
+        window = self.app.dialogs[-1]
+        heading = next(w for w in descendants(window) if isinstance(w, ttk.Label)
+                       and w.cget("text").startswith("Layout Plan"))
+        self.click(window, "Next")
+        self.assertEqual(heading.cget("text"), f"Layout Plan {ids[2]}")
+        self.click(window, "Multiple")
+        gallery = self.app.dialogs[-1]
+        self.click(gallery, "Apply")
+        self.assertEqual(tree.get_children(), ids)
+        self.app.preview_back()
+        window = self.app.dialogs[-1]
+        self.click(window, "Multiple")
+        gallery = self.app.dialogs[-1]
+        gallery.geometry("900x700")
+        self.root.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(gallery) if isinstance(w, tk.Canvas))
+        first_bbox = canvas.bbox(f"plan-{ids[0]}")
+        second_bbox = canvas.bbox(f"plan-{ids[2]}")
+        self.assertIsNotNone(first_bbox)
+        self.assertIsNotNone(second_bbox)
+        self.assertEqual(first_bbox[1], second_bbox[1])
+        outline = canvas.coords(canvas.find_withtag(f"plan-{ids[0]}")[0])
+        self.assertAlmostEqual(outline[3] - outline[1] - 34, canvas.winfo_fpixels("3i"), delta=1)
+        canvas.event_generate("<Button-1>", x=first_bbox[0] + 20, y=first_bbox[1] + 20)
+        self.root.update()
+        canvas.event_generate("<Button-1>", x=second_bbox[0] + 20, y=second_bbox[1] + 20)
+        self.root.update()
+        self.click(gallery, "Apply")
+        self.assertEqual(tree.get_children(), (ids[0], ids[2]))
+        self.assertFalse(window.winfo_exists())
+        self.assertEqual(len(self.app.back_layouts), len(ids))
+        self.errors.assert_not_called()
+
     def test_quilt_back_entry_maintenance_and_saved_layout_lifecycle(self):
         self.add_piece(UsableWidth="100", UsableLength="100")
         self.app.show_screen("Quilt Backs")

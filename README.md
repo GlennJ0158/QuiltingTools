@@ -201,8 +201,25 @@ are shown. Highlight
 rectangles to restrict a plan, or leave none highlighted to use all listed available
 rectangles. Optionally choose a controlled **Sketch Color** for each source,
 and choose **Generate Plans**. Color suggestions are derived from inventory text,
-but can be overridden for the plan. No swatch data is added to inventory. The
-assembly sketch shades every finished panel with its palette color, marks known
+but can be overridden for the plan. No swatch data is added to inventory.
+
+The potential-plan toolbar after **Print Plan** applies only to the generated list.
+All displayed plans are selected; highlighting is separate. **Select Highlighted**
+restricts the list to its highlighted plans. **Filter** supports source grain and
+dimensions (one source must satisfy all source criteria), grain consistency, layout,
+panel and seam counts, distinct physical fabric IDs and total source area. **Sort**
+orders the list; **Refresh** reapplies its current restrictions, and **Reset Selection**
+restores the generated batch. **Set Selection** saves or recalls named selections
+only for that batch; regeneration or clearing the batch removes them.
+
+**Preview Sketch** starts with the first displayed plan if none is highlighted, or
+the highlighted plan if one is highlighted. **Prior** and **Next** navigate the
+displayed order, limited to highlighted plans when several are highlighted.
+**Multiple** opens a scrolling gallery with roughly three-inch-tall sketches; click
+sketches to highlight them and choose **Apply** to restrict the main list. Applying
+without highlights, or canceling, leaves the list unchanged. Preview, print and save
+operate on one plan at a time; printing in the preview prints the displayed plan.
+The assembly sketch shades every finished panel with its palette color, marks known
 grain with arrows and identifies unknown grain. A scrollable list beside the
 sketch shows the candidate layout number and, for each part, its inventory name,
 rectangle ID, color, grain, source length/width and estimated remnant length/width.
@@ -533,15 +550,15 @@ Press F1 in an editable field for help. Tab and Shift+Tab move between controls
 and lists, skipping headings; Tab in a multiline entry moves focus rather than
 inserting a tab character.
 
-The **DropDown** choices, **HelpText** catalog, **Quilt Backs** saved plans and read-only **History** list use
-the same selection, filtering, named-set and multi-column sort workflow. Dropdown
+The **DropDown** choices, **HelpText** catalog and read-only **History** list use
+the selection, filtering, named-set and multi-column sort workflow. Dropdown
 sets are scoped to the currently selected Table Name and Field Name; History sets
 are scoped to the currently selected piece. Show Everything has its own selection
 sets and saved sort; its default order is Table Name ascending, Def descending,
 Field Name ascending, List Item ascending, then ID ascending. Dropdown filters search List Item or select
 default/non-default rows. HelpText filters search each text/key column. History
-filters match action, timestamp or saved Before/After values. Quilt Backs filters
-match back name and status; its controls do not affect source or candidate lists.
+filters match action, timestamp or saved Before/After values. Quilt Backs source
+and generated-plan controls operate independently.
 Each list's sort is
 saved independently; HelpText no longer relies on heading-click sorting. Applying
 a saved set clears that list's other restrictions, and Reset Selection restores
