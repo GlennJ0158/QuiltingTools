@@ -516,7 +516,7 @@ class ScreenTests(unittest.TestCase):
             ("DropDown", self.app.dropdown_page, "dropdown_form", "Add"),
             ("HelpText", self.app.help_page, "help_form", "Update"),
             ("ErrorMessage", self.app.error_page, "error_form", "Select Highlighted"),
-            ("Quilt Backs", self.app.backs_page, "back_form", "Set Sketch Color"),
+            ("Quilt Backs", self.app.backs_page, "back_form", "Add"),
         ):
             self.app.show_screen(screen)
             form = getattr(self.app, form_name)
@@ -559,12 +559,12 @@ class ScreenTests(unittest.TestCase):
         set_id = self.db.save_set("Sources", [first, second, retired])
         self.app.selected_ids = [first]
         self.app.show_screen("Quilt Backs")
-        actions = self.app.back_stock.master.winfo_children()[0]
-        stock_actions = next(w for w in descendants(actions)
+        stock_actions = next(w for w in descendants(self.app.backs_page)
                              if isinstance(w, ttk.Button) and w.cget("text") == "Refresh Fabric").master
         self.assertEqual([w.cget("text") for w in stock_actions.winfo_children()
-                          if isinstance(w, ttk.Button)][-3:],
-                         ["Refresh Fabric", "Use Named Selection", "Select Highlighted"])
+                          if isinstance(w, ttk.Button)],
+                         ["Set Sketch Color", "Refresh Fabric", "Use Named Selection", "Select Highlighted",
+                          "Filter", "Set Selection", "Reset Selection", "Sort"])
         self.click(stock_actions, "Use Named Selection")
         dialog = self.app.dialogs[-1]
         form = self.app.dialog_forms[dialog][0]
@@ -618,22 +618,22 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(display_back_measurement(1_234_500), "~1 1/4")
         self.assertEqual(display_back_measurement(10_800_000_000), "10800")
 
-    def test_quilt_back_saved_plans_have_isolated_ordered_working_list_tools(self):
-        source_id = self.add_piece(
-            FabricName="Backing", UsableWidth="100", UsableLength="100",
-        )
+    def test_quilt_back_fabric_tools_do_not_change_inventory_or_saved_backs(self):
+        first = self.add_piece(FabricName="Backing A", UsableWidth="100", UsableLength="100")
+        second = self.add_piece(FabricName="Backing B", UsableWidth="100", UsableLength="100")
+        self.db.save_piece(fabric(FabricName="Retired", Status="Retired"))
         self.app.show_screen("Quilt Backs")
         self.app.back_form.assign({
             "BackName": "Back A", "QuiltWidth": "30", "QuiltLength": "30",
             "Margin": "0", "SideMargin": "0", "SeamAllowance": "1",
         })
-        self.app.back_stock.tree.selection_set(str(source_id))
         self.app.generate_back_plans()
         layout = self.app.back_selected_layout
         self.db.save_back_draft("Back A", 30_000_000, 30_000_000, 0, 1_000_000, layout)
         self.db.save_back_draft("Back B", 30_000_000, 30_000_000, 0, 1_000_000, layout)
         self.app.refresh_backs()
-        self.assertEqual(self.app.back_stock.tree.get_children(), (str(source_id),))
+        self.assertEqual(self.app.back_stock.tree.get_children(), (str(first), str(second)))
+        saved_ids = self.app.back_list.tree.get_children()
         candidate_ids = self.app.back_candidates.tree.get_children()
         self.assertTrue(candidate_ids)
 
@@ -645,36 +645,135 @@ class ScreenTests(unittest.TestCase):
         ])
         self.click(self.app.backs_page, "Filter")
         form = self.app.dialog_forms[self.app.dialogs[-1]][0]
-        form.variables["BackName"].set("back b")
+        form.variables["FabricName"].set("backing b")
         self.click(self.app.dialogs[-1], "Apply")
         self.assertEqual(
-            [self.app.back_list.tree.item(item, "values")[1]
-             for item in self.app.back_list.tree.get_children()],
-            ["Back B"],
+            self.app.back_stock.tree.get_children(), (str(second),),
         )
+        self.assertEqual(self.app.back_list.tree.get_children(), saved_ids)
+        self.assertEqual(self.app.filters["FabricName"], "")
         self.click(self.app.backs_page, "Reset Selection")
-        back_b = next(row["ID"] for row in self.db.quilt_backs() if row["BackName"] == "Back B")
-        self.app.back_list.tree.selection_set(str(back_b))
-        saved_tools = next(w for w in descendants(self.app.backs_page)
+        self.app.back_stock.tree.selection_set(str(second))
+        fabric_tools = next(w for w in descendants(self.app.backs_page)
                            if isinstance(w, ttk.Button) and w.cget("text") == "Filter").master
-        self.click(saved_tools, "Select Highlighted")
-        self.assertEqual(self.app.back_list.tree.get_children(), (str(back_b),))
-        self.assertEqual(self.app.back_stock.tree.get_children(), (str(source_id),))
+        self.click(fabric_tools, "Select Highlighted")
+        self.assertEqual(self.app.back_list.tree.get_children(), saved_ids)
+        self.assertEqual(self.app.back_stock.tree.get_children(), (str(second),))
         self.assertEqual(self.app.back_candidates.tree.get_children(), candidate_ids)
         self.click(self.app.backs_page, "Reset Selection")
         self.click(self.app.backs_page, "Sort")
         form = self.app.dialog_forms[self.app.dialogs[-1]][0]
         form.defaults()
-        form.variables["SortField1"].set("Back Name")
+        form.variables["SortField1"].set("Fabric Name")
         form.variables["Direction1"].set("desc")
         self.click(self.app.dialogs[-1], "Apply")
-        self.assertEqual(self.db.load_sort("QuiltBackSort"), (("BackName", "desc"), ("ID", "asc")))
+        self.assertEqual(self.app.back_stock.tree.get_children(), (str(second), str(first)))
+        self.assertEqual(self.db.load_sort("FabricInventorySort"), self.app.sort)
+        self.assertEqual(self.app.back_list.tree.get_children(), saved_ids)
         self.click(self.app.backs_page, "Set Selection")
         form = self.app.dialog_forms[self.app.dialogs[-1]][0]
-        form.variables["SetName"].set("Two backs")
+        form.variables["SetName"].set("Backing sources")
         self.click(self.app.dialogs[-1], "Save Current")
-        self.assertEqual(len(self.db.sets("Quilt Backs")), 1)
+        saved = self.db.sets("Fabric")[0]
+        self.assertEqual(set(self.db.set_members(saved["ID"], "Fabric")), {first, second})
+        self.assertEqual(len(self.db.sets("Quilt Backs")), 0)
+        self.app.back_stock.tree.selection_set(str(second))
+        self.click(fabric_tools, "Select Highlighted")
+        self.click(self.app.backs_page, "Set Selection")
+        form = self.app.dialog_forms[self.app.dialogs[-1]][0]
+        form.variables["SavedSet"].set(f"Backing sources (2 records; ID {saved['ID']})")
+        self.click(self.app.dialogs[-1], "Apply Saved")
+        self.assertEqual(self.app.back_stock.tree.get_children(), (str(second), str(first)))
+        self.assertIsNone(self.app.selected_ids)
+        self.assertEqual(self.app.back_list.tree.get_children(), saved_ids)
         self.errors.assert_not_called()
+
+    def test_quilt_back_entry_maintenance_and_saved_layout_lifecycle(self):
+        self.add_piece(UsableWidth="100", UsableLength="100")
+        self.app.show_screen("Quilt Backs")
+        values = {
+            "BackName": "Precise back", "QuiltWidth": "30.123456", "QuiltLength": "40 1/64",
+            "Margin": "0", "SideMargin": "2 1/2", "SeamAllowance": "1/4",
+        }
+        self.app.back_form.assign(values)
+        self.click(self.app.backs_page, "Add")
+        back_id = self.app.back_selected_id
+        self.assertEqual(self.app.back_form.values(), values)
+        self.assertEqual(self.db.get_quilt_back(back_id)["Panels"], [])
+        self.assertTrue(self.app.back_confirm_button.instate(["disabled"]))
+        for action in (self.app.preview_back, self.app.print_back_plan, self.app.open_back_cut):
+            with self.assertRaises(FieldError):
+                action()
+        self.click(self.app.backs_page, "Add")
+        copy_id = self.app.back_selected_id
+        self.assertNotEqual(back_id, copy_id)
+        self.app.back_list.tree.selection_set(str(back_id))
+        self.root.update()
+        self.app.back_form.variables["BackName"].set("Unsaved name")
+        self.confirm.return_value = False
+        self.app.back_list.tree.selection_set(str(copy_id))
+        self.root.update()
+        self.assertEqual(self.app.back_list.tree.selection(), (str(back_id),))
+        self.assertEqual(self.app.back_form.variables["BackName"].get(), "Unsaved name")
+        self.confirm.return_value = True
+        self.click(self.app.backs_page, "Update")
+        self.assertEqual(self.db.get_quilt_back(back_id)["BackName"], "Unsaved name")
+        self.click(self.app.backs_page, "Generate Plans")
+        self.assertTrue(self.app.back_selected_layout)
+        self.assertEqual(self.app.back_selected_id, back_id)
+        self.click(self.app.backs_page, "Save Draft")
+        panels = self.db.get_quilt_back(back_id)["Panels"]
+        self.assertTrue(panels)
+        self.assertEqual(len(self.db.quilt_backs()), 2)
+        self.assertTrue(self.app.back_confirm_button.instate(["!disabled"]))
+        self.app.back_form.variables["BackName"].set("Renamed")
+        self.click(self.app.backs_page, "Update")
+        self.assertEqual(self.db.get_quilt_back(back_id)["Panels"], panels)
+        self.app.back_form.variables["QuiltWidth"].set("31.123456")
+        self.click(self.app.backs_page, "Update")
+        self.assertEqual(self.db.get_quilt_back(back_id)["Panels"], [])
+        self.assertIsNone(self.app.back_selected_layout)
+        self.assertTrue(self.app.back_confirm_button.instate(["disabled"]))
+        self.confirm.return_value = False
+        self.click(self.app.backs_page, "Delete")
+        self.assertEqual(len(self.db.quilt_backs()), 2)
+        self.confirm.return_value = True
+        self.click(self.app.backs_page, "Delete")
+        self.assertEqual([row["ID"] for row in self.db.quilt_backs()], [copy_id])
+        self.assertTrue(all(row["Status"] == "Available" for row in self.db.pieces()))
+        self.errors.assert_not_called()
+
+    def test_quilt_back_lists_follow_entry_area_and_keep_actions_with_their_lists(self):
+        self.app.show_screen("Quilt Backs")
+        self.root.deiconify()
+        self.root.geometry("1000x650")
+        self.root.update()
+        listings = [widget for widget in self.app.backs_page.winfo_children()
+                    if isinstance(widget, RecordList)]
+        self.assertEqual(listings, [self.app.back_list, self.app.back_stock, self.app.back_candidates])
+        entry = self.app.back_form.master
+        buttons = [widget for widget in descendants(entry) if isinstance(widget, ttk.Button)]
+        self.assertEqual([widget.cget("text") for widget in buttons], ["Add", "Update", "Delete"])
+        margin = self.app.back_form.widgets["Margin"]
+        for button in buttons:
+            self.assertGreater(button.winfo_rooty(), margin.winfo_rooty() + margin.winfo_height())
+            self.assertEqual(button.master.cget("style"), "Entry.TFrame")
+        labels = [widget.cget("text") for widget in self.app.backs_page.winfo_children()
+                  if isinstance(widget, ttk.Label)]
+        self.assertIn("Quilt Backs", labels)
+        self.assertNotIn("Saved plans", labels)
+        stock_action = next(widget for widget in descendants(self.app.backs_page)
+                            if isinstance(widget, ttk.Button) and widget.cget("text") == "Refresh Fabric")
+        self.assertEqual(stock_action.master.master, self.app.backs_page)
+        self.assertGreater(stock_action.winfo_rooty(), self.app.back_list.winfo_rooty())
+        for widget in stock_action.master.winfo_children():
+            self.assertLessEqual(widget.winfo_rootx() + widget.winfo_width(),
+                                 self.app.backs_page.winfo_rootx() + self.app.backs_page.winfo_width())
+        for widget in (*listings, self.app.back_status):
+            self.assertTrue(widget.winfo_ismapped())
+            self.assertLessEqual(widget.winfo_rooty() + widget.winfo_height(),
+                                 self.app.backs_page.winfo_rooty() + self.app.backs_page.winfo_height())
+        self.assertGreater(self.app.back_candidates.tree.winfo_height(), 40)
 
     def test_add_from_highlighted_piece_creates_new_identity_update_changes_only_new_piece(self):
         first = self.add_piece(Color="Sage", StorageLocation="Bolt 1")

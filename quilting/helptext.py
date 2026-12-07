@@ -112,18 +112,25 @@ SCREEN_HELP = {
     "Quilt Backs": (
         "Plan, sketch and record rectangular quilt-back panels.",
         "Enter the quilt size, separate top/bottom and side overhang margins, and one seam allowance. "
+        "Add saves these details as a new Draft before a layout exists. The Quilt Backs list appears "
+        "first; highlight one back to load its exact entry values. Update saves the selected Draft "
+        "and clears its layout if dimensions, margins or seam allowance change. Delete removes a "
+        "Draft after confirmation; Cut and Assembled records cannot be updated or deleted. "
         "Available rectangles initially follow the Fabric working list. Use Named Selection applies "
         "a saved Fabric selection or restores the Fabric working list; Select Highlighted restricts "
-        "the source list independently. Highlight specific rectangles, or leave "
+        "the source list independently. Filter, Set Selection, Reset Selection and Sort apply to "
+        "fabric rectangles without changing Fabric Inventory or the saved backs. Reset Selection "
+        "restores the current Fabric working list. Highlight specific rectangles, or leave "
         "none highlighted to use all listed available rectangles, and generate layouts up "
         "to twenty panels. A source may supply multiple panels when a nonoverlapping shelf cut fits. "
         "Ranked alternatives favor minimum panel sizes, consistent grain, fewer parts and smaller "
         "source pieces. Source pieces are not rotated. Set a controlled sketch color per selected fabric; the "
-        "legend also shows its inventory color description. Saving a draft does not change inventory. "
+        "legend also shows its inventory color description. Save Draft attaches or replaces the "
+        "selected layout on the highlighted Draft, or creates a new Draft if none is highlighted. "
+        "Saving a draft does not change inventory. Preview, Print Plan and Confirm Cuts require a layout. "
         "Confirm Cuts asks the operator to report any reusable remainder; source retirement and "
-        "remnant creation are committed together. The Saved Plans controls filter, select and sort "
-        "saved backs independently of fabric and candidate plans. Displayed measurements are rounded "
-        "to three decimal places; planning and printed plans retain exact stored precision.",
+        "remnant creation are committed together. Displayed list measurements are rounded "
+        "to 1/16 inch; entry fields and planning retain exact stored precision.",
     ),
     "Quilt Backs Fabric Selection": (
         "Choose the fabric source list for quilt backs.",
@@ -658,7 +665,7 @@ SCREEN_BUTTONS = {
     "Error Set": ("Save Current", "Apply Saved", "Delete Saved", "Cancel"),
     "Fabric": ("Add", "Update", "Clear", "History", "Print List", "Print Labels", "Select Highlighted", "Filter",
                "Set Selection", "Sort", "Reset Selection", "Refresh"),
-    "Quilt Backs": ("Generate Plans", "Set Sketch Color", "Preview Sketch", "Save Draft",
+    "Quilt Backs": ("Add", "Update", "Delete", "Generate Plans", "Set Sketch Color", "Preview Sketch", "Save Draft",
                     "Confirm Cuts", "Mark Assembled", "Print Plan", "Refresh Fabric", "Use Named Selection",
                     "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort",
                     "Apply", "Cancel", "Close"),
@@ -790,9 +797,9 @@ def default_help():
             if screen == "HelpText" and button == "Set Selection":
                 hover, full = "Save or recall a HelpText list snapshot.", SCREEN_HELP["HelpText Set"][1]
             if screen == "Quilt Backs" and button == "Select Highlighted":
-                hover, full = ("Restrict the adjacent list to highlighted records.",
-                               "Restrict the source fabric list or saved plans list, according to "
-                               "which button is used. Neither changes the Fabric working list.")
+                hover, full = ("Restrict the source fabric list to highlighted rectangles.",
+                               "Keep only highlighted available sources in this screen. "
+                               "Fabric Inventory and the Quilt Backs list are unchanged.")
             if screen == "Quilt Backs" and button == "Apply":
                 hover, full = ("Apply the chosen sketch color.",
                                "Use this palette color for the selected source in sketches; "
@@ -834,6 +841,30 @@ def default_help():
                     hover, full = BUTTON_HELP[button]
                 else:
                     hover, full = SCREEN_HELP[f"{screen} {button}"]
+            if screen == "Quilt Backs" and button in (
+                    "Add", "Update", "Delete", "Save Draft", "Filter", "Set Selection", "Sort", "Reset Selection"):
+                hover, full = {
+                    "Add": ("Save a new quilt back Draft.", "Save the entry fields before generating a layout. "
+                            "Add always creates a new back; inventory is unchanged."),
+                    "Update": ("Save the highlighted quilt back Draft.", "Select exactly one Draft. "
+                               "Save its entry fields; changes to dimensions, margins or seam allowance "
+                               "clear the saved layout. Stale changes are rejected."),
+                    "Delete": ("Delete the highlighted quilt back Draft.", "After confirmation, remove the "
+                               "Draft and its layout. Cut and Assembled records cannot be deleted. Fabric is kept."),
+                    "Save Draft": ("Save the selected layout on a Draft.", "Attach or replace the layout "
+                                   "on the highlighted Draft, or create a new Draft if none is highlighted. "
+                                   "Source IDs and revisions are saved; inventory is unchanged."),
+                    "Filter": ("Filter available fabric rectangles.", "Apply fabric criteria locally. "
+                               "Only Available pieces are shown; saved backs and Fabric Inventory are unchanged."),
+                    "Set Selection": ("Save or recall a fabric selection.", "Save Current saves all listed "
+                                      "source IDs as a Fabric selection set. Apply Saved uses it locally. "
+                                      "Delete Saved removes only the set, not fabric."),
+                    "Sort": ("Sort available fabric rectangles.", "Choose fabric fields and directions. "
+                             "This screen's source order changes; Fabric Inventory and saved backs do not."),
+                    "Reset Selection": ("Restore the current Fabric working list.", "Clear local fabric "
+                                        "filters and selection restrictions. Saved backs and Fabric Inventory "
+                                        "are unchanged."),
+                }[button]
             if screen == "Error Set" and button == "Delete Saved":
                 hover, full = ("Delete only the selected message set.",
                                "After confirmation, remove the named snapshot. Messages and the "

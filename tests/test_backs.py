@@ -27,6 +27,111 @@ class QuiltBackPlanningTests(unittest.TestCase):
     def add_piece(self, **overrides):
         return self.db.save_piece(fabric(**overrides))
 
+    def test_entry_only_back_persists_exact_values_and_cannot_confirm_cuts(self):
+        back_id = self.db.save_back_entry(
+            "Entry only", 30_123_456, 40_015_625, 0, 250_000, side_margin=2_500_000,
+        )
+        self.db.close()
+        self.db = Database(self.path)
+        back = self.db.get_quilt_back(back_id)
+        self.assertEqual(back["QuiltWidth"], 30_123_456)
+        self.assertEqual(back["BackWidth"], 35_123_456)
+        self.assertEqual(back["BackLength"], 40_015_625)
+        self.assertEqual(back["Panels"], [])
+        with self.assertRaises(FieldError):
+            self.db.confirm_back_cut(back_id, {})
+        self.assertEqual(self.db.get_quilt_back(back_id), back)
+        for width, margin in ((0, 0), (-1, 0), (30 * INCH, -1), (10_801 * INCH, 0)):
+            with self.subTest(width=width, margin=margin), self.assertRaises(FieldError):
+                self.db.save_back_entry("Invalid", width, 40 * INCH, margin, 0)
+        self.assertEqual(len(self.db.quilt_backs()), 1)
+
+    def test_entry_layout_replacement_invalidation_and_draft_deletion(self):
+        source_id = self.add_piece(UsableWidth="100", UsableLength="100")
+        layout = generate_layouts([self.db.get_piece(source_id)], 30 * INCH, 40 * INCH, 0, 0)[0]
+        back_id = self.db.save_back_entry("Back", 30 * INCH, 40 * INCH, 0, 0)
+        original = self.db.get_quilt_back(back_id)
+        self.assertEqual(
+            self.db.save_back_draft("Back", 30 * INCH, 40 * INCH, 0, 0, layout,
+                                    back_id=back_id, original=original), back_id,
+        )
+        back = self.db.get_quilt_back(back_id)
+        self.assertEqual(back["DateCreated"], original["DateCreated"])
+        self.assertTrue(back["Panels"])
+        self.db.save_back_entry("Renamed", 30 * INCH, 40 * INCH, 0, 0, back_id=back_id, original=back)
+        renamed = self.db.get_quilt_back(back_id)
+        self.assertEqual(renamed["Panels"], back["Panels"])
+        self.db.save_back_entry("Renamed", 30 * INCH, 40 * INCH, INCH, 0,
+                                back_id=back_id, original=renamed)
+        changed = self.db.get_quilt_back(back_id)
+        self.assertEqual(changed["Panels"], [])
+        self.assertEqual(changed["BackLength"], 42 * INCH)
+        layout = generate_layouts([self.db.get_piece(source_id)], 30 * INCH, 40 * INCH, INCH, 0)[0]
+        self.db.save_back_draft("Renamed", 30 * INCH, 40 * INCH, INCH, 0, layout,
+                                back_id=back_id, original=changed)
+        quilt_set = self.db.save_set("Backs", [back_id], "Quilt Backs")
+        source_set = self.db.save_set("Sources", [source_id], "Fabric")
+        self.db.delete_back_draft(back_id, self.db.get_quilt_back(back_id))
+        self.assertEqual(self.db.quilt_backs(), [])
+        self.assertEqual(self.db.set_members(quilt_set, "Quilt Backs"), [])
+        self.assertEqual(self.db.set_members(source_set, "Fabric"), [source_id])
+        self.assertEqual(self.db.connection.execute("SELECT COUNT(*) FROM QuiltBackPanel").fetchone()[0], 0)
+        self.assertEqual(self.db.get_piece(source_id)["Status"], "Available")
+
+    def test_stale_back_edits_deletes_and_layout_saves_are_rejected_atomically(self):
+        source_id = self.add_piece(UsableWidth="100", UsableLength="100")
+        layout = generate_layouts([self.db.get_piece(source_id)], 30 * INCH, 40 * INCH, 0, 0)[0]
+        back_id = self.db.save_back_draft("Back", 30 * INCH, 40 * INCH, 0, 0, layout)
+        original = self.db.get_quilt_back(back_id)
+        with closing(Database(self.path)) as other:
+            other.save_back_entry("Changed elsewhere", 30 * INCH, 40 * INCH, 0, 0,
+                                  back_id=back_id, original=original)
+        changed = self.db.get_quilt_back(back_id)
+        operations = (
+            lambda: self.db.save_back_entry("Stale", 30 * INCH, 40 * INCH, 0, 0,
+                                           back_id=back_id, original=original),
+            lambda: self.db.delete_back_draft(back_id, original),
+            lambda: self.db.save_back_draft("Stale", 30 * INCH, 40 * INCH, 0, 0, layout,
+                                           back_id=back_id, original=original),
+            lambda: self.db.confirm_back_cut(back_id, {source_id: None}, original=original),
+        )
+        for operation in operations:
+            with self.assertRaises(FieldError) as error:
+                operation()
+            self.assertEqual(error.exception.key, "Conflict")
+            self.assertEqual(self.db.get_quilt_back(back_id), changed)
+            self.assertFalse(self.db.connection.in_transaction)
+        source = self.db.get_piece(source_id)
+        self.db.save_piece(fabric(UsableWidth="100", UsableLength="100", Notes="Changed"),
+                           source_id, source["Revision"])
+        with self.assertRaises(FieldError):
+            self.db.save_back_draft("New layout", 30 * INCH, 40 * INCH, 0, 0, layout,
+                                    back_id=back_id, original=changed)
+        self.assertEqual(self.db.get_quilt_back(back_id), changed)
+
+    def test_cut_and_assembled_backs_cannot_be_updated_deleted_or_replanned(self):
+        source_id = self.add_piece(UsableWidth="100", UsableLength="100")
+        layout = generate_layouts([self.db.get_piece(source_id)], 30 * INCH, 40 * INCH, 0, 0)[0]
+        back_id = self.db.save_back_draft("Back", 30 * INCH, 40 * INCH, 0, 0, layout)
+        self.db.confirm_back_cut(back_id, {source_id: None})
+        for status in ("Cut", "Assembled"):
+            if status == "Assembled":
+                self.db.mark_quilt_back_assembled(back_id)
+            back = self.db.get_quilt_back(back_id)
+            with self.subTest(status=status):
+                for operation in (
+                    lambda: self.db.save_back_entry("Changed", 30 * INCH, 40 * INCH, 0, 0,
+                                                   back_id=back_id, original=back),
+                    lambda: self.db.delete_back_draft(back_id, back),
+                    lambda: self.db.save_back_draft("Changed", 30 * INCH, 40 * INCH, 0, 0, layout,
+                                                   back_id=back_id, original=back),
+                ):
+                    with self.assertRaises(FieldError):
+                        operation()
+                    self.assertEqual(self.db.get_quilt_back(back_id), back)
+        self.assertEqual(self.db.get_piece(source_id)["Status"], "Retired")
+        self.assertEqual(self.db.connection.execute("SELECT COUNT(*) FROM QuiltBackCutSource").fetchone()[0], 1)
+
     def test_one_piece_plan_and_palette_sketch(self):
         source_id = self.add_piece(
             FabricName="Blue cotton", Color="Navy", UsableWidth="110",

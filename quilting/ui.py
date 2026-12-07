@@ -971,7 +971,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
                 form.labels[maximum].grid_configure(row=row, column=2)
                 form.widgets[maximum].grid_configure(row=row, column=3)
         form.pack(fill="both", expand=True)
-        form.assign(self.error_filters if errors else self.filters)
+        form.assign(state["filters"] if state is not None else self.error_filters if errors else self.filters)
         self.watch_dialog(window, form)
         actions = ttk.Frame(window, padding=8)
         actions.pack(fill="x")
@@ -979,13 +979,15 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         def apply():
             values = form.values()
             validate_fields(fields, values)
-            if (self.allow_error_discard if errors else self.allow_discard)():
-                if errors:
+            if state is not None or (self.allow_error_discard if errors else self.allow_discard)():
+                if state is not None:
+                    state["filters"] = values
+                elif errors:
                     self.error_filters = values
                 else:
                     self.filters = values
                 window.destroy()
-                (self.refresh_errors if errors else self.refresh)()
+                (refresh or (self.refresh_errors if errors else self.refresh))()
 
         self.button(actions, "Apply", apply)
         def clear_fields():
@@ -1488,8 +1490,11 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.refresh_errors()
 
     def build_backs(self):
+        self.backs_page.columnconfigure(0, weight=1)
+        for row in (2, 6, 8):
+            self.backs_page.rowconfigure(row, weight=1)
         entry = ttk.Frame(self.backs_page, style="Entry.TFrame")
-        entry.pack(fill="x")
+        entry.grid(row=0, column=0, sticky="ew")
         self.back_form = Form(entry, SCREEN_FIELDS["Quilt Backs"], columns=3, style="Entry.TFrame",
                               dropdown_scope="Quilt Backs")
         self.back_form.pack(fill="x")
@@ -1497,18 +1502,43 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             self.back_form.columnconfigure(column, weight=0)
         self.back_form.columnconfigure(6, weight=1)
         self.back_initial = self.back_form.values()
-        stock_actions = ttk.Frame(entry, padding=(8, 0), style="Entry.TFrame")
-        stock_actions.pack(fill="x")
-        ttk.Label(stock_actions, text="Available source rectangles", style="Entry.TLabel").pack(side="left", padx=(0, 10))
+        entry_actions = ttk.Frame(entry, padding=8, style="Entry.TFrame")
+        entry_actions.pack(fill="x")
+        self.button(entry_actions, "Add", self.add_back)
+        self.back_update_button = self.button(entry_actions, "Update", self.update_back)
+        self.back_delete_button = self.button(entry_actions, "Delete", self.delete_back)
+        ttk.Label(self.backs_page, text="Quilt Backs", padding=(8, 0)).grid(row=1, column=0, sticky="w")
+        self.back_state = self.new_list_state(self.db.load_sort("QuiltBackSort"), BACK_FILTER_FIELDS)
+        self.back_list = RecordList(self.backs_page, BACK_COLUMNS, display_back_measurement, name_limit="BackName")
+        self.back_list.compact_columns("BackName")
+        self.back_list.tree.configure(height=3)
+        self.back_list.grid(row=2, column=0, sticky="nsew")
+        self.back_list.tree.bind("<<TreeviewSelect>>", self.command(self.on_back_select))
+        final_actions = ttk.Frame(self.backs_page, padding=(8, 0))
+        final_actions.grid(row=3, column=0, sticky="ew")
+        self.back_confirm_button = self.button(final_actions, "Confirm Cuts", self.open_back_cut)
+        self.back_assembled_button = self.button(final_actions, "Mark Assembled", self.mark_back_assembled)
+        ttk.Label(self.backs_page, text="Available Source Rectangles", padding=(8, 0)).grid(
+            row=4, column=0, sticky="w")
+        stock_actions = ttk.Frame(self.backs_page, padding=(8, 0))
+        stock_actions.grid(row=5, column=0, sticky="ew")
         self.button(stock_actions, "Set Sketch Color", self.set_back_palette)
         self.button(stock_actions, "Refresh Fabric", self.refresh_back_stock)
         self.button(stock_actions, "Use Named Selection", self.open_back_fabric_selection)
         self.button(stock_actions, "Select Highlighted", self.select_back_fabric)
+        self.back_fabric_state = self.new_list_state(None, FILTER_FIELDS)
+        self.button(stock_actions, "Filter", lambda: self.open_filter(
+            "Fabric", self.back_fabric_state, refresh=self.refresh_back_stock))
+        self.button(stock_actions, "Set Selection", lambda: self.open_sets(
+            "Fabric", self.back_fabric_state, refresh=self.refresh_back_stock, rows=self.back_available_inventory))
+        self.button(stock_actions, "Reset Selection", self.reset_back_fabric)
+        self.button(stock_actions, "Sort", lambda: self.open_sort(
+            "Fabric", self.back_fabric_state, refresh=self.refresh_back_stock))
         self.back_stock = RecordList(self.backs_page, LIST_COLUMNS, display_back_measurement)
         self.back_stock.tree.configure(height=5)
-        self.back_stock.pack(fill="both", expand=True)
+        self.back_stock.grid(row=6, column=0, sticky="nsew")
         actions = ttk.Frame(self.backs_page, padding=(8, 0))
-        actions.pack(fill="x")
+        actions.grid(row=7, column=0, sticky="ew")
         self.button(actions, "Generate Plans", self.generate_back_plans)
         self.button(actions, "Preview Sketch", self.preview_back)
         self.button(actions, "Save Draft", self.save_back_draft)
@@ -1517,60 +1547,53 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.back_candidates.tree.configure(height=4)
         for column in ("Parts", "Seams", "FabricArea"):
             self.back_candidates.tree.column(column, anchor="e")
-        self.back_candidates.pack(fill="both", expand=True)
+        self.back_candidates.grid(row=8, column=0, sticky="nsew")
         self.back_candidates.tree.bind(
             "<<TreeviewSelect>>", self.command(self.on_back_candidate_select),
         )
-        self.back_state = self.new_list_state(self.db.load_sort("QuiltBackSort"), BACK_FILTER_FIELDS)
-        tools = ttk.Frame(self.backs_page, padding=(8, 0))
-        tools.pack(fill="x")
-        ttk.Label(tools, text="Saved plans").pack(side="left", padx=(0, 10))
-        self.add_working_list_tools(
-            tools, "Quilt Backs", refresh=self.refresh_backs,
-            rows=lambda: self.db.quilt_backs(
-                self.back_state["filters"], self.back_state["selected_ids"], self.back_state["sort"]),
-        )
-        self.back_list = RecordList(self.backs_page, BACK_COLUMNS, display_back_measurement, name_limit="BackName")
-        self.back_list.compact_columns("BackName")
-        self.back_list.tree.configure(height=3)
-        self.back_list.pack(fill="both", expand=True)
-        self.back_list.tree.bind("<<TreeviewSelect>>", self.command(self.on_back_select))
-        final_actions = ttk.Frame(self.backs_page, padding=(8, 0))
-        final_actions.pack(fill="x")
-        self.back_confirm_button = self.button(final_actions, "Confirm Cuts", self.open_back_cut)
-        self.back_assembled_button = self.button(final_actions, "Mark Assembled", self.mark_back_assembled)
         self.back_status = ttk.Label(self.backs_page, text="Choose available rectangles to generate plans.")
-        self.back_status.pack(fill="x", padx=8, pady=4)
+        self.back_status.grid(row=9, column=0, sticky="ew", padx=8, pady=4)
         self.back_layouts = []
         self.back_selected_layout = None
+        self.back_layout_values = None
         self.back_selected_id = None
+        self.back_record = None
+        self.back_selection = ()
         self.back_palette = {}
-        self.back_fabric_ids = None
-        self.back_fabric_description = ""
         self.back_initial = self.back_form.values()
         self.refresh_back_stock()
         self.back_candidates.fill([], "ranked layout plans", None)
         self.refresh_backs()
         self.back_confirm_button.state(["disabled"])
         self.back_assembled_button.state(["disabled"])
+        self.back_update_button.state(["disabled"])
+        self.back_delete_button.state(["disabled"])
 
     def refresh_back_stock(self):
         rows = self.back_available_inventory()
-        context = f"; {self.back_fabric_description}" if self.back_fabric_description else ""
-        self.back_stock.fill(rows, "available fabric rectangles", self.sort, context)
+        state = self.back_fabric_state
+        self.back_stock.fill(rows, "available fabric rectangles", state["sort"] or self.sort, self.list_context(state))
 
     def back_available_inventory(self):
-        if self.back_fabric_ids is None:
-            return self.available_inventory()
-        return [row for row in self.db.pieces(selected_ids=self.back_fabric_ids, sort=self.sort)
-                if row["Status"] == "Available"]
+        state = self.back_fabric_state
+        inherited = state["selected_ids"] is None and not any(state["filters"].values())
+        return [row for row in self.db.pieces(
+            self.filters if inherited else state["filters"],
+            self.selected_ids if inherited else state["selected_ids"], state["sort"] or self.sort,
+        ) if row["Status"] == "Available"]
 
     def select_back_fabric(self):
         selected = self.back_stock.tree.selection()
         if not selected:
             raise FieldError("NoHighlight", "Fabric Inventory")
-        self.back_fabric_ids = [int(item) for item in selected]
-        self.back_fabric_description = "Highlighted-record restriction"
+        self.back_fabric_state["selected_ids"] = [int(item) for item in selected]
+        self.back_fabric_state["selection_description"] = "Highlighted-record restriction"
+        self.refresh_back_stock()
+
+    def reset_back_fabric(self):
+        self.back_fabric_state["filters"] = {field.name: "" for field in FILTER_FIELDS}
+        self.back_fabric_state["selected_ids"] = None
+        self.back_fabric_state["selection_description"] = ""
         self.refresh_back_stock()
 
     def open_back_fabric_selection(self):
@@ -1588,12 +1611,12 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         def apply():
             choice = validate_fields(fields, form.values())["SavedSet"]
             if choice == working_list:
-                self.back_fabric_ids = None
-                self.back_fabric_description = ""
+                self.reset_back_fabric()
             else:
                 set_id = sets[choice]
-                self.back_fabric_ids = self.db.set_members(set_id, "Fabric")
-                self.back_fabric_description = f"Selection set ID {set_id}"
+                self.back_fabric_state["filters"] = {field.name: "" for field in FILTER_FIELDS}
+                self.back_fabric_state["selected_ids"] = self.db.set_members(set_id, "Fabric")
+                self.back_fabric_state["selection_description"] = f"Selection set ID {set_id}"
             window.destroy()
             self.refresh_back_stock()
 
@@ -1611,36 +1634,43 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         keep = (str(prefer_id),) if prefer_id is not None else selected
         state = self.back_state
         rows = self.db.quilt_backs(state["filters"], state["selected_ids"], state["sort"])
-        self.back_list.fill(rows, "saved quilt backs", state["sort"], self.list_context(state))
+        self.back_list.fill(rows, "quilt backs", state["sort"], self.list_context(state))
         kept = tuple(item for item in keep if self.back_list.tree.exists(item))
         if kept:
             self.back_list.tree.selection_set(kept)
             self.back_list.tree.see(kept[0])
-        self.on_back_select()
+        self.on_back_select(force=True)
 
-    def generate_back_plans(self):
-        selected = self.back_stock.tree.selection()
+    def back_entry_values(self, warn=False):
         values = self.back_form.values()
-        quilt_width = measurement(values["QuiltWidth"], "QuiltWidth")
-        quilt_length = measurement(values["QuiltLength"], "QuiltLength")
-        margin = nonnegative_measurement(values["Margin"], "Margin") if values["Margin"] else 0
-        side_margin = nonnegative_measurement(values["SideMargin"], "SideMargin") if values["SideMargin"] else 0
-        seam_allowance = (
-            nonnegative_measurement(values["SeamAllowance"], "SeamAllowance")
-            if values["SeamAllowance"] else 0
-        )
-        if margin > 10 * INCH or side_margin > 10 * INCH:
+        clean = {"back_name": values["BackName"]}
+        for name, field in (
+            ("quilt_width", "QuiltWidth"), ("quilt_length", "QuiltLength"),
+            ("margin", "Margin"), ("side_margin", "SideMargin"), ("seam_allowance", "SeamAllowance"),
+        ):
+            if field in ("QuiltWidth", "QuiltLength"):
+                clean[name] = measurement(values[field], field)
+            else:
+                clean[name] = nonnegative_measurement(values[field], field) if values[field] else 0
+        if warn and (clean["margin"] > 10 * INCH or clean["side_margin"] > 10 * INCH):
             messagebox.showwarning(
                 "Large Margin", "A top/bottom or side margin exceeds 10 inches.", parent=self.root,
             )
+        return clean
+
+    def generate_back_plans(self):
+        selected = self.back_stock.tree.selection()
+        values = self.back_entry_values(warn=True)
+        if self.back_record is not None and self.back_record["Status"] != "Draft":
+            raise FieldError("Conflict", "QuiltBackID")
         pieces = [self.db.get_piece(int(piece_id)) for piece_id in selected] if selected else self.back_available_inventory()
-        self.back_selected_id = None
-        self.back_list.tree.selection_remove(self.back_list.tree.selection())
         self.back_confirm_button.state(["disabled"])
         self.back_assembled_button.state(["disabled"])
         self.back_layouts = generate_layouts(
-            pieces, quilt_width, quilt_length, margin, seam_allowance, self.back_palette, side_margin=side_margin,
+            pieces, values["quilt_width"], values["quilt_length"], values["margin"],
+            values["seam_allowance"], self.back_palette, side_margin=values["side_margin"],
         )
+        self.back_layout_values = values
         self.back_candidates.fill([
             {
                 "ID": index,
@@ -1765,37 +1795,95 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         layout = self.back_selected_layout
         if layout is None:
             raise FieldError("NoHighlight", "QuiltBackPlan")
-        values = self.back_form.values()
         back_id = self.db.save_back_draft(
-            values["BackName"],
-            measurement(values["QuiltWidth"], "QuiltWidth"),
-            measurement(values["QuiltLength"], "QuiltLength"),
-            nonnegative_measurement(values["Margin"], "Margin") if values["Margin"] else 0,
-            nonnegative_measurement(values["SeamAllowance"], "SeamAllowance")
-            if values["SeamAllowance"] else 0,
-            layout,
-            side_margin=nonnegative_measurement(values["SideMargin"], "SideMargin") if values["SideMargin"] else 0,
+            **self.back_entry_values(), layout=layout,
+            back_id=self.back_selected_id, original=self.back_record,
         )
         self.back_initial = self.back_form.values()
         self.refresh_backs(back_id)
         self.back_status.configure(text=f"Draft {back_id} saved. Inventory has not changed.")
 
-    def on_back_select(self):
+    def allow_back_discard(self):
+        return self.back_form.values() == self.back_initial or messagebox.askyesno(
+            "Unsaved Changes", "Discard unsaved quilt back details?", parent=self.root,
+        )
+
+    def add_back(self):
+        back_id = self.db.save_back_entry(**self.back_entry_values(warn=True))
+        self.back_initial = self.back_form.values()
+        self.refresh_backs(back_id)
+        self.back_status.configure(text=f"Draft {back_id} added. Generate and save a layout before confirming cuts.")
+
+    def require_back_draft(self):
+        if self.back_selected_id is None or self.back_list.tree.selection() != (str(self.back_selected_id),):
+            raise FieldError("OneRecord", "QuiltBack")
+        if self.back_record["Status"] != "Draft":
+            raise FieldError("Conflict", "QuiltBackID")
+        return self.back_selected_id
+
+    def update_back(self):
+        back_id = self.require_back_draft()
+        self.db.save_back_entry(
+            **self.back_entry_values(warn=True), back_id=back_id, original=self.back_record,
+        )
+        self.back_initial = self.back_form.values()
+        self.refresh_backs(back_id)
+        self.back_status.configure(
+            text=f"Draft {back_id} updated. Inventory has not changed."
+                 + (" Generate and save a layout before confirming cuts." if not self.back_record["Panels"] else ""),
+        )
+
+    def delete_back(self):
+        back_id = self.require_back_draft()
+        if not self.allow_back_discard():
+            return
+        if messagebox.askyesno("Delete Quilt Back", f"Delete draft {back_id}? Fabric inventory is kept.",
+                              parent=self.root):
+            self.db.delete_back_draft(back_id, self.back_record)
+            self.back_form.defaults()
+            self.back_initial = self.back_form.values()
+            self.refresh_backs()
+            self.back_status.configure(text=f"Draft {back_id} deleted. Inventory has not changed.")
+
+    def on_back_select(self, force=False):
         selected = self.back_list.tree.selection()
+        if selected == self.back_selection and not force:
+            return
+        if not self.allow_back_discard():
+            self.back_list.tree.selection_set(self.back_selection)
+            return
         was_saved = self.back_selected_id is not None
+        self.back_selection = selected
         self.back_selected_id = int(selected[0]) if len(selected) == 1 else None
+        self.back_record = None
+        self.back_update_button.state(["disabled"])
+        self.back_delete_button.state(["disabled"])
         if self.back_selected_id is None:
             if was_saved:
                 self.back_selected_layout = None
+                self.back_layout_values = None
             self.back_confirm_button.state(["disabled"])
             self.back_assembled_button.state(["disabled"])
             return
         back = self.db.get_quilt_back(self.back_selected_id)
-        self.back_selected_layout = layout_from_record(back)
-        self.back_confirm_button.state(["!disabled"] if back["Status"] == "Draft" else ["disabled"])
+        self.back_record = back
+        self.back_form.assign({
+            field.name: back[field.name] if field.name == "BackName" else display_measurement(back[field.name])
+            for field in SCREEN_FIELDS["Quilt Backs"]
+        })
+        self.back_initial = self.back_form.values()
+        self.back_selected_layout = layout_from_record(back) if back["Panels"] else None
+        self.back_layout_values = None
+        self.back_layouts = []
+        self.back_candidates.fill([], "ranked layout plans", None)
+        self.back_update_button.state(["!disabled"] if back["Status"] == "Draft" else ["disabled"])
+        self.back_delete_button.state(["!disabled"] if back["Status"] == "Draft" else ["disabled"])
+        self.back_confirm_button.state(
+            ["!disabled"] if back["Status"] == "Draft" and back["Panels"] else ["disabled"])
         self.back_assembled_button.state(["!disabled"] if back["Status"] == "Cut" else ["disabled"])
         self.back_status.configure(
-            text=f"Back {back['ID']}: {back['BackName']} — {back['Status']}; "
+            text=f"Back {back['ID']}: {back['BackName']} — {back['Status']}"
+                 f"{'; no saved layout' if not back['Panels'] else ''}; "
                  f"{display_back_measurement(back['BackWidth'])} × "
                  f"{display_back_measurement(back['BackLength'])} in. (~ rounded to 1/16 in)",
         )
@@ -1804,7 +1892,8 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         if self.back_selected_id is None:
             raise FieldError("OneRecord", "QuiltBack")
         back = self.db.get_quilt_back(self.back_selected_id)
-        if back["Status"] != "Draft":
+        if (back["Status"] != "Draft" or not back["Panels"] or self.back_layout_values is not None
+                or self.back_form.values() != self.back_initial):
             raise FieldError("Conflict", "QuiltBackID")
         sources = {}
         for panel in back["Panels"]:
@@ -1816,6 +1905,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
                 Field(f"RemainingLength{source_id}", "length", width=8),
             ))
         window = self.dialog("Record Actual Cuts and Remainders", "Quilt Backs")
+        window.back_record = back
         window.geometry("760x420")
         ttk.Label(
             window, text="Leave both remainder fields blank if the source was consumed. "
@@ -1855,7 +1945,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             width = values[f"RemainingWidth{source_id}"]
             length = values[f"RemainingLength{source_id}"]
             remnants[source_id] = None if not width and not length else (width, length)
-        back = self.db.confirm_back_cut(self.back_selected_id, remnants)
+        back = self.db.confirm_back_cut(window.back_record["ID"], remnants, original=window.back_record)
         window.destroy()
         self.refresh_back_stock()
         self.refresh_backs(back["ID"])
@@ -1870,24 +1960,26 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.refresh_backs(back["ID"])
 
     def print_back_plan(self):
-        if self.back_selected_layout is None and self.back_selected_id is not None:
+        if self.back_selected_layout is None:
+            raise FieldError("NoHighlight", "QuiltBackPlan")
+        if self.back_layout_values is not None:
+            layout = self.back_selected_layout
+            title = self.back_layout_values["back_name"] or "Quilt Back Draft"
+            quilt_width = self.back_layout_values["quilt_width"]
+            quilt_length = self.back_layout_values["quilt_length"]
+        elif self.back_selected_id is not None:
             back = self.db.get_quilt_back(self.back_selected_id)
+            if not back["Panels"]:
+                raise FieldError("NoHighlight", "QuiltBackPlan")
             layout = layout_from_record(back)
             title = back["BackName"]
             quilt_width, quilt_length = back["QuiltWidth"], back["QuiltLength"]
         else:
             layout = self.back_selected_layout
-            if layout is None:
-                raise FieldError("NoHighlight", "QuiltBackPlan")
-            if self.back_selected_id is not None:
-                back = self.db.get_quilt_back(self.back_selected_id)
-                title = back["BackName"]
-                quilt_width, quilt_length = back["QuiltWidth"], back["QuiltLength"]
-            else:
-                values = self.back_form.values()
-                title = values["BackName"] or "Quilt Back Draft"
-                quilt_width = measurement(values["QuiltWidth"], "QuiltWidth")
-                quilt_length = measurement(values["QuiltLength"], "QuiltLength")
+            values = self.back_form.values()
+            title = values["BackName"] or "Quilt Back Draft"
+            quilt_width = measurement(values["QuiltWidth"], "QuiltWidth")
+            quilt_length = measurement(values["QuiltLength"], "QuiltLength")
         destination = filedialog.asksaveasfilename(
             parent=self.root, title="Save Quilt Back Plan (new file only)",
             defaultextension=".html", initialfile="QuiltBackPlan.html",
@@ -2125,7 +2217,8 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         form = Form(window, fields)
         form.pack(fill="both", expand=True)
         lookup = {caption(name): name for name in columns}
-        for index, (name, direction) in enumerate(self.error_sort if errors else self.sort, 1):
+        for index, (name, direction) in enumerate(
+                (state["sort"] or self.sort) if state is not None else self.error_sort if errors else self.sort, 1):
             form.variables[f"SortField{index}"].set(caption(name))
             form.variables[f"Direction{index}"].set(direction)
         self.watch_dialog(window, form)
@@ -2137,14 +2230,17 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
                 for index in range(1, len(columns) + 1) if values[f"SortField{index}"]
             ]
             order = normalize_sort(requested, columns)
-            if (self.allow_error_discard if errors else self.allow_discard)():
-                self.db.save_sort(order, "ErrorMessageSort" if errors else "FabricInventorySort")
-                if errors:
+            if state is not None or (self.allow_error_discard if errors else self.allow_discard)():
+                if state is not None:
+                    state["sort"] = order
+                elif errors:
+                    self.db.save_sort(order, "ErrorMessageSort")
                     self.error_sort = order
                 else:
+                    self.db.save_sort(order, "FabricInventorySort")
                     self.sort = order
                 window.destroy()
-                (self.refresh_errors if errors else self.refresh)()
+                (refresh or (self.refresh_errors if errors else self.refresh))()
 
         actions = ttk.Frame(window, padding=8)
         actions.pack(fill="x")
@@ -2228,13 +2324,14 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         errors = screen == "ErrorMessage"
         window = self.dialog("Error Message Sets" if errors else "Set Selection",
                              "Error Set" if errors else "Set Selection")
-        rows = self.db.sets(screen)
-        choices = {f"{row['SetName']} ({row['RecordCount']} records; ID {row['ID']})": row["ID"] for row in rows}
+        list_rows = rows or (lambda: self.error_rows if errors else self.rows)
+        choices = {f"{row['SetName']} ({row['RecordCount']} records; ID {row['ID']})": row["ID"]
+                   for row in self.db.sets(screen)}
         fields = (Field("SavedSet", "choice", choices=("", *choices)), Field("SetName"))
         form = Form(window, fields, columns=1)
         form.pack(fill="x")
         self.watch_dialog(window, form)
-        ttk.Label(window, text=f"{len(self.error_rows if errors else self.rows)} records in the current working list. "
+        ttk.Label(window, text=f"{len(list_rows())} records in the current working list. "
                   "Save Current saves all of them.", padding=8).pack(anchor="w")
 
         def chosen():
@@ -2244,16 +2341,20 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             return choices[values["SavedSet"]]
 
         def save():
-            self.db.save_set(form.values()["SetName"],
-                             [row["ID"] for row in (self.error_rows if errors else self.rows)], screen)
+            self.db.save_set(form.values()["SetName"], [row["ID"] for row in list_rows()], screen)
             window.destroy()
-            (self.error_details if errors else self.status).configure(text="Saved selection set.")
+            if state is None:
+                (self.error_details if errors else self.status).configure(text="Saved selection set.")
 
         def apply():
             set_id = chosen()
             ids = self.db.set_members(set_id, screen)
-            if (self.allow_error_discard if errors else self.allow_discard)():
-                if errors:
+            if state is not None or (self.allow_error_discard if errors else self.allow_discard)():
+                if state is not None:
+                    state["filters"] = {field.name: "" for field in FILTER_FIELDS}
+                    state["selected_ids"] = ids
+                    state["selection_description"] = f"Selection set ID {set_id}"
+                elif errors:
                     self.error_filters = {field.name: "" for field in ERROR_FILTER_FIELDS}
                     self.error_selected_ids = ids
                     self.error_selection_description = f"Selection set ID {set_id}"
@@ -2262,7 +2363,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
                     self.selected_ids = ids
                     self.selection_description = f"Selection set ID {set_id}"
                 window.destroy()
-                (self.refresh_errors if errors else self.refresh)()
+                (refresh or (self.refresh_errors if errors else self.refresh))()
 
         def delete():
             set_id = chosen()
@@ -2270,8 +2371,9 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
                                    parent=window):
                 self.db.delete_set(set_id, screen)
                 window.destroy()
-                (self.error_details if errors else self.status).configure(
-                    text="Deleted selection set. The current working list is unchanged.")
+                if state is None:
+                    (self.error_details if errors else self.status).configure(
+                        text="Deleted selection set. The current working list is unchanged.")
 
         actions = ttk.Frame(window, padding=8)
         actions.pack(fill="x")

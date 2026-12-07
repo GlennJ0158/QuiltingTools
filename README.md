@@ -177,9 +177,22 @@ side overhang margins, and one seam allowance used at every seam. Margins over
 10 inches produce a warning but are accepted. Existing plans retain their former
 equal margins when the database is upgraded. The available
 fabric list initially follows the Fabric Inventory working selection and filters.
+The blue entry area includes **Add**, **Update** and **Delete**. Add saves a new
+Draft from the entry fields even before generating a layout. The **Quilt Backs**
+list appears first below the entry area; highlight one back to load its exact
+saved name, dimensions, margins and seam allowance. Update edits that Draft.
+Changing dimensions, margins or seam allowance clears its saved layout, which
+must be regenerated. Delete removes a Draft after confirmation, keeping fabric.
+Cut and Assembled records cannot be updated or deleted; stale edits are rejected.
+
+The available fabric list and generated-layout list follow the saved-back list.
 **Use Named Selection** applies an existing Fabric selection locally, or restores
 the current Fabric working list; **Select Highlighted** restricts the source list
-to its highlighted rows. Neither changes the Fabric screen. Only available pieces
+to its highlighted rows. **Filter**, **Set Selection**, **Reset Selection** and
+**Sort** follow Select Highlighted and operate on fabric rectangles, not saved backs.
+Selection sets are shared with Fabric Inventory, but applying one, filtering or
+sorting here does not change the Fabric screen. Reset Selection restores the
+current Fabric working list. Only available pieces
 are shown. Highlight
 rectangles to restrict a plan, or leave none highlighted to use all listed available
 rectangles. Optionally choose a controlled **Sketch Color** for each source,
@@ -204,6 +217,9 @@ Quilt Backs measurement controls are eight characters wide but do not limit the
 length of valid input. The fractional display rules above also apply to printed plans.
 
 Preview the assembly sketch, then **Save Draft** and **Print Plan** as needed.
+Save Draft attaches or replaces the generated layout on the highlighted Draft,
+or creates a new Draft if none is highlighted. Entry-only Drafts cannot be
+previewed, printed as plans or cut; generate and save a layout first.
 Drafts retain source IDs/revisions and do not reserve or modify inventory. At
 **Confirm Cuts**, the operator reports the measured reusable remainder for each
 source, or leaves both dimensions blank if it was consumed. These entries are

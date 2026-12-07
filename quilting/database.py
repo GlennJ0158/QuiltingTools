@@ -17,7 +17,7 @@ from .block_templates import BLOCK_TEMPLATES, build_block_template
 from .block_exchange import encode_template, validate_exchange
 from .quilt_planner import plan_quilt
 from .helptext import (
-    BACK_COLUMNS, BACK_FILTER_FIELDS, DROPDOWN_COLUMNS, DROPDOWN_FILTER_FIELDS,
+    BACK_COLUMNS, BACK_FILTER_FIELDS, BUTTON_HELP, SCREEN_HELP, DROPDOWN_COLUMNS, DROPDOWN_FILTER_FIELDS,
     HELP_COLUMNS, HELP_FIELDS, HELP_FILTER_FIELDS,
     HISTORY_COLUMNS, HISTORY_FILTER_FIELDS, SYSTEM_DROPDOWNS, DROPDOWN_LIST_FIELDS,
     PROTECTED_LIST_HELP, DYNAMIC_LIST_HELP, default_help,
@@ -28,7 +28,7 @@ from .errors import (
 )
 from .model import (
     ADD_ITEM, DEFAULT_SORT, DROPDOWN_FIELDS, FABRIC_FIELDS, FABRIC_NAMES, FILTER_FIELDS, MESSAGES,
-    SORT_FIELDS, Field, FieldError, caption, display_measurement, measurement, modified_date_boundary,
+    MAX_INCHES, SORT_FIELDS, Field, FieldError, caption, display_measurement, measurement, modified_date_boundary,
     normalize_sort, validate_fields,
 )
 
@@ -446,6 +446,7 @@ class Database:
                 self._update_fabric_filter_help()
                 self._update_fabric_group_help()
                 self._update_template_help()
+                self._update_back_maintenance_help()
                 self._update_conflict_reference()
         except (sqlite3.Error, OSError, FieldError):
             self.connection.close()
@@ -926,6 +927,50 @@ class Database:
                 "AND FieldName=? AND HoverText=? AND FullText=?",
                 (hover, full, field, *old_pair),
             )
+
+    def _update_back_maintenance_help(self):
+        previous = {
+            "ScreenHelp": (
+                "Plan, sketch and record rectangular quilt-back panels.",
+                "Enter the quilt size, separate top/bottom and side overhang margins, and one seam allowance. "
+                "Available rectangles initially follow the Fabric working list. Use Named Selection applies "
+                "a saved Fabric selection or restores the Fabric working list; Select Highlighted restricts "
+                "the source list independently. Highlight specific rectangles, or leave "
+                "none highlighted to use all listed available rectangles, and generate layouts up "
+                "to twenty panels. A source may supply multiple panels when a nonoverlapping shelf cut fits. "
+                "Ranked alternatives favor minimum panel sizes, consistent grain, fewer parts and smaller "
+                "source pieces. Source pieces are not rotated. Set a controlled sketch color per selected fabric; the "
+                "legend also shows its inventory color description. Saving a draft does not change inventory. "
+                "Confirm Cuts asks the operator to report any reusable remainder; source retirement and "
+                "remnant creation are committed together. The Saved Plans controls filter, select and sort "
+                "saved backs independently of fabric and candidate plans. Displayed measurements are rounded "
+                "to three decimal places; planning and printed plans retain exact stored precision.",
+            ),
+            "Button:Select Highlighted": (
+                "Restrict the adjacent list to highlighted records.",
+                "Restrict the source fabric list or saved plans list, according to "
+                "which button is used. Neither changes the Fabric working list.",
+            ),
+            "Button:Save Draft": BUTTON_HELP["Save Draft"],
+            "Button:Filter": SCREEN_HELP["Quilt Backs Filter"],
+            "Button:Sort": SCREEN_HELP["Quilt Backs Sort"],
+            "Button:Set Selection": ("Save or recall a working-list snapshot.", SCREEN_HELP["Quilt Backs Set"][1]),
+            "Button:Reset Selection": BUTTON_HELP["Reset Selection"],
+        }
+        defaults = default_help()
+        for field, pair in previous.items():
+            pairs = [pair]
+            if field == "ScreenHelp":
+                pairs.append((pair[0], pair[1].replace(
+                    "Enter the quilt size, separate top/bottom and side overhang margins, and one seam allowance. ",
+                    "Enter the quilt size, equal overhang margin and one seam allowance for the entire back. ",
+                )))
+            for old_pair in pairs:
+                self.connection.execute(
+                    "UPDATE HelpText SET HoverText = ?, FullText = ? WHERE TableName = 'Quilt Backs' "
+                    "AND FieldName = ? AND HoverText = ? AND FullText = ?",
+                    (*defaults["Quilt Backs", field], field, *old_pair),
+                )
 
     def _upgrade_quilt_help(self):
         previous = {
@@ -2174,13 +2219,75 @@ class Database:
         )
         return piece_id
 
-    def save_back_draft(self, back_name, quilt_width, quilt_length, margin, seam_allowance, layout,
-                        *, side_margin=None):
-        if side_margin is None:
-            side_margin = margin
+    def _back_draft(self, back_id, original):
+        back = self.get_quilt_back(back_id)
+        if back["Status"] != "Draft" or back != original:
+            raise FieldError("Conflict", "QuiltBackID")
+        return back
+
+    def _save_back_entry(self, back_name, quilt_width, quilt_length, margin, seam_allowance,
+                         side_margin, back_id, original):
         name = validate_fields(
             (Field("BackName", required=True),), {"BackName": back_name},
         )["BackName"]
+        dimensions = {
+            "QuiltWidth": quilt_width, "QuiltLength": quilt_length, "Margin": margin,
+            "SideMargin": side_margin, "SeamAllowance": seam_allowance,
+        }
+        for field, value in dimensions.items():
+            minimum = 1 if field in ("QuiltWidth", "QuiltLength") else 0
+            if type(value) is not int or not minimum <= value <= MAX_INCHES * 1_000_000:
+                raise FieldError("Measurement", field)
+        timestamp = now()
+        if back_id is None:
+            # A Draft without panel rows has no saved layout.
+            return self.connection.execute(
+                "INSERT INTO QuiltBack (BackName, QuiltWidth, QuiltLength, Margin, SeamAllowance, "
+                "SideMargin, BackWidth, BackLength, LayoutDirection, RatioTier, GrainConsistent, "
+                "Status, DateCreated, DateModified) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'single', 0, 1, 'Draft', ?, ?)",
+                (name, quilt_width, quilt_length, margin, seam_allowance, side_margin,
+                 quilt_width + 2 * side_margin, quilt_length + 2 * margin, timestamp, timestamp),
+            ).lastrowid
+        back = self._back_draft(back_id, original)
+        if name == back["BackName"] and all(value == back[field] for field, value in dimensions.items()):
+            return back_id
+        if any(value != back[field] for field, value in dimensions.items()):
+            self.connection.execute("DELETE FROM QuiltBackPanel WHERE QuiltBackID = ?", (back_id,))
+            self.connection.execute(
+                "UPDATE QuiltBack SET LayoutDirection = 'single', RatioTier = 0, GrainConsistent = 1 "
+                "WHERE ID = ?", (back_id,),
+            )
+        self.connection.execute(
+            "UPDATE QuiltBack SET BackName = ?, QuiltWidth = ?, QuiltLength = ?, Margin = ?, "
+            "SeamAllowance = ?, SideMargin = ?, BackWidth = ?, BackLength = ?, DateModified = ? "
+            "WHERE ID = ?",
+            (name, quilt_width, quilt_length, margin, seam_allowance, side_margin,
+             quilt_width + 2 * side_margin, quilt_length + 2 * margin, timestamp, back_id),
+        )
+        return back_id
+
+    def save_back_entry(self, back_name, quilt_width, quilt_length, margin, seam_allowance,
+                        *, side_margin=None, back_id=None, original=None):
+        with self._write_transaction():
+            return self._save_back_entry(
+                back_name, quilt_width, quilt_length, margin, seam_allowance,
+                margin if side_margin is None else side_margin, back_id, original,
+            )
+
+    def delete_back_draft(self, back_id, original):
+        with self._write_transaction():
+            self._back_draft(back_id, original)
+            self.connection.execute(
+                "DELETE FROM WorkingListMember WHERE RecordID = ? AND SelectionSetID IN "
+                "(SELECT ID FROM WorkingListSet WHERE ScreenName = 'Quilt Backs')", (back_id,),
+            )
+            self.connection.execute("DELETE FROM QuiltBack WHERE ID = ?", (back_id,))
+
+    def save_back_draft(self, back_name, quilt_width, quilt_length, margin, seam_allowance, layout,
+                        *, side_margin=None, back_id=None, original=None):
+        if side_margin is None:
+            side_margin = margin
         if (not layout.panels or len(layout.panels) > MAX_PANELS or layout.ratio_tier < 0
                 or layout.direction not in ("single", "vertical", "horizontal")):
             raise FieldError("Required", "FabricPieceID")
@@ -2189,7 +2296,9 @@ class Database:
                 or layout.seam_allowance != seam_allowance):
             raise FieldError("Conflict", "QuiltBack")
         timestamp = now()
-        with self.connection:
+        with self._write_transaction():
+            if back_id is not None:
+                self._back_draft(back_id, original)
             sources = {}
             source_cuts = {}
             for panel in layout.panels:
@@ -2257,16 +2366,16 @@ class Database:
             if ((layout.direction == "vertical" and position != layout.target_width)
                     or (layout.direction == "horizontal" and position != layout.target_length)):
                 raise FieldError("Measurement", "Panel")
-            cursor = self.connection.execute(
-                "INSERT INTO QuiltBack (BackName, QuiltWidth, QuiltLength, Margin, SeamAllowance, "
-                "BackWidth, BackLength, LayoutDirection, RatioTier, GrainConsistent, Status, "
-                "DateCreated, DateModified, SideMargin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Draft', ?, ?, ?)",
-                (name, quilt_width, quilt_length, margin, seam_allowance,
-                 layout.target_width, layout.target_length,
-                 "single" if len(layout.panels) == 1 else layout.direction,
-                 layout.ratio_tier, int(layout.grain_consistent), timestamp, timestamp, side_margin),
+            back_id = self._save_back_entry(
+                back_name, quilt_width, quilt_length, margin, seam_allowance, side_margin, back_id, original,
             )
-            back_id = cursor.lastrowid
+            self.connection.execute(
+                "UPDATE QuiltBack SET LayoutDirection = ?, RatioTier = ?, GrainConsistent = ?, "
+                "DateModified = ? WHERE ID = ?",
+                ("single" if len(layout.panels) == 1 else layout.direction, layout.ratio_tier,
+                 int(layout.grain_consistent), timestamp, back_id),
+            )
+            self.connection.execute("DELETE FROM QuiltBackPanel WHERE QuiltBackID = ?", (back_id,))
             self.connection.executemany(
                 "INSERT INTO QuiltBackPanel (QuiltBackID, PanelNumber, FabricPieceID, "
                 "SourceRevision, FabricName, InventoryColor, SourceGrain, SourceWidth, "
@@ -2316,12 +2425,13 @@ class Database:
         )]
         return back
 
-    def confirm_back_cut(self, back_id, remnants):
+    def confirm_back_cut(self, back_id, remnants, *, original=None):
         """Record operator-reported cuts and remnants with inventory history atomically."""
         self.connection.execute("BEGIN IMMEDIATE")
         try:
             back = self.get_quilt_back(back_id)
-            if back["Status"] != "Draft":
+            if (back["Status"] != "Draft" or not back["Panels"]
+                    or original is not None and back != original):
                 raise FieldError("Conflict", "QuiltBackID")
             panels_by_source = {}
             for panel in back["Panels"]:

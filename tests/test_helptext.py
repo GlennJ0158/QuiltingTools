@@ -81,6 +81,29 @@ class HelpTextTests(unittest.TestCase):
         self.assertEqual(self.db.help_pair("QuiltBlock", "Button:Create"),
                          default_help()["QuiltBlock", "Button:Create"])
 
+    def test_back_maintenance_help_updates_old_defaults_and_preserves_custom_text(self):
+        old = (
+            "Restrict the adjacent list to highlighted records.",
+            "Restrict the source fabric list or saved plans list, according to "
+            "which button is used. Neither changes the Fabric working list.",
+        )
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText = ?, FullText = ? "
+                "WHERE TableName = 'Quilt Backs' AND FieldName = 'Button:Select Highlighted'", old,
+            )
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText = 'Custom filter help' "
+                "WHERE TableName = 'Quilt Backs' AND FieldName = 'Button:Filter'",
+            )
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair("Quilt Backs", "Button:Select Highlighted"),
+                         default_help()["Quilt Backs", "Button:Select Highlighted"])
+        self.assertEqual(self.db.help_pair("Quilt Backs", "Button:Filter")[0], "Custom filter help")
+        self.assertEqual(self.db.help_pair("Quilt Backs", "Button:Add"),
+                         default_help()["Quilt Backs", "Button:Add"])
+
     def test_filter_help_updates_old_default_but_preserves_custom_text(self):
         hover, full = default_help()["Filter", "ScreenHelp"]
         previous = ("Text filters match text anywhere in the field, ignoring case. Minimum dimensions are "
