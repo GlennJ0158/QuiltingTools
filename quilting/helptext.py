@@ -323,10 +323,12 @@ FIELD_HELP = {
                      "Create makes an editable draft using the QuiltBlock form's dimensions."),
     "PaletteColor": ("Choose the sketch color.", "Select a palette color for the highlighted source fabric. "
                      "Apply changes the sketch color only."),
-    "RemainingWidth": ("Enter the reusable remainder width.", "Enter the measured width in the source's "
-                       "recorded orientation, or leave both remainder dimensions blank if consumed."),
-    "RemainingLength": ("Enter the reusable remainder length.", "Enter the measured length in the source's "
-                        "recorded orientation, or leave both remainder dimensions blank if consumed."),
+    "RemainingWidth": ("Enter the reusable remainder width.", "The default is an estimate from the planned cuts, "
+                       "not a measurement. Enter the measured width in the source's recorded orientation, "
+                       "or leave both dimensions blank if consumed."),
+    "RemainingLength": ("Enter the reusable remainder length.", "The default is an estimate from the planned cuts, "
+                        "not a measurement. Enter the measured length in the source's recorded orientation, "
+                        "or leave both dimensions blank if consumed."),
     "QuiltName": ("Name a quilt project.", "Required name, up to 120 characters."),
     "SavedQuilt": ("Choose a saved quilt.", "Select a saved quilt to review its composition and plans."),
     "ApprovedBlock": ("Choose an approved block version.", "Choose one approved block and set its quantity."),
@@ -807,6 +809,15 @@ def default_help():
             if screen == "Quilt Backs" and button == "Close":
                 hover, full = ("Close the sketch preview.",
                                "Return to the quilt back without changing inventory.")
+            if screen == "Quilt Backs" and button == "Preview Sketch":
+                hover, full = ("Preview the sketch and planned remnants.",
+                               "Each part's source and largest planned rectangular remnant are listed beside "
+                               "the sketch. Remnants are estimates; measure actual fabric before confirming cuts.")
+            if screen == "Quilt Backs" and button == "Confirm Cuts":
+                hover, full = ("Record measured cuts and remnants.",
+                               "Defaults are estimates from exact planned cuts. Measure and verify each remnant "
+                               "before confirming; clear both fields if consumed. Sources are rechecked for "
+                               "availability and revision, and inventory changes commit atomically.")
             if screen == "ErrorMessage" and button in (
                     "Add", "Update", "Filter", "Sort", "Reset Selection", "Set Selection"):
                 hover, full = {

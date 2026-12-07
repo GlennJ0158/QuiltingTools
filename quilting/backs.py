@@ -105,6 +105,41 @@ def _place_on_source(piece, state, cut_width, cut_length):
     return x, y, (x + cut_width, y, max(row_height, cut_length))
 
 
+def planned_remnants(layout, sources):
+    """Find the largest axis-aligned unused rectangle in each planned source."""
+    cuts_by_source = {}
+    for panel in layout.panels:
+        cuts_by_source.setdefault(panel.source_id, []).append((
+            panel.source_x, panel.source_y, panel.cut_width, panel.cut_length,
+        ))
+    remnants = {}
+    for source_id, cuts in cuts_by_source.items():
+        if source_id not in sources:
+            raise FieldError("MissingRecord", "FabricPieceID")
+        source = sources[source_id]
+        width, length = source["UsableWidth"], source["UsableLength"]
+        if width <= 0 or length <= 0 or any(
+                x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > width or y + h > length
+                for x, y, w, h in cuts):
+            raise FieldError("Measurement", "Panel")
+        boundaries = sorted({0, length, *(y for _, y, _, _ in cuts),
+                             *(y + h for _, y, _, h in cuts)})
+        best = None
+        for index, bottom in enumerate(boundaries[:-1]):
+            for top in boundaries[index + 1:]:
+                occupied = sorted((x, x + w) for x, y, w, h in cuts if y < top and bottom < y + h)
+                end = 0
+                for left, right in (*occupied, (width, width)):
+                    if left > end:
+                        candidate = (left - end, top - bottom)
+                        if best is None or (candidate[0] * candidate[1], *candidate) > (
+                                best[0] * best[1], *best):
+                            best = candidate
+                    end = max(end, right)
+        remnants[source_id] = best
+    return remnants
+
+
 def _tier(panels, quilt_width, quilt_length):
     if any(panel.finished_width < MINIMUM_PART or panel.finished_length < MINIMUM_PART
            for panel in panels):

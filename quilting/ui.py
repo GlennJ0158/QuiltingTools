@@ -15,7 +15,7 @@ from tkinter import filedialog, font as tkfont, messagebox, ttk
 from . import VERSION
 from .backs import (
     INCH, PALETTE, escaped_legend, generate_layouts, layout_from_record, layout_svg,
-    palette_suggestion, ratio_label,
+    palette_suggestion, planned_remnants, ratio_label,
 )
 from .database import (
     ALL_DROPDOWN_ROWS, ALL_DROPDOWN_SCOPE, DROPDOWN_COLUMNS, DROPDOWN_FILTER_FIELDS,
@@ -1568,6 +1568,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.back_layouts = []
         self.back_selected_layout = None
         self.back_layout_values = None
+        self.back_layout_sources = {}
         self.back_selected_id = None
         self.back_record = None
         self.back_selection = ()
@@ -1676,6 +1677,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         if self.back_record is not None and self.back_record["Status"] != "Draft":
             raise FieldError("Conflict", "QuiltBackID")
         pieces = [self.db.get_piece(int(piece_id)) for piece_id in selected] if selected else self.back_available_inventory()
+        self.back_layout_sources = {piece["ID"]: piece for piece in pieces}
         self.back_confirm_button.state(["disabled"])
         self.back_assembled_button.state(["disabled"])
         self.back_layouts = generate_layouts(
@@ -1750,58 +1752,109 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         layout = self.back_selected_layout
         if layout is None:
             raise FieldError("NoHighlight", "QuiltBackPlan")
+        if self.back_layout_values is None:
+            sources = self.saved_back_sources(self.back_record)
+        else:
+            sources = self.back_layout_sources
+        remnants = planned_remnants(layout, sources)
+        if self.back_layout_values is not None:
+            plan_id = next((str(index) for index, candidate in enumerate(self.back_layouts, 1)
+                            if candidate is layout), None)
+            if plan_id is None:
+                raise FieldError("Conflict", "QuiltBackPlan")
+        else:
+            plan_id = "Not saved"
         window = self.dialog("Quilt Back Sketch", "Quilt Backs")
         window.geometry("1000x700")
         ttk.Label(window, text="Labels: panel number", padding=(8, 4)).pack(anchor="w")
-        canvas = tk.Canvas(window, background="white", highlightthickness=0)
-        canvas.pack(fill="both", expand=True, padx=12, pady=12)
+        actions = ttk.Frame(window)
+        actions.pack(side="bottom", fill="x", padx=12, pady=4)
+        content = ttk.Frame(window)
+        content.pack(fill="both", expand=True, padx=12, pady=4)
+        content.columnconfigure(0, weight=3, uniform="preview")
+        content.columnconfigure(1, weight=2, uniform="preview")
+        content.rowconfigure(0, weight=1)
+        canvas = tk.Canvas(content, background="white", highlightthickness=0)
+        canvas.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         self.attach_help(canvas, "ScreenHelp")
-        self.root.update_idletasks()
-        scale = min(780 / layout.target_width, 500 / layout.target_length)
-        offset_x, offset_y = 20, 20
-        rectangles = []
-        for panel in layout.panels:
-            x = offset_x + panel.x * scale
-            y = offset_y + panel.y * scale
-            width = panel.finished_width * scale
-            height = panel.finished_length * scale
-            canvas.create_rectangle(
-                x, y, x + width, y + height,
-                fill=PALETTE.get(panel.palette_color, PALETTE["Gray"]), outline="",
-            )
-            rectangles.append((panel, x, y, width, height))
-        for _, x, y, width, height in rectangles:
-            canvas.create_rectangle(x, y, x + width, y + height, outline="black", width=4)
-            canvas.create_rectangle(x, y, x + width, y + height, outline="white", width=2)
-        for panel, x, y, width, height in rectangles:
-            text = canvas.create_text(x + width / 2, y + height / 2, text=f"Part {panel.number}",
-                                      fill="black", font=("TkDefaultFont", 11, "bold"))
-            left, top, right, bottom = canvas.bbox(text)
-            badge = canvas.create_rectangle(left - 3, top - 2, right + 3, bottom + 2,
-                                            fill="#fffde7", outline="black")
-            canvas.tag_lower(badge, text)
-            if panel.grain_axis == "x":
-                coords = (x + width * .3, y + height * .7, x + width * .7, y + height * .7)
-            elif panel.grain_axis == "y":
-                coords = (x + width * .7, y + height * .3, x + width * .7, y + height * .7)
-            else:
-                coords = None
-                text = canvas.create_text(x + width / 2, y + height * .72, text="Grain unknown")
+
+        def draw(event):
+            canvas.delete("all")
+            scale = min(max(1, event.width - 40) / layout.target_width,
+                        max(1, event.height - 40) / layout.target_length)
+            rectangles = []
+            for panel in layout.panels:
+                x, y = 20 + panel.x * scale, 20 + panel.y * scale
+                width, height = panel.finished_width * scale, panel.finished_length * scale
+                canvas.create_rectangle(
+                    x, y, x + width, y + height,
+                    fill=PALETTE.get(panel.palette_color, PALETTE["Gray"]), outline="",
+                )
+                rectangles.append((panel, x, y, width, height))
+            for _, x, y, width, height in rectangles:
+                canvas.create_rectangle(x, y, x + width, y + height, outline="black", width=4)
+                canvas.create_rectangle(x, y, x + width, y + height, outline="white", width=2)
+            for panel, x, y, width, height in rectangles:
+                text = canvas.create_text(x + width / 2, y + height / 2, text=f"Part {panel.number}",
+                                          fill="black", font=("TkDefaultFont", 11, "bold"))
                 left, top, right, bottom = canvas.bbox(text)
-                badge = canvas.create_rectangle(left - 2, top - 1, right + 2, bottom + 1,
+                badge = canvas.create_rectangle(left - 3, top - 2, right + 3, bottom + 2,
                                                 fill="#fffde7", outline="black")
                 canvas.tag_lower(badge, text)
-            if coords:
-                canvas.create_line(*coords, arrow=tk.LAST, fill="white", width=5)
-                canvas.create_line(*coords, arrow=tk.LAST, fill="black", width=2)
-        legend = "   ".join(
-            f"Part {panel.number}: {panel.palette_color} = {display_fabric_name(panel.source_name, panel.source_id)} "
-            f"({panel.source_color or 'no color recorded'}); grain {panel.grain_axis or 'unknown'}"
-            for panel in layout.panels
-        )
-        ttk.Label(window, text=legend, wraplength=960, padding=8).pack(anchor="w")
-        self.button(window, "Print Plan", self.print_back_plan)
-        self.button(window, "Close", window.destroy)
+                if panel.grain_axis == "x":
+                    coords = (x + width * .3, y + height * .7, x + width * .7, y + height * .7)
+                elif panel.grain_axis == "y":
+                    coords = (x + width * .7, y + height * .3, x + width * .7, y + height * .7)
+                else:
+                    coords = None
+                    text = canvas.create_text(x + width / 2, y + height * .72, text="Grain unknown")
+                    left, top, right, bottom = canvas.bbox(text)
+                    badge = canvas.create_rectangle(left - 2, top - 1, right + 2, bottom + 1,
+                                                    fill="#fffde7", outline="black")
+                    canvas.tag_lower(badge, text)
+                if coords:
+                    canvas.create_line(*coords, arrow=tk.LAST, fill="white", width=5)
+                    canvas.create_line(*coords, arrow=tk.LAST, fill="black", width=2)
+
+        canvas.bind("<Configure>", draw)
+        side = ttk.Frame(content)
+        side.grid(row=0, column=1, sticky="nsew")
+        ttk.Label(side, text=f"Layout Plan {plan_id}", font=("TkDefaultFont", 11, "bold")).pack(anchor="w")
+        notice = ttk.Label(side, text="Estimated remnants: measure actual fabric before confirming cuts.")
+        notice.pack(fill="x", pady=4)
+        notice.bind("<Configure>", lambda event: notice.configure(wraplength=max(1, event.width)))
+        legend_frame = ttk.Frame(side)
+        legend_frame.pack(fill="both", expand=True)
+        legend = tk.Text(legend_frame, wrap="word", width=30, takefocus=True)
+        legend.pack(side="left", fill="both", expand=True)
+        scroll = ttk.Scrollbar(legend_frame, orient="vertical", command=legend.yview)
+        scroll.pack(side="right", fill="y")
+        legend.configure(yscrollcommand=scroll.set)
+        self.attach_help(legend, "ScreenHelp")
+        for panel in layout.panels:
+            source = sources[panel.source_id]
+            remaining = remnants[panel.source_id]
+            remnant = (f"L {display_measurement(remaining[1])} × W {display_measurement(remaining[0])} in"
+                       if remaining else "none")
+            legend.insert(
+                "end", f"Part {panel.number}: {panel.palette_color} = "
+                f"{display_fabric_name(panel.source_name, panel.source_id)} "
+                f"({panel.source_color or 'no color recorded'}); grain {panel.grain_axis or 'unknown'}; "
+                f"Fabric L {display_measurement(source['UsableLength'])} × "
+                f"W {display_measurement(source['UsableWidth'])} in; Remnant {remnant}\n",
+            )
+        legend.configure(state="disabled")
+        self.button(actions, "Print Plan", self.print_back_plan)
+        self.button(actions, "Close", window.destroy)
+
+    @staticmethod
+    def saved_back_sources(back):
+        return {
+            panel["FabricPieceID"]: {
+                "UsableWidth": panel["SourceWidth"], "UsableLength": panel["SourceLength"],
+            }
+            for panel in back["Panels"]
+        }
 
     def save_back_draft(self):
         layout = self.back_selected_layout
@@ -1874,6 +1927,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             if was_saved:
                 self.back_selected_layout = None
                 self.back_layout_values = None
+                self.back_layout_sources = {}
             self.back_confirm_button.state(["disabled"])
             self.back_assembled_button.state(["disabled"])
             return
@@ -1910,18 +1964,37 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         sources = {}
         for panel in back["Panels"]:
             sources.setdefault(panel["FabricPieceID"], []).append(panel)
+        remnants = planned_remnants(layout_from_record(back), self.saved_back_sources(back))
         fields = []
         for source_id in sources:
+            remaining = remnants[source_id]
             fields.extend((
-                Field(f"RemainingWidth{source_id}", "length", width=8),
-                Field(f"RemainingLength{source_id}", "length", width=8),
+                Field(f"RemainingWidth{source_id}", "length", width=8,
+                      default=display_measurement(remaining[0]) if remaining else ""),
+                Field(f"RemainingLength{source_id}", "length", width=8,
+                      default=display_measurement(remaining[1]) if remaining else ""),
             ))
         window = self.dialog("Record Actual Cuts and Remainders", "Quilt Backs")
         window.back_record = back
         window.geometry("760x420")
+        actions = ttk.Frame(window)
+        actions.pack(side="bottom", fill="x", padx=8, pady=4)
+        scroller = ttk.Frame(window)
+        scroller.pack(fill="both", expand=True)
+        scroll_canvas = tk.Canvas(scroller, highlightthickness=0)
+        scroll_canvas.pack(side="left", fill="both", expand=True)
+        scrollbar = ttk.Scrollbar(scroller, orient="vertical", command=scroll_canvas.yview)
+        scrollbar.pack(side="right", fill="y")
+        scroll_canvas.configure(yscrollcommand=scrollbar.set)
+        content = ttk.Frame(scroll_canvas)
+        content_window = scroll_canvas.create_window(0, 0, window=content, anchor="nw")
+        content.bind("<Configure>", lambda _: scroll_canvas.configure(scrollregion=scroll_canvas.bbox("all")))
+        scroll_canvas.bind("<Configure>", lambda event: scroll_canvas.itemconfigure(
+            content_window, width=event.width))
         ttk.Label(
-            window, text="Leave both remainder fields blank if the source was consumed. "
-                         "Otherwise enter the measured reusable remainder in the source's recorded orientation. "
+            content, text="Defaults are estimated from exact planned cuts, not measured fabric. "
+                         "Measure and verify each remnant before confirming; edit both dimensions as needed "
+                         "or leave both blank if the source was consumed. "
                          "~ marks values rounded to 1/16 in; cut sizes round up. "
                          "The plan uses exact sizes and positions: verify rounded cuts fit without "
                          "overlap and check allocations before cutting.",
@@ -1935,7 +2008,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
                 for item in panels
             )
             ttk.Label(
-                window,
+                content,
                 text=f"Source {display_fabric_name(panel['FabricName'], source_id)} "
                      f"({panel['InventoryColor'] or 'no color recorded'}), "
                      f"{display_back_measurement(panel['SourceWidth'])} × "
@@ -1944,11 +2017,29 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             ).pack(anchor="w")
         help_names = {field.name: ("RemainingWidth" if field.name.startswith("RemainingWidth")
                                    else "RemainingLength") for field in fields}
-        form = Form(window, tuple(fields), columns=2, help_names=help_names)
+        form = Form(content, tuple(fields), columns=2, help_names=help_names)
         form.pack(fill="x")
+        for source_id in sources:
+            for dimension in ("Width", "Length"):
+                form.labels[f"Remaining{dimension}{source_id}"].configure(
+                    text=f"Remaining {dimension} {source_id} (in)")
+
+        def reveal_focused(event):
+            widget = event.widget
+            top = widget.winfo_rooty() - content.winfo_rooty()
+            bottom = top + widget.winfo_height()
+            view_top = scroll_canvas.canvasy(0)
+            view_bottom = view_top + scroll_canvas.winfo_height()
+            if top < view_top:
+                scroll_canvas.yview_moveto(top / max(1, content.winfo_height()))
+            elif bottom > view_bottom:
+                scroll_canvas.yview_moveto((bottom - scroll_canvas.winfo_height()) / max(1, content.winfo_height()))
+
+        for widget in form.widgets.values():
+            widget.bind("<FocusIn>", reveal_focused, add="+")
         self.watch_dialog(window, form)
-        self.button(window, "Confirm Cuts", lambda: self.commit_back_cut(window, form, sources))
-        self.button(window, "Cancel", window.destroy)
+        self.button(actions, "Confirm Cuts", lambda: self.commit_back_cut(window, form, sources))
+        self.button(actions, "Cancel", window.destroy)
 
     def commit_back_cut(self, window, form, sources):
         values = form.values()
@@ -1957,6 +2048,10 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             width = values[f"RemainingWidth{source_id}"]
             length = values[f"RemainingLength{source_id}"]
             remnants[source_id] = None if not width and not length else (width, length)
+        if not messagebox.askyesno(
+                "Verify Remainders", "Have you measured and verified the remaining dimensions for every source? "
+                "Estimated defaults may not match the actual fabric.", parent=window):
+            return
         back = self.db.confirm_back_cut(window.back_record["ID"], remnants, original=window.back_record)
         window.destroy()
         self.refresh_back_stock()

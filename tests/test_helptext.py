@@ -104,6 +104,27 @@ class HelpTextTests(unittest.TestCase):
         self.assertEqual(self.db.help_pair("Quilt Backs", "Button:Add"),
                          default_help()["Quilt Backs", "Button:Add"])
 
+    def test_remnant_help_updates_old_defaults_but_preserves_custom_text(self):
+        old_width = (
+            "Enter the reusable remainder width.",
+            "Enter the measured width in the source's recorded orientation, "
+            "or leave both remainder dimensions blank if consumed.",
+        )
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText = ?, FullText = ? "
+                "WHERE TableName = 'Quilt Backs' AND FieldName = 'RemainingWidth'", old_width,
+            )
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText = 'Custom remnant help' "
+                "WHERE TableName = 'Quilt Backs' AND FieldName = 'RemainingLength'",
+            )
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair("Quilt Backs", "RemainingWidth"),
+                         default_help()["Quilt Backs", "RemainingWidth"])
+        self.assertEqual(self.db.help_pair("Quilt Backs", "RemainingLength")[0], "Custom remnant help")
+
     def test_filter_help_updates_old_default_but_preserves_custom_text(self):
         hover, full = default_help()["Filter", "ScreenHelp"]
         previous = ("Text filters match text anywhere in the field, ignoring case. Minimum dimensions are "

@@ -447,6 +447,7 @@ class Database:
                 self._update_fabric_group_help()
                 self._update_template_help()
                 self._update_back_maintenance_help()
+                self._update_back_remnant_help()
                 self._update_conflict_reference()
         except (sqlite3.Error, OSError, FieldError):
             self.connection.close()
@@ -971,6 +972,29 @@ class Database:
                     "AND FieldName = ? AND HoverText = ? AND FullText = ?",
                     (*defaults["Quilt Backs", field], field, *old_pair),
                 )
+
+    def _update_back_remnant_help(self):
+        previous = {
+            "RemainingWidth": (
+                "Enter the reusable remainder width.",
+                "Enter the measured width in the source's recorded orientation, "
+                "or leave both remainder dimensions blank if consumed.",
+            ),
+            "RemainingLength": (
+                "Enter the reusable remainder length.",
+                "Enter the measured length in the source's recorded orientation, "
+                "or leave both remainder dimensions blank if consumed.",
+            ),
+            "Button:Preview Sketch": BUTTON_HELP["Preview Sketch"],
+            "Button:Confirm Cuts": BUTTON_HELP["Confirm Cuts"],
+        }
+        defaults = default_help()
+        for field, pair in previous.items():
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText = ?, FullText = ? WHERE TableName = 'Quilt Backs' "
+                "AND FieldName = ? AND HoverText = ? AND FullText = ?",
+                (*defaults["Quilt Backs", field], field, *pair),
+            )
 
     def _upgrade_quilt_help(self):
         previous = {

@@ -7,7 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from quilting.backs import (
-    INCH, PALETTE, escaped_legend, generate_layouts, layout_from_record, layout_svg, palette_suggestion, ratio_label,
+    INCH, PALETTE, escaped_legend, generate_layouts, layout_from_record, layout_svg,
+    palette_suggestion, planned_remnants, ratio_label,
 )
 from quilting.database import Database, SCHEMA_VERSION, UpgradeRequired
 from quilting.model import FieldError
@@ -26,6 +27,45 @@ class QuiltBackPlanningTests(unittest.TestCase):
 
     def add_piece(self, **overrides):
         return self.db.save_piece(fabric(**overrides))
+
+    def test_planned_remnant_uses_largest_unused_rectangle_across_all_cuts(self):
+        source_id = self.add_piece(UsableWidth="100", UsableLength="100")
+        layout = generate_layouts([self.db.get_piece(source_id)], 10 * INCH, 10 * INCH, 0, 0)[0]
+        panel = layout.panels[0]
+        source = {source_id: {"UsableWidth": 42 * INCH, "UsableLength": 60 * INCH}}
+        one = replace(layout, panels=(replace(panel, cut_width=26 * INCH, cut_length=50 * INCH),))
+        self.assertEqual(planned_remnants(one, source)[source_id], (16 * INCH, 60 * INCH))
+        two = replace(layout, panels=(
+            replace(panel, cut_width=26 * INCH, cut_length=100 * INCH),
+            replace(panel, number=2, source_y=100 * INCH,
+                    cut_width=26 * INCH, cut_length=100 * INCH),
+        ))
+        source[source_id]["UsableLength"] = 220 * INCH
+        self.assertEqual(planned_remnants(two, source)[source_id], (16 * INCH, 220 * INCH))
+        full = replace(layout, panels=(replace(panel, cut_width=42 * INCH, cut_length=220 * INCH),))
+        self.assertIsNone(planned_remnants(full, source)[source_id])
+        invalid = replace(layout, panels=(replace(panel, source_x=40 * INCH, cut_width=10 * INCH),))
+        with self.assertRaises(FieldError):
+            planned_remnants(invalid, source)
+
+    def test_planned_remnant_largest_area_matches_grid_search(self):
+        source_id = self.add_piece(UsableWidth="100", UsableLength="100")
+        layout = generate_layouts([self.db.get_piece(source_id)], 10 * INCH, 10 * INCH, 0, 0)[0]
+        panel = layout.panels[0]
+        cuts = ((0, 0, 2, 3), (3, 0, 2, 2), (1, 4, 3, 1))
+        panels = tuple(replace(panel, number=index, source_x=x, source_y=y,
+                               cut_width=width, cut_length=length)
+                       for index, (x, y, width, length) in enumerate(cuts, 1))
+        result = planned_remnants(
+            replace(layout, panels=panels), {source_id: {"UsableWidth": 6, "UsableLength": 6}},
+        )[source_id]
+        best_area = max(
+            (x2 - x1) * (y2 - y1)
+            for x1 in range(6) for x2 in range(x1 + 1, 7)
+            for y1 in range(6) for y2 in range(y1 + 1, 7)
+            if all(x1 >= x + w or x2 <= x or y1 >= y + h or y2 <= y for x, y, w, h in cuts)
+        )
+        self.assertEqual(result[0] * result[1], best_area)
 
     def test_entry_only_back_persists_exact_values_and_cannot_confirm_cuts(self):
         back_id = self.db.save_back_entry(

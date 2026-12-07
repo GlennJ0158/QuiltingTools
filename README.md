@@ -203,8 +203,11 @@ rectangles. Optionally choose a controlled **Sketch Color** for each source,
 and choose **Generate Plans**. Color suggestions are derived from inventory text,
 but can be overridden for the plan. No swatch data is added to inventory. The
 assembly sketch shades every finished panel with its palette color, marks known
-grain with arrows, identifies unknown grain, and includes a legend with the
-inventory fabric name, rectangle ID (`Fabric Name (ID)`), and recorded color description.
+grain with arrows and identifies unknown grain. A scrollable list beside the
+sketch shows the candidate layout number and, for each part, its inventory name,
+rectangle ID, color, grain, source length/width and estimated remnant length/width.
+When viewing a saved plan without a selected candidate, the heading says
+`Layout Plan Not saved` (the saved back itself is unchanged).
 
 The first planner release generates one-piece or equal-width vertical-strip or
 equal-length horizontal-strip layouts, up to 20 panels. It uses the highlighted
@@ -225,10 +228,13 @@ Save Draft attaches or replaces the generated layout on the highlighted Draft,
 or creates a new Draft if none is highlighted. Entry-only Drafts cannot be
 previewed, printed as plans or cut; generate and save a layout first.
 Drafts retain source IDs/revisions and do not reserve or modify inventory. At
-**Confirm Cuts**, the operator reports the measured reusable remainder for each
-source, or leaves both dimensions blank if it was consumed. These entries are
-authoritative: the app does not infer actual cuts or limit a measured remainder
-to the plan's estimated waste. It retires each source, adds entered remnants as
+**Confirm Cuts**, the largest planned non-overlapping rectangular remnant per
+source is prefilled, based on exact planned cut positions; the estimate may not
+match actual cuts or rounded-up cut sizes. The operator must measure and verify
+each remainder, edit both dimensions as needed, or leave both blank if consumed.
+If multiple separate remnants are possible, only the largest is suggested.
+These entries are authoritative and are not restricted to the estimate. The app
+retires each source, adds entered remnants as
 new inventory rectangles, and records the back, source snapshots and inventory
 history in one transaction. A changed/retired source blocks confirmation so the
 operator can generate a new draft using the reconciled inventory. **Mark Assembled** records sewing completion;

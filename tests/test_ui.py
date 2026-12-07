@@ -1772,10 +1772,17 @@ class ScreenTests(unittest.TestCase):
         self.app.preview_back()
         preview = self.dialog()
         self.assertTrue(any(isinstance(widget, tk.Canvas) for widget in descendants(preview)))
-        preview_text = " ".join(widget.cget("text") for widget in descendants(preview)
-                                if isinstance(widget, ttk.Label))
+        preview_text = next(widget for widget in descendants(preview) if isinstance(widget, tk.Text))
+        self.assertEqual(preview_text.cget("wrap"), "word")
+        self.assertEqual(preview_text.cget("state"), "disabled")
+        self.assertTrue(any(widget.cget("text") == "Layout Plan 1" for widget in descendants(preview)
+                            if isinstance(widget, ttk.Label)))
+        lines = preview_text.get("1.0", "end-1c").splitlines()
+        self.assertEqual(len(lines), len(self.app.back_selected_layout.panels))
         for piece_id in source_ids:
-            self.assertIn(f"Red backing ({piece_id})", preview_text)
+            self.assertIn(f"Red backing ({piece_id})", "\n".join(lines))
+        for line in lines:
+            self.assertIn("Fabric L 60 × W 42 in; Remnant L 60 × W 16 in", line)
         for widget in descendants(preview):
             if isinstance(widget, ttk.Button):
                 self.assertTrue(all(self.db.help_pair(*widget.help_key())), str(widget))
@@ -1805,20 +1812,163 @@ class ScreenTests(unittest.TestCase):
         self.assertTrue(any("verify rounded cuts fit without overlap" in widget.cget("text")
                             for widget in descendants(dialog_window) if isinstance(widget, ttk.Label)))
         form = self.app.dialog_forms[dialog_window][0]
+        for piece_id in source_ids:
+            self.assertEqual(form.labels[f"RemainingWidth{piece_id}"].cget("text"),
+                             f"Remaining Width {piece_id} (in)")
+            self.assertEqual(form.labels[f"RemainingLength{piece_id}"].cget("text"),
+                             f"Remaining Length {piece_id} (in)")
+            self.assertEqual(form.variables[f"RemainingWidth{piece_id}"].get(), "16")
+            self.assertEqual(form.variables[f"RemainingLength{piece_id}"].get(), "60")
         for widget in descendants(dialog_window):
             if isinstance(widget, (ttk.Button, ttk.Entry)):
                 self.assertTrue(all(self.db.help_pair(*widget.help_key())), str(widget))
         first_source, second_source = source_ids
         form.variables[f"RemainingWidth{first_source}"].set("5")
         form.variables[f"RemainingLength{first_source}"].set("10")
+        self.confirm.return_value = False
+        self.app.commit_back_cut(dialog_window, form, {source_id: {} for source_id in source_ids})
+        self.assertEqual(self.db.get_quilt_back(back_id)["Status"], "Draft")
+        self.assertTrue(dialog_window.winfo_exists())
+        self.confirm.return_value = True
         self.app.commit_back_cut(
             dialog_window, form, {source_id: {} for source_id in source_ids},
         )
         self.assertEqual(self.db.get_quilt_back(back_id)["Status"], "Cut")
         self.assertTrue(all(self.db.get_piece(piece_id)["Status"] == "Retired"
                             for piece_id in source_ids))
+        remnant_id = self.db.connection.execute(
+            "SELECT RemnantPieceID FROM QuiltBackCutSource WHERE QuiltBackID = ? AND FabricPieceID = ?",
+            (back_id, second_source),
+        ).fetchone()[0]
+        self.assertEqual((self.db.get_piece(remnant_id)["UsableWidth"],
+                          self.db.get_piece(remnant_id)["UsableLength"]), (16_000_000, 60_000_000))
         self.app.mark_back_assembled()
         self.assertEqual(self.db.get_quilt_back(back_id)["Status"], "Assembled")
+        self.errors.assert_not_called()
+
+    def test_quilt_back_preview_and_remnant_defaults_use_saved_source_snapshot(self):
+        source_id = self.add_piece(FabricName="Long backing", UsableWidth="42.123456", UsableLength="220.01")
+        self.app.show_screen("Quilt Backs")
+        self.app.back_form.assign({
+            "BackName": "Snapshot", "QuiltWidth": "50", "QuiltLength": "100",
+            "Margin": "0", "SideMargin": "0", "SeamAllowance": "1",
+        })
+        self.app.generate_back_plans()
+        self.assertEqual(len(self.app.back_selected_layout.panels), 2)
+        self.app.preview_back()
+        window = self.app.dialogs[-1]
+        text = next(widget for widget in descendants(window) if isinstance(widget, tk.Text))
+        lines = text.get("1.0", "end-1c").splitlines()
+        self.assertEqual(len(lines), 2)
+        for line in lines:
+            self.assertIn(f"Long backing ({source_id})", line)
+            self.assertIn("Fabric L 220.01 × W 42.123456 in; Remnant L 220.01 × W 16.123456 in", line)
+        window.destroy()
+        self.app.save_back_draft()
+        back_id = self.app.back_selected_id
+        old_source = self.db.get_piece(source_id)
+        self.db.save_piece(fabric(FabricName="Changed", UsableWidth="45", UsableLength="240"),
+                           source_id, old_source["Revision"])
+        self.app.preview_back()
+        window = self.app.dialogs[-1]
+        self.assertTrue(any(widget.cget("text") == "Layout Plan Not saved"
+                            for widget in descendants(window) if isinstance(widget, ttk.Label)))
+        text = next(widget for widget in descendants(window) if isinstance(widget, tk.Text))
+        self.assertIn("Fabric L 220.01 × W 42.123456 in; Remnant L 220.01 × W 16.123456 in",
+                      text.get("1.0", "end-1c"))
+        window.destroy()
+        self.app.open_back_cut()
+        window = self.app.dialogs[-1]
+        form = self.app.dialog_forms[window][0]
+        self.assertEqual(form.variables[f"RemainingWidth{source_id}"].get(), "16.123456")
+        self.assertEqual(form.variables[f"RemainingLength{source_id}"].get(), "220.01")
+        with self.assertRaises(FieldError):
+            self.app.commit_back_cut(window, form, {source_id: {}})
+        self.assertEqual(self.db.get_quilt_back(back_id)["Status"], "Draft")
+        self.assertEqual(self.db.get_piece(source_id)["Status"], "Available")
+        window.destroy()
+        self.errors.assert_not_called()
+
+    def test_many_back_sources_keep_cut_entries_scrollable_and_keyboard_accessible(self):
+        source_ids = [self.db.save_piece(fabric(
+            FabricName=f"Source {index}", UsableWidth="5", UsableLength="50",
+        )) for index in range(12)]
+        self.root.deiconify()
+        self.app.show_screen("Quilt Backs")
+        self.app.back_form.assign({
+            "BackName": "Many sources", "QuiltWidth": "60", "QuiltLength": "50",
+            "Margin": "0", "SideMargin": "0", "SeamAllowance": "0",
+        })
+        self.app.generate_back_plans()
+        self.assertEqual(len(self.app.back_selected_layout.panels), 12)
+        self.assertGreater(len(self.app.back_layouts), 1)
+        self.app.back_candidates.tree.selection_set("2")
+        self.root.update()
+        self.app.preview_back()
+        preview = self.app.dialogs[-1]
+        preview.geometry("800x600")
+        self.root.update()
+        canvas = next(widget for widget in descendants(preview) if isinstance(widget, tk.Canvas))
+        legend = next(widget for widget in descendants(preview) if isinstance(widget, tk.Text))
+        self.assertTrue(any(widget.cget("text") == "Layout Plan 2"
+                            for widget in descendants(preview) if isinstance(widget, ttk.Label)))
+        self.assertGreaterEqual(legend.winfo_rootx(), canvas.winfo_rootx() + canvas.winfo_width())
+        self.assertLessEqual(legend.winfo_rootx() + legend.winfo_width(),
+                             preview.winfo_rootx() + preview.winfo_width())
+        self.assertEqual(len(legend.get("1.0", "end-1c").splitlines()), 12)
+        self.assertGreater(len(canvas.find_all()), 0)
+        legend.focus_force()
+        self.root.update()
+        self.assertEqual(self.root.focus_get(), legend)
+        legend.event_generate("<Tab>")
+        self.root.update()
+        self.assertNotEqual(self.root.focus_get(), legend)
+        for label in ("Print Plan", "Close"):
+            button = next(widget for widget in descendants(preview)
+                          if isinstance(widget, ttk.Button) and widget.cget("text") == label)
+            self.assertTrue(button.winfo_ismapped())
+            self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),
+                                 preview.winfo_rooty() + preview.winfo_height())
+        preview.destroy()
+        self.app.save_back_draft()
+        self.app.open_back_cut()
+        window = self.app.dialogs[-1]
+        form = self.app.dialog_forms[window][0]
+        self.root.update()
+        field = form.widgets[f"RemainingLength{source_ids[-1]}"]
+        field.focus_force()
+        self.root.update()
+        canvas = next(widget for widget in descendants(window) if isinstance(widget, tk.Canvas))
+        self.assertGreater(canvas.yview()[0], 0)
+        self.assertGreaterEqual(field.winfo_rooty(), canvas.winfo_rooty())
+        self.assertLessEqual(field.winfo_rooty() + field.winfo_height(),
+                             canvas.winfo_rooty() + canvas.winfo_height())
+        confirm = next(widget for widget in descendants(window)
+                       if isinstance(widget, ttk.Button) and widget.cget("text") == "Confirm Cuts")
+        self.assertTrue(confirm.winfo_ismapped())
+        window.destroy()
+        self.errors.assert_not_called()
+
+    def test_consumed_source_has_blank_remnant_defaults(self):
+        source_id = self.add_piece(UsableWidth="40", UsableLength="40")
+        self.app.show_screen("Quilt Backs")
+        self.app.back_form.assign({
+            "BackName": "Consumed", "QuiltWidth": "40", "QuiltLength": "40",
+            "Margin": "0", "SideMargin": "0", "SeamAllowance": "0",
+        })
+        self.app.generate_back_plans()
+        self.app.preview_back()
+        window = self.app.dialogs[-1]
+        text = next(widget for widget in descendants(window) if isinstance(widget, tk.Text))
+        self.assertIn("Remnant none", text.get("1.0", "end-1c"))
+        window.destroy()
+        self.app.save_back_draft()
+        self.app.open_back_cut()
+        window = self.app.dialogs[-1]
+        form = self.app.dialog_forms[window][0]
+        self.assertEqual(form.variables[f"RemainingWidth{source_id}"].get(), "")
+        self.assertEqual(form.variables[f"RemainingLength{source_id}"].get(), "")
+        window.destroy()
         self.errors.assert_not_called()
 
     def test_helptext_list_controls_filter_sort_and_named_selection(self):
