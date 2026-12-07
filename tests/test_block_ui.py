@@ -235,11 +235,19 @@ class BlockUITests(unittest.TestCase):
         self.db.add_template(block(BlockName="Beta"))
         self.app.show_screen("Block Template")
         self.assertIn("8 templates", self.app.template_list.heading.cget("text"))
+        labels = [widget.cget("text") for widget in descendants(self.app.template_page)
+                  if isinstance(widget, ttk.Button)]
+        start = labels.index("Select Highlighted")
+        self.assertEqual(labels[start:start + 6], [
+            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh",
+        ])
         self.click(self.app.template_page, "Filter")
         window = self.app.dialogs[-1]
         form = next(child for child in window.winfo_children() if isinstance(child, Form))
         form.variables["BlockName"].set("Alpha")
         self.click(window, "Apply")
+        self.assertEqual(self.app.template_list.tree.get_children(), (str(first),))
+        self.click(self.app.template_page, "Refresh")
         self.assertEqual(self.app.template_list.tree.get_children(), (str(first),))
         self.click(self.app.template_page, "Set Selection")
         window = self.app.dialogs[-1]

@@ -50,7 +50,8 @@ SCREEN_HELP = {
                        "Add a template and use Parts and Sketch to define its geometry. Open Fabric Rules "
                        "from Parts to define groups. Built-in designs are editable templates. Create from "
                        "Template makes an independent draft. Straight-sided parts can resize independently when their "
-                       "resulting geometry is supported; curves require proportional resizing."),
+                       "resulting geometry is supported; curves require proportional resizing. The standard "
+                       "list tools filter, select, sort, refresh and restore the template working list."),
     "Block Import Review": ("Review a block before importing.", "Inspect the sketch, dimensions, "
                             "part colors, positions and fabric groups. Choose a unique template name, "
                             "then Import to create a draft. Edit its parts and rules afterward."),
@@ -104,7 +105,8 @@ SCREEN_HELP = {
         "A blank checked optional field clears its value; required fields remain validated. "
         "History shows saved changes. Retire a piece instead of deleting its history. "
         "Select Highlighted, Filter and Set Selection restrict the working list; Reset Selection "
-        "shows all records. Print List and Print Labels use highlighted rows if any, otherwise the "
+        "shows all records and Refresh reloads the current working list. Print List and Print Labels "
+        "use highlighted rows if any, otherwise the "
         "current working list, in its current sort order. Print List is a landscape, double-spaced "
         "inventory worksheet; Print Labels formats Avery 8660 sheets. Sort saves an ordered list "
         "of sort fields. Quilt Backs and Quilt planning "
@@ -122,7 +124,7 @@ SCREEN_HELP = {
         "Draft after confirmation; Cut and Assembled records cannot be updated or deleted. "
         "Available rectangles initially follow the Fabric working list. Use Named Selection applies "
         "a saved Fabric selection or restores the Fabric working list; Select Highlighted restricts "
-        "the source list independently. Filter, Set Selection, Reset Selection and Sort apply to "
+        "the source list independently. Filter, Set Selection, Reset Selection, Sort and Refresh apply to "
         "fabric rectangles without changing Fabric Inventory or the saved backs. Reset Selection "
         "restores the current Fabric working list. Highlight specific rectangles, or leave "
         "none highlighted to use all listed available rectangles, and generate layouts up "
@@ -160,8 +162,9 @@ SCREEN_HELP = {
         "are outside the DropDown system. UserModified is read-only. Protected system items cannot "
         "be added, deleted, or have their item text or Use flag changed; only Def can be changed, "
         "after confirmation that the change may affect internal program operations or assumptions. "
-        "The list shows values for that key or all rows. Select Highlighted, Filter, Set Selection and Sort "
-        "manage the current list. Add, Update and Delete maintain user-editable values and their "
+        "The list shows values for that key or all rows. Select Highlighted, Filter, Set Selection, "
+        "Reset Selection, Sort and Refresh manage the current list. Refresh reloads the list without "
+        "changing its restrictions. Add, Update and Delete maintain user-editable values and their "
         "Def and Use flags. Multiple active defaults produce a warning; the first encountered is used. "
         "Only supported lists appear here. Dynamic menus whose values are determined by data are "
         "outside the DropDown system. UserModified is read-only. Protected items can only have their "
@@ -181,7 +184,8 @@ SCREEN_HELP = {
         "Edit the tooltip and detailed help for application controls.",
         "Highlight one help record. Table Name identifies its screen; Field Name identifies its "
         "field, Column: name, Button: caption, or ScreenHelp entry. Edit Hover Text and Full Text, "
-        "then choose Update. Select Highlighted, Filter, Set Selection and Sort manage the list; "
+        "then choose Update. Select Highlighted, Filter, Set Selection, Reset Selection, Sort and "
+        "Refresh manage the list; Refresh reloads it without changing its restrictions. "
         "saved sets contain HelpText row IDs. Hover Text appears as a tooltip and Full Text appears with F1. "
         "ScreenHelp entries supply Screen Help. Generated keys are read-only; user edits are "
         "preserved when the application restarts or new help objects are added. Click a column "
@@ -251,7 +255,8 @@ SCREEN_HELP = {
     "History": (
         "Review committed additions and updates to a fabric rectangle.",
         "Highlight a history row to see its Before and After values. Select Highlighted, Filter, "
-        "Set Selection and Sort operate only on this piece's history; saved sets are scoped to "
+        "Set Selection, Reset Selection, Sort and Refresh operate only on this piece's history; "
+        "saved sets are scoped to "
         "this piece. Reset Selection restores its full history. Each inventory save and its history "
         "commit together. Measurements display in inches and timestamps display local time to the "
         "minute. This screen is read-only.",
@@ -551,7 +556,6 @@ BUTTON_HELP = {
                        "it does not change inventory."),
     "Print Plan": ("Print the sketch and assembly legend.", "Save an HTML plan to a new filename; "
                    "the report includes target dimensions, seam allowance, panel cut sizes, colors and grain."),
-    "Refresh Fabric": ("Reload available rectangles.", "Refresh the source list before generating or confirming a plan."),
     "Use Named Selection": ("Choose a saved Fabric selection.", "Apply a saved Fabric selection "
                             "or return to the current Fabric working list without changing it."),
     "Apply": ("Validate and apply this dialog's settings.", "Apply the current criteria or sort "
@@ -653,14 +657,14 @@ SCREEN_COLUMNS = {
 SCREEN_BUTTONS = {
     "Block Template": ("Add", "Update", "Delete", "Clear", "Parts", "Sketch",
                        "Import Block", "Export Block", "Select Highlighted", "Filter", "Set Selection",
-                       "Reset Selection", "Sort"),
+                       "Reset Selection", "Sort", "Refresh"),
     "Block Import Review": ("Import", "Cancel"),
     "Quilt": ("Add Quilt", "Set Block Quantity", "Remove Block", "Map Color", "Remove Mapping",
               "Eligible Fabrics", "Plan Quilt", "Print Quilt Plan"),
     "Eligible Fabrics": ("Assign Fabric to Part", "Assign Fabric", "Remove Assignment", "Save Selection and Return", "Cancel"),
     "QuiltBlock": ("Add", "Update", "Create from Template", "Create", "Cancel", "Delete", "Clear",
                    "New Version", "Parts", "Sketch", "Fabric Rules", "Approve",
-                   "Select Highlighted", "Filter", "Set Selection", "Sort", "Reset Selection", "Refresh"),
+                   "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh"),
     "Block Parts": ("Add", "Update", "Delete", "Clear", "Fabric Rules", "Close"),
     "Block Sketch": ("Save Placement", "Print Sketch", "Close"),
     "Fabric Rules": ("Apply Group", "Save Selection and Return", "Cancel"),
@@ -674,25 +678,25 @@ SCREEN_BUTTONS = {
     "Error Sort": ("Apply", "Clear Fields", "Cancel"),
     "Error Set": ("Save Current", "Apply Saved", "Delete Saved", "Cancel"),
     "Fabric": ("Add", "Update", "Clear", "History", "Print List", "Print Labels", "Select Highlighted", "Filter",
-               "Set Selection", "Sort", "Reset Selection", "Refresh"),
+               "Set Selection", "Reset Selection", "Sort", "Refresh"),
     "Quilt Backs": ("Add", "Update", "Delete", "Generate Plans", "Set Sketch Color", "Preview Sketch", "Save Draft",
-                    "Confirm Cuts", "Mark Assembled", "Print Plan", "Refresh Fabric", "Use Named Selection",
-                    "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort",
+                    "Confirm Cuts", "Mark Assembled", "Print Plan", "Use Named Selection",
+                    "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh",
                     "Apply", "Cancel", "Close"),
     "Quilt Backs Fabric Selection": ("Apply", "Cancel"),
     "Quilt Backs Filter": ("Apply", "Clear Fields", "Cancel"),
     "Quilt Backs Sort": ("Apply", "Clear Fields", "Cancel"),
     "Quilt Backs Set": ("Save Current", "Apply Saved", "Delete Saved", "Cancel"),
     "DropDown": ("Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort",
-                 "Add", "Update", "Delete"),
+                 "Refresh", "Add", "Update", "Delete"),
     "Add Item": ("Add Item", "Cancel"),
     "HelpText": ("Update", "Clear", "Select Highlighted", "Filter", "Set Selection",
-                 "Reset Selection", "Sort"),
+                 "Reset Selection", "Sort", "Refresh"),
     "Setup": ("Backup Database", "Restore Database"),
     "Filter": ("Apply", "Clear Fields", "Cancel"),
     "Sort": ("Apply", "Clear Fields", "Cancel"),
     "Set Selection": ("Save Current", "Apply Saved", "Delete Saved", "Cancel"),
-    "History": ("Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Close"),
+    "History": ("Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh", "Close"),
     "DropDown Filter": ("Apply", "Clear Fields", "Cancel"),
     "DropDown Sort": ("Apply", "Clear Fields", "Cancel"),
     "DropDown Set": ("Save Current", "Apply Saved", "Delete Saved", "Cancel"),
@@ -810,6 +814,10 @@ def default_help():
                 hover, full = ("Restrict the source fabric list to highlighted rectangles.",
                                "Keep only highlighted available sources in this screen. "
                                "Fabric Inventory and the Quilt Backs list are unchanged.")
+            if screen == "Quilt Backs" and button == "Refresh":
+                hover, full = ("Reload available source rectangles.",
+                               "Refresh the source list using its current selection, filters and sort "
+                               "before generating or confirming a plan.")
             if screen == "Quilt Backs" and button == "Apply":
                 hover, full = ("Apply the chosen sketch color.",
                                "Use this palette color for the selected source in sketches; "

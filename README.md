@@ -65,10 +65,10 @@ lookup. Startup inserts missing help objects without overwriting user text.
 If help is missing, its tooltip or F1 window shows a warning; the action remains
 available. Text is plain text, not rich text.
 
-HelpText includes the same Filter, Set Selection and multi-column Sort controls as
-the other working lists. Its sort is saved separately from Fabric in the existing
-`ScreenState` table; no separate sort table is added. Existing runtime `ErrorText`
-functionality is unchanged.
+HelpText includes the complete working-list toolbar: Select Highlighted, Filter,
+Set Selection, Reset Selection, Sort and Refresh. Its sort is saved separately
+from Fabric in the existing `ScreenState` table; no separate sort table is added.
+Existing runtime `ErrorText` functionality is unchanged.
 
 ### Error-message reference
 
@@ -500,7 +500,8 @@ statuses cannot be added.
 ### Working lists
 
 The shared toolbar order is **Select Highlighted, Filter, Set Selection,
-Reset Selection, Sort**, followed by screen-specific actions such as Refresh.
+Reset Selection, Sort, Refresh**. Screens may also have screen-specific actions
+after the standard controls.
 
 **Select Highlighted** restricts the current working list to its highlighted
 rows. It requires at least one highlight and does not change inventory.

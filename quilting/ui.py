@@ -1076,6 +1076,11 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         return context
 
     def add_working_list_tools(self, parent, screen, state=None, scope=None, refresh=None, rows=None):
+        if refresh is None:
+            refresh = {"DropDown": self.refresh_dropdowns, "HelpText": self.refresh_help}.get(screen)
+        if refresh is None:
+            raise FieldError("Choice", "Screen")
+
         self.button(parent, "Select Highlighted", lambda: self.select_working_list(
             screen, state, scope, refresh))
         self.button(parent, "Filter", lambda: self.open_filter(screen, state, scope, refresh))
@@ -1084,6 +1089,11 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.button(parent, "Reset Selection", lambda: self.reset_working_list(
             screen, state, refresh))
         self.button(parent, "Sort", lambda: self.open_sort(screen, state, refresh))
+        self.button(parent, "Refresh", lambda: self.refresh_working_list(screen, refresh))
+
+    def refresh_working_list(self, screen, refresh):
+        if self.allow_working_list_change(screen):
+            refresh()
 
     def working_list_state(self, screen, state=None):
         if state is not None:
@@ -1485,11 +1495,10 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.error_update = self.button(actions, "Update", self.update_error)
         self.error_delete = self.button(actions, "Delete", self.delete_error)
         self.button(actions, "Clear", self.clear_error_entry)
-        self.button(actions, "Select Highlighted", self.select_errors)
         tools = ttk.Frame(self.error_page, padding=(8, 0))
         tools.pack(fill="x")
         for label, action in (
-            ("Filter", self.open_filter),
+            ("Select Highlighted", self.select_errors), ("Filter", self.open_filter),
             ("Set Selection", self.open_sets), ("Reset Selection", self.reset_errors),
             ("Sort", self.open_sort), ("Refresh", self.refresh_error_view),
             ("Print", self.print_errors),
@@ -1534,9 +1543,6 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             row=4, column=0, sticky="w")
         stock_actions = ttk.Frame(self.backs_page, padding=(8, 0))
         stock_actions.grid(row=5, column=0, sticky="ew")
-        self.button(stock_actions, "Set Sketch Color", self.set_back_palette)
-        self.button(stock_actions, "Refresh Fabric", self.refresh_back_stock)
-        self.button(stock_actions, "Use Named Selection", self.open_back_fabric_selection)
         self.button(stock_actions, "Select Highlighted", self.select_back_fabric)
         self.back_fabric_state = self.new_list_state(None, FILTER_FIELDS)
         self.button(stock_actions, "Filter", lambda: self.open_filter(
@@ -1546,6 +1552,9 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.button(stock_actions, "Reset Selection", self.reset_back_fabric)
         self.button(stock_actions, "Sort", lambda: self.open_sort(
             "Fabric", self.back_fabric_state, refresh=self.refresh_back_stock))
+        self.button(stock_actions, "Refresh", self.refresh_back_stock)
+        self.button(stock_actions, "Set Sketch Color", self.set_back_palette)
+        self.button(stock_actions, "Use Named Selection", self.open_back_fabric_selection)
         self.back_stock = RecordList(self.backs_page, LIST_COLUMNS, display_back_measurement)
         self.back_stock.tree.configure(height=5)
         self.back_stock.grid(row=6, column=0, sticky="nsew")

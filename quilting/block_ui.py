@@ -129,8 +129,8 @@ class BlockScreenMixin:
         tools = ttk.Frame(entry, padding=4, style="Entry.TFrame")
         tools.pack(fill="x")
         for label, action in (("Select Highlighted", self.block_highlight), ("Filter", self.block_filter),
-                              ("Set Selection", self.block_sets), ("Sort", self.block_sort),
-                              ("Reset Selection", self.block_reset), ("Refresh", self.refresh_blocks_safe)):
+                              ("Set Selection", self.block_sets), ("Reset Selection", self.block_reset),
+                              ("Sort", self.block_sort), ("Refresh", self.refresh_blocks_safe)):
             self.button(tools, label, action)
         self.block_list = RecordList(
             self.block_page, BLOCK_COLUMNS, name_limit="BlockName",

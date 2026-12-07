@@ -516,7 +516,7 @@ class ScreenTests(unittest.TestCase):
         for screen, page, form_name, action_name in (
             ("DropDown", self.app.dropdown_page, "dropdown_form", "Add"),
             ("HelpText", self.app.help_page, "help_form", "Update"),
-            ("ErrorMessage", self.app.error_page, "error_form", "Select Highlighted"),
+            ("ErrorMessage", self.app.error_page, "error_form", "Add"),
             ("Quilt Backs", self.app.backs_page, "back_form", "Add"),
         ):
             self.app.show_screen(screen)
@@ -561,11 +561,11 @@ class ScreenTests(unittest.TestCase):
         self.app.selected_ids = [first]
         self.app.show_screen("Quilt Backs")
         stock_actions = next(w for w in descendants(self.app.backs_page)
-                             if isinstance(w, ttk.Button) and w.cget("text") == "Refresh Fabric").master
+                             if isinstance(w, ttk.Button) and w.cget("text") == "Refresh").master
         self.assertEqual([w.cget("text") for w in stock_actions.winfo_children()
                           if isinstance(w, ttk.Button)],
-                         ["Set Sketch Color", "Refresh Fabric", "Use Named Selection", "Select Highlighted",
-                          "Filter", "Set Selection", "Reset Selection", "Sort"])
+                         ["Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort",
+                          "Refresh", "Set Sketch Color", "Use Named Selection"])
         self.click(stock_actions, "Use Named Selection")
         dialog = self.app.dialogs[-1]
         form = self.app.dialog_forms[dialog][0]
@@ -641,8 +641,8 @@ class ScreenTests(unittest.TestCase):
         labels = [widget.cget("text") for widget in descendants(self.app.backs_page)
                   if isinstance(widget, ttk.Button)]
         start = len(labels) - 1 - labels[::-1].index("Select Highlighted")
-        self.assertEqual(labels[start:start + 5], [
-            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort",
+        self.assertEqual(labels[start:start + 6], [
+            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh",
         ])
         self.click(self.app.backs_page, "Filter")
         form = self.app.dialog_forms[self.app.dialogs[-1]][0]
@@ -651,6 +651,8 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(
             self.app.back_stock.tree.get_children(), (str(second),),
         )
+        self.click(self.app.backs_page, "Refresh")
+        self.assertEqual(self.app.back_stock.tree.get_children(), (str(second),))
         self.assertEqual(self.app.back_list.tree.get_children(), saved_ids)
         self.assertEqual(self.app.filters["FabricName"], "")
         self.click(self.app.backs_page, "Reset Selection")
@@ -764,7 +766,7 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("Quilt Backs", labels)
         self.assertNotIn("Saved plans", labels)
         stock_action = next(widget for widget in descendants(self.app.backs_page)
-                            if isinstance(widget, ttk.Button) and widget.cget("text") == "Refresh Fabric")
+                            if isinstance(widget, ttk.Button) and widget.cget("text") == "Refresh")
         self.assertEqual(stock_action.master.master, self.app.backs_page)
         self.assertGreater(stock_action.winfo_rooty(), self.app.back_list.winfo_rooty())
         for widget in stock_action.master.winfo_children():
@@ -1468,8 +1470,8 @@ class ScreenTests(unittest.TestCase):
         buttons = [widget.cget("text") for widget in descendants(self.app.error_page)
                    if isinstance(widget, ttk.Button)]
         start = buttons.index("Select Highlighted")
-        self.assertEqual(buttons[start:start + 5], [
-            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort"])
+        self.assertEqual(buttons[start:start + 6], [
+            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh"])
         self.click(self.app.error_page, "Filter")
         window = self.app.dialogs[-1]
         self.assertTrue(all(self.db.help_pair("Error Filter", "ScreenHelp")))
@@ -1699,8 +1701,8 @@ class ScreenTests(unittest.TestCase):
         labels = [widget.cget("text") for widget in descendants(self.app.dropdown_page)
                   if isinstance(widget, ttk.Button)]
         start = labels.index("Select Highlighted")
-        self.assertEqual(labels[start:start + 5], [
-            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort",
+        self.assertEqual(labels[start:start + 6], [
+            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh",
         ])
         self.app.dropdown_form.variables["FieldName"].set("Color")
         self.db.add_dropdown_item("Color", "Blue")
@@ -1711,6 +1713,8 @@ class ScreenTests(unittest.TestCase):
         form = self.app.dialog_forms[self.app.dialogs[-1]][0]
         form.variables["ListItem"].set("sa")
         self.click(self.app.dialogs[-1], "Apply")
+        self.assertEqual(self.app.dropdown_list.tree.get_children(), (str(sage),))
+        self.click(self.app.dropdown_page, "Refresh")
         self.assertEqual(self.app.dropdown_list.tree.get_children(), (str(sage),))
         self.click(self.app.dropdown_page, "Set Selection")
         form = self.app.dialog_forms[self.app.dialogs[-1]][0]
@@ -1976,14 +1980,16 @@ class ScreenTests(unittest.TestCase):
         labels = [widget.cget("text") for widget in descendants(self.app.help_page)
                   if isinstance(widget, ttk.Button)]
         start = labels.index("Select Highlighted")
-        self.assertEqual(labels[start:start + 5], [
-            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort",
+        self.assertEqual(labels[start:start + 6], [
+            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh",
         ])
         self.click(self.app.help_page, "Filter")
         form = self.app.dialog_forms[self.app.dialogs[-1]][0]
         form.variables["TableName"].set("History")
         self.click(self.app.dialogs[-1], "Apply")
         self.assertTrue(self.app.help_rows)
+        self.assertTrue(all("history" in row["TableName"].lower() for row in self.app.help_rows))
+        self.click(self.app.help_page, "Refresh")
         self.assertTrue(all("history" in row["TableName"].lower() for row in self.app.help_rows))
         first = self.app.help_rows[0]["ID"]
         self.click(self.app.help_page, "Set Selection")
@@ -2014,13 +2020,15 @@ class ScreenTests(unittest.TestCase):
         labels = [widget.cget("text") for widget in descendants(window)
                   if isinstance(widget, ttk.Button)]
         start = labels.index("Select Highlighted")
-        self.assertEqual(labels[start:start + 5], [
-            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort",
+        self.assertEqual(labels[start:start + 6], [
+            "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh",
         ])
         self.click(window, "Filter")
         form = self.app.dialog_forms[self.app.dialogs[-1]][0]
         form.variables["Action"].set("Updated")
         self.click(self.app.dialogs[-1], "Apply")
+        self.assertEqual(len(listing.tree.get_children()), 1)
+        self.click(window, "Refresh")
         self.assertEqual(len(listing.tree.get_children()), 1)
         updated_id = listing.tree.get_children()[0]
         self.click(window, "Set Selection")

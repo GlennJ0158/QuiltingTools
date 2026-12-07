@@ -38,7 +38,7 @@ class TemplateScreenMixin:
         tools.pack(fill="x")
         for label, action in (("Select Highlighted", self.template_highlight), ("Filter", self.template_filter),
                               ("Set Selection", self.template_sets), ("Reset Selection", self.template_reset),
-                              ("Sort", self.template_sort)):
+                              ("Sort", self.template_sort), ("Refresh", self.refresh_templates_safe)):
             self.button(tools, label, action)
         self.template_list = RecordList(self.template_page, BLOCK_COLUMNS,
                                         formatters={"Scale": lambda value: f"{display_scale(value)}%"})
@@ -84,6 +84,10 @@ class TemplateScreenMixin:
         if prefer is not None and self.template_list.tree.exists(str(prefer)):
             self.template_list.tree.selection_set(str(prefer))
             self.select_template()
+
+    def refresh_templates_safe(self):
+        if self.allow_template_discard():
+            self.refresh_templates()
 
     def select_template(self):
         selected = self.template_list.tree.selection()
