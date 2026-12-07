@@ -338,14 +338,13 @@ class RecordList(ttk.Frame):
         self.tree.delete(*self.tree.get_children())
         if "FabricName" in self.columns:
             font = tkfont.nametofont("TkDefaultFont")
-            width = max((font.measure(display_fabric_name(row["FabricName"], row["ID"])) + 18
+            width = max((font.measure(row["FabricName"]) + 18
                          for row in rows), default=150)
             self.tree.column("FabricName", width=max(150, width), stretch=False)
         has_rounded_measurement = False
         for row in rows:
             values = [
                 self.formatters[name](row[name]) if name in self.formatters
-                else display_fabric_name(row[name], row["ID"]) if name == "FabricName"
                 else self.measurement_display(row[name]) if name in (
                     "UsableWidth", "UsableLength", "BackWidth", "BackLength", "FinishedWidth", "FinishedLength",
                 )
@@ -723,7 +722,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             return
         columns = (
             ("ID", lambda row: row["ID"]),
-            ("Fabric Name", lambda row: display_fabric_name(row["FabricName"], row["ID"])),
+            ("Fabric Name", lambda row: row["FabricName"]),
             ("Color", lambda row: row["Color"] or ""),
             ("Color Value", lambda row: row["ColorValue"] if row["ColorValue"] is not None else ""),
             ("Fabric Pattern", lambda row: row["FabricPattern"] or ""),

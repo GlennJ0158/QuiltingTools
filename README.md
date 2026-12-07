@@ -123,6 +123,9 @@ Each record represents **one physical usable rectangle**, not a quantity of
 interchangeable pieces. Enter its Fabric Name, Color, Fabric Pattern, Usable Width,
 Usable Length, Grain Direction, Print Direction, Storage Location, Status and
 Notes. Fabric Pattern describes the fabric's print, not a quilt pattern.
+Fabric listings and the printed inventory list show the name without an appended
+ID; use the separate ID column to distinguish rectangles with the same name.
+Cutting lists and labels retain the rectangle ID.
 Exclude selvage and damaged edges from usable dimensions. Grain and print
 directions are relative to the width and length as entered; dimensions are not
 silently rotated. Unknown directions remain explicitly unknown.

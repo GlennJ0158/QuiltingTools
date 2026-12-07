@@ -570,7 +570,8 @@ class BlockUITests(unittest.TestCase):
             form.widgets["BlockPartChoice"].event_generate("<<ComboboxSelected>>")
             self.root.update()
             self.assertEqual(listing.tree.set(str(piece_id), "FabricName"),
-                             f"{self.db.get_piece(piece_id)['FabricName']} ({piece_id})")
+                             self.db.get_piece(piece_id)["FabricName"])
+            self.assertEqual(listing.tree.set(str(piece_id), "ID"), str(piece_id))
             listing.tree.selection_set(str(piece_id))
             self.click(window, "Assign Fabric")
             self.assertEqual(listing.tree.set(str(piece_id), "Assigned"), "Yes")

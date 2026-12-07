@@ -128,18 +128,19 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(self.db.get_piece(piece_id)["UsableLength"], 64_123_456)
         self.errors.assert_not_called()
 
-    def test_inventory_lists_and_history_identify_duplicate_fabric_names(self):
+    def test_inventory_lists_show_names_and_separate_ids_for_duplicate_fabric_names(self):
         name = "Same fabric " * 7
         name = name.strip()
         ids = [self.add_piece(FabricName=name) for _ in range(2)]
         for piece_id in ids:
-            self.assertEqual(self.app.list.tree.set(str(piece_id), "FabricName"), f"{name} ({piece_id})")
+            self.assertEqual(self.app.list.tree.set(str(piece_id), "FabricName"), name)
+            self.assertEqual(self.app.list.tree.set(str(piece_id), "ID"), str(piece_id))
             self.assertEqual(self.db.get_piece(piece_id)["FabricName"], name)
         font = tkfont.nametofont("TkDefaultFont")
         self.root.deiconify()
         self.root.update()
         self.assertGreaterEqual(self.app.list.tree.column("FabricName", "width"),
-                                font.measure(f"{name} ({ids[-1]})"))
+                                font.measure(name))
         self.assertEqual(self.app.form.values()["FabricName"], name)
         self.app.open_history()
         window = self.app.dialogs[-1]
@@ -152,8 +153,8 @@ class ScreenTests(unittest.TestCase):
         window.destroy()
         self.app.show_screen("Quilt Backs")
         for piece_id in ids:
-            self.assertEqual(self.app.back_stock.tree.set(str(piece_id), "FabricName"),
-                             f"{name} ({piece_id})")
+            self.assertEqual(self.app.back_stock.tree.set(str(piece_id), "FabricName"), name)
+            self.assertEqual(self.app.back_stock.tree.set(str(piece_id), "ID"), str(piece_id))
 
     def test_print_fabric_list_and_labels_use_highlights_or_current_working_list(self):
         first = self.add_piece(FabricName="Zeta", FabricPattern="Floral & Vine", Color="Blue <Green>",
@@ -179,8 +180,8 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(
             cells.cells,
             [
-                str(second), f"Alpha ({second})", "", "", "", "60", "40", "Unknown", "Unknown", "",
-                str(first), f"Zeta ({first})", "Blue <Green>", "", "Floral & Vine",
+                str(second), "Alpha", "", "", "", "60", "40", "Unknown", "Unknown", "",
+                str(first), "Zeta", "Blue <Green>", "", "Floral & Vine",
                 "72.01", "42.01", "Unknown", "Unknown", "",
             ],
         )
