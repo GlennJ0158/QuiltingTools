@@ -128,6 +128,7 @@ def _specs_for_template(name, width, length):
             "Diameter": "",
             "MinimumColorValue": str(part["color_range"][0]) if part["color_range"] else "",
             "MaximumColorValue": str(part["color_range"][1]) if part["color_range"] else "",
+            "Applique": "No",
         }
         for field, value in part["dimensions"].items():
             values[field] = display_measurement(value)

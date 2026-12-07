@@ -39,7 +39,7 @@ class BlockExchangeTests(unittest.TestCase):
         with self.assertRaises(FieldError):
             self.db.import_template(self.document)
         for mutate in (
-                lambda doc: doc.update(version=2),
+                lambda doc: doc.update(version=1),
                 lambda doc: doc["parts"][0]["placements"][0].update(rotation=360),
                 lambda doc: doc["parts"][0]["placements"][0].update(group="x" * 121),
                 lambda doc: doc["parts"][0]["placements"][0].update(x="999"),

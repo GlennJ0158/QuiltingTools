@@ -822,7 +822,8 @@ class BlockUITests(unittest.TestCase):
         self.app.refresh_blocks(block_id)
         self.click(self.app.block_page, "Sketch")
         window = self.app.dialogs[-1]
-        canvas = next(widget for widget in descendants(window) if isinstance(widget, tk.Canvas))
+        canvas = next(widget for widget in descendants(window)
+                      if isinstance(widget, tk.Canvas) and widget.find_withtag("placement"))
         items = canvas.find_all()
         self.assertTrue(any(canvas.type(item) == "polygon" and canvas.itemcget(item, "outline") == "white"
                             for item in items))
@@ -830,6 +831,46 @@ class BlockUITests(unittest.TestCase):
                             for item in items))
         self.assertTrue(any("part ID / instance" in widget.cget("text") for widget in descendants(window)
                             if isinstance(widget, ttk.Label)))
+        self.errors.assert_not_called()
+
+    def test_sketch_drag_updates_selected_placement_without_saving_until_requested(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+        canvas = next(widget for widget in descendants(window)
+                      if isinstance(widget, tk.Canvas) and widget.find_withtag("placement"))
+        self.assertTrue(canvas.winfo_ismapped(), f"canvas unmapped: {canvas.winfo_geometry()}")
+        buttons = [widget for widget in descendants(window)
+                   if isinstance(widget, ttk.Button) and widget.cget("text") in ("1", "2")]
+        self.assertEqual(len(buttons), 2)
+        second = next(p for p in self.db.block_placements(block_id) if p["Instance"] == 2)
+        buttons[1].invoke()
+        self.root.update()
+        polygon = next(item for item in canvas.find_withtag(f"placement-{second['ID']}")
+                       if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
+        left, top, right, bottom = canvas.bbox(polygon)
+        start = ((left + right) // 2, (top + bottom) // 2)
+        factor = min((canvas.winfo_width() - 30) / 10, (canvas.winfo_height() - 30) / 10)
+        delta = round(5 * factor)
+        canvas.event_generate("<ButtonPress-1>", x=start[0], y=start[1], when="now")
+        self.root.update()
+        canvas.event_generate("<B1-Motion>", state=0x100, x=start[0] + delta, y=start[1], when="now")
+        self.root.update()
+        form = next(widget for widget in descendants(window) if isinstance(widget, Form))
+        self.assertEqual(form.variables["PositionX"].get(), "5",
+                         msg=next(widget.cget("text") for widget in descendants(window)
+                                  if isinstance(widget, ttk.Label) and widget.cget("text")))
+        canvas.event_generate("<ButtonRelease-1>", x=start[0] + delta, y=start[1])
+        self.root.update()
+        self.assertEqual(self.db.block_placements(block_id)[1]["X"], 0)
+        self.assertEqual(form.variables["PositionX"].get(), "5")
+        self.click(window, "Save Placement")
+        self.assertEqual(self.db.block_placements(block_id)[1]["X"], 5_000_000)
+        self.assertTrue(canvas.find_withtag("grid"))
         self.errors.assert_not_called()
 
     def test_compare_selected_sketches_without_editing_blocks(self):

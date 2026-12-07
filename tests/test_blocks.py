@@ -4,7 +4,9 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from quilting.blocks import cutting_shape, finished_shape, parse_part, validate_layout
+from quilting.blocks import (
+    align_placement, block_grid_step, cutting_shape, finished_shape, parse_part, placed_shape, validate_layout,
+)
 from quilting.block_templates import BLOCK_TEMPLATES
 from quilting.database import Database, UpgradeRequired
 from quilting.model import FieldError
@@ -19,7 +21,7 @@ def block(**overrides):
 def part(**overrides):
     return {"PartName": "Panel", "Shape": "Rectangle", "PartColor": "Red", "NumberInBlock": "2",
             "PartWidth": "5", "PartLength": "10", "SideA": "", "SideB": "", "SideC": "",
-            "Diameter": "", "MinimumColorValue": "", "MaximumColorValue": "", **overrides}
+            "Diameter": "", "MinimumColorValue": "", "MaximumColorValue": "", "Applique": "No", **overrides}
 
 
 class BlockTests(unittest.TestCase):
@@ -131,6 +133,7 @@ class BlockTests(unittest.TestCase):
             connection.execute("DROP TABLE TemplateSetMember")
             connection.execute("DROP TABLE TemplateSet")
             connection.execute("DROP TABLE BlockTemplate")
+            connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
             connection.execute("PRAGMA user_version=17")
             connection.commit()
         finally:
@@ -139,6 +142,20 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(self.db.get_block(block_id)["BlockName"], "Test")
         template_id = self.db.add_template(block(BlockName="New template"))
         self.assertEqual(self.db.get_template(template_id)["BlockName"], "New template")
+
+    def test_v19_upgrade_defaults_existing_parts_to_non_applique(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(NumberInBlock="1"))
+        self.db.close()
+        connection = sqlite3.connect(self.path)
+        try:
+            connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
+            connection.execute("PRAGMA user_version=19")
+            connection.commit()
+        finally:
+            connection.close()
+        self.db = Database(self.path, upgrade=True)
+        self.assertEqual(self.db.block_parts(block_id)[0]["Applique"], 0)
 
     def test_validated_layout_approval_is_immutable_and_copy_is_independent(self):
         block_id = self.db.add_block(block())
@@ -190,6 +207,51 @@ class BlockTests(unittest.TestCase):
         self.assertAlmostEqual(cutting_shape(circle, 1, 250_000).bounds[2]
                                - cutting_shape(circle, 1, 250_000).bounds[0], 4.5, places=3)
 
+    def test_applique_parts_overlay_supported_base_parts_without_affecting_base_coverage(self):
+        block_id = self.db.add_template(block())
+        self.db.save_block_part(block_id, 1, part(NumberInBlock="1", PartWidth="10", PartLength="10"))
+        self.db.save_block_part(block_id, 2, part(
+            PartName="Applique", NumberInBlock="1", PartWidth="2", PartLength="2", Applique="Yes"))
+        parts = self.db.block_parts(block_id)
+        placements = self.db.block_placements(block_id)
+        self.assertEqual(parts[0]["Applique"], 0)
+        self.assertEqual(parts[1]["Applique"], 1)
+        self.assertEqual(validate_layout(self.db.get_block(block_id), parts, placements), [])
+        placements[1]["X"] = 9_000_000
+        self.assertIn("Applique parts must be completely supported by base parts.",
+                      validate_layout(self.db.get_block(block_id), parts, placements))
+        document = self.db.template_exchange(block_id)
+        self.assertEqual(document["parts"][1]["values"]["Applique"], "Yes")
+        document["block"]["BlockName"] = "Imported"
+        imported_id = self.db.import_template(document)
+        self.assertEqual(self.db.block_parts(imported_id)[1]["Applique"], 1)
+
+    def test_grid_step_uses_common_part_increment_and_drag_snap_rejects_bad_rotation(self):
+        rectangles = [
+            parse_part(part(NumberInBlock="1", PartWidth="3.5", PartLength="2.5")),
+            parse_part(part(NumberInBlock="1", PartWidth="2", PartLength="1", Applique="Yes")),
+        ]
+        self.assertEqual(block_grid_step(rectangles), 500_000)
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(NumberInBlock="1", PartWidth="1", PartLength="1"))
+        parts = self.db.block_parts(block_id)
+        moving = self.db.block_placements(block_id)[0]
+        moving["Rotation"] = 45
+        aligned = align_placement(
+            self.db.get_block(block_id), parts, [moving], moving, 0, 0, 1_000_000, 10)
+        self.assertIsNotNone(aligned)
+        shape = placed_shape(parts[0], aligned)
+        for x, y in list(shape.exterior.coords)[:-1]:
+            on_x = abs(x - round(x)) < 1e-6
+            on_y = abs(y - round(y)) < 1e-6
+            self.assertNotEqual(on_x, on_y)
+
+        parts[0]["PartWidth"], parts[0]["PartLength"] = 1_000_000, 2_000_000
+        self.assertIsNone(align_placement(
+            self.db.get_block(block_id), parts, [moving], moving,
+            0, 0, 1_000_000, 10))
+
     def test_templates_create_complete_editable_layouts(self):
         for name in BLOCK_TEMPLATES:
             for width, length, scale in (("12", "12", "100"), ("12", "10", "10000")):
@@ -235,11 +297,13 @@ class BlockTests(unittest.TestCase):
         with self.db.connection:
             self.db.connection.execute("DROP TABLE PlacementFabricGroup")
             self.db.connection.execute("DROP TABLE BlockFabricRule")
+            self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
             self.db.connection.execute("PRAGMA user_version=16")
         self.db.close()
         self.db = Database(self.path, upgrade=True)
         self.assertEqual(self.db.block_fabric_rule(block_id), {"mode": "Legacy", "groups": {}})
         self.assertEqual(len(self.db.block_parts(block_id)), 1)
+        self.assertEqual(self.db.block_parts(block_id)[0]["Applique"], 0)
 
     def test_log_cabin_spiral_light_dark_ranges_and_square_original(self):
         spiral_id = self.db.create_block_template(

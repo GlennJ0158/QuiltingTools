@@ -3,6 +3,7 @@
 import math
 import re
 from decimal import Decimal, InvalidOperation
+from functools import reduce
 from itertools import permutations
 
 from shapely import affinity
@@ -29,6 +30,7 @@ PART_FIELDS = (
     Field("Diameter", width=8),
     Field("MinimumColorValue", "choice", choices=("", *COLOR_VALUES), width=4),
     Field("MaximumColorValue", "choice", choices=("", *COLOR_VALUES), width=4),
+    Field("Applique", "choice", choices=("No", "Yes"), default="No", width=6),
 )
 BLOCK_COLUMNS = ("ID", "BlockName", "FinishedWidth", "FinishedLength", "Scale", "Status", "Revision")
 BLOCK_FILTER_FIELDS = (Field("BlockName"), Field("Status", "choice", choices=("", "Draft", "Approved")))
@@ -53,7 +55,13 @@ def parse_block(values):
 
 
 def parse_part(values, choices=None):
+    values = {**values, "Applique": values.get("Applique", "No")}
     clean = validate_fields(PART_FIELDS, values, choices)
+    if not clean["Applique"]:
+        clean["Applique"] = "No"
+    if clean["Applique"] not in ("No", "Yes"):
+        raise FieldError("Choice", "Applique")
+    clean["Applique"] = clean["Applique"] == "Yes"
     for name in ("MinimumColorValue", "MaximumColorValue"):
         clean[name] = int(clean[name]) if clean[name] else None
     if (clean["MinimumColorValue"] is None) != (clean["MaximumColorValue"] is None):
@@ -122,6 +130,129 @@ def placed_shape(part, placement, scale=1):
                               yoff=placement["Y"] / UNITS_PER_INCH * scale - miny)
 
 
+def block_grid_step(parts):
+    """Return the common measurement increment for non-applique parts."""
+    dimensions = []
+    for part in parts:
+        if part["Applique"]:
+            continue
+        if part["Shape"] in ("Rectangle", "Square", "Circle", "Semicircle"):
+            dimensions.extend((part.get("PartWidth"), part.get("PartLength"), part.get("Diameter")))
+        elif part["Shape"] == "Right Triangle":
+            dimensions.extend(sorted((part["SideA"], part["SideB"], part["SideC"]))[:2])
+        elif part["Shape"] == "Isosceles Triangle":
+            base, side = part["SideA"], part["SideB"]
+            squared_height = max(0, 4 * side * side - base * base)
+            root = math.isqrt(squared_height)
+            root += squared_height - root * root > root
+            height = (root + 1) // 2
+            dimensions.extend((base, height))
+    dimensions = [int(value) for value in dimensions if value]
+    return reduce(math.gcd, dimensions) if dimensions else UNITS_PER_INCH
+
+
+def align_placement(block, parts, placements, placement, x, y, grid_step, tolerance):
+    """Snap a dragged placement to the grid and nearby part edges; return None if invalid."""
+    lookup = {part["ID"]: part for part in parts}
+    part = lookup[placement["BlockPartID"]]
+    scale = float(Decimal(block["Scale"]) / 100)
+    factor = scale / UNITS_PER_INCH
+    step = max(1, int(grid_step))
+    tolerance_units = max(0, int(tolerance / factor))
+    others = [item for item in placements if item["ID"] != placement["ID"]]
+    target = box(0, 0, block["FinishedWidth"] * factor, block["FinishedLength"] * factor)
+    proposed = {**placement, "X": max(0, round(x)), "Y": max(0, round(y))}
+    if part["Applique"]:
+        geometry = placed_shape(part, proposed, scale)
+        support = unary_union([
+            placed_shape(lookup[item["BlockPartID"]], item, scale)
+            for item in others if not lookup[item["BlockPartID"]]["Applique"]
+        ])
+        tolerance_area = max(1e-10, target.length * 5e-7 * scale)
+        return proposed if (geometry.difference(target).area <= tolerance_area
+                           and geometry.difference(support).area <= tolerance_area) else None
+
+    base_x = ((proposed["X"] + step // 2) // step) * step
+    base_y = ((proposed["Y"] + step // 2) // step) * step
+    x_options, y_options = {base_x}, {base_y}
+    moving = placed_shape(part, proposed, scale)
+    moving_width = moving.bounds[2] - moving.bounds[0]
+    moving_height = moving.bounds[3] - moving.bounds[1]
+    pitch = step * factor
+
+    def nearby_grid_offsets(coordinate):
+        relative = coordinate / pitch
+        low = math.floor(relative)
+        return (round((index * pitch - coordinate) / factor) + proposed["X"]
+                for index in (low, low + 1))
+
+    if part["Shape"] in ("Rectangle", "Square") and placement["Rotation"] % 90:
+        for vertex_x, vertex_y in list(moving.exterior.coords)[:-1]:
+            x_options.update(nearby_grid_offsets(vertex_x))
+            y_options.update(
+                round((index * pitch - vertex_y) / factor) + proposed["Y"]
+                for index in (math.floor(vertex_y / pitch), math.floor(vertex_y / pitch) + 1)
+            )
+    for other in others:
+        other_part = lookup[other["BlockPartID"]]
+        if other_part["Applique"]:
+            continue
+        bounds = placed_shape(other_part, other, scale).bounds
+        for value in (bounds[0], bounds[2], bounds[0] - moving_width, bounds[2] - moving_width):
+            candidate = round(value / factor)
+            if abs(candidate - base_x) <= tolerance_units:
+                x_options.add(candidate)
+        for value in (bounds[1], bounds[3], bounds[1] - moving_height, bounds[3] - moving_height):
+            candidate = round(value / factor)
+            if abs(candidate - base_y) <= tolerance_units:
+                y_options.add(candidate)
+
+    candidates = sorted(((cx, cy) for cx in x_options for cy in y_options),
+                        key=lambda item: ((item[0] - x) ** 2 + (item[1] - y) ** 2,
+                                          item[0], item[1]))
+    tolerance_area = max(1e-10, target.length * 5e-7 * scale)
+
+    def on_grid(value):
+        remainder = value / (step * factor)
+        return abs(remainder - round(remainder)) <= 1e-6
+
+    def aligned(geometry):
+        vertices = list(geometry.exterior.coords)[:-1]
+        if part["Shape"] in ("Rectangle", "Square"):
+            if placement["Rotation"] % 90 == 0:
+                return all(on_grid(px) and on_grid(py) for px, py in vertices)
+            intersections = [on_grid(px) and on_grid(py) for px, py in vertices]
+            lines = [on_grid(px) or on_grid(py) for px, py in vertices]
+            return (all(lines) and not any(intersections)) or (
+                sum(intersections) == 2 and not any(lines[index] for index, value in enumerate(intersections)
+                                                    if not value))
+        if "Triangle" in part["Shape"]:
+            first, second = vertices[0], vertices[1]
+            horizontal = abs(first[1] - second[1]) <= 1e-6
+            vertical = abs(first[0] - second[0]) <= 1e-6
+            base_aligned = (
+                horizontal or vertical
+            ) and all(on_grid(value) for point in (first, second) for value in point)
+            if not base_aligned:
+                return False
+            if part["Shape"] == "Right Triangle":
+                return all(on_grid(px) and on_grid(py) for px, py in vertices)
+            return True
+        return on_grid(geometry.bounds[0]) and on_grid(geometry.bounds[1])
+
+    for cx, cy in candidates:
+        if cx < 0 or cy < 0:
+            continue
+        candidate = {**proposed, "X": cx, "Y": cy}
+        geometry = placed_shape(part, candidate, scale)
+        if (geometry.difference(target).area > tolerance_area or not aligned(geometry)
+                or any(geometry.intersection(placed_shape(lookup[item["BlockPartID"]], item, scale)).area
+                       > tolerance_area for item in others)):
+            continue
+        return candidate
+    return None
+
+
 def fit_linear_polygon(polygon, values, reference=None):
     """Represent a polygon exactly enough using the existing straight-sided part types."""
     polygon = polygon.simplify(1e-10, preserve_topology=True)
@@ -147,6 +278,7 @@ def fit_linear_polygon(polygon, values, reference=None):
         for mirrored in (preferred_mirror, not preferred_mirror):
             rotation = round(edge_angle - (180 if mirrored else 0)) % 360
             data = {field.name: "" for field in PART_FIELDS}
+            data["Applique"] = "No"
             data.update({name: str(values.get(name, "") or "") for name in
                          ("PartName", "PartColor", "MinimumColorValue", "MaximumColorValue")})
             data["NumberInBlock"] = "1"
@@ -202,15 +334,24 @@ def validate_layout(block, parts, placements):
     if not expected or actual != expected or len(actual) != len(placements):
         return ["Each required part instance must have exactly one placement."]
     lookup = {part["ID"]: part for part in parts}
-    geometries = [placed_shape(lookup[p["BlockPartID"]], p, scale) for p in placements]
-    union = unary_union(geometries)
+    base_geometries = [
+        placed_shape(lookup[p["BlockPartID"]], p, scale)
+        for p in placements if not lookup[p["BlockPartID"]]["Applique"]
+    ]
+    applique_geometries = [
+        placed_shape(lookup[p["BlockPartID"]], p, scale)
+        for p in placements if lookup[p["BlockPartID"]]["Applique"]
+    ]
+    union = unary_union(base_geometries) if base_geometries else Polygon()
     # Triangle-side rounding is in unscaled inches, so scale its area tolerance too.
     tolerance = max(1e-10, target.length * 5e-7 * scale)
     issues = []
-    if sum(g.area for g in geometries) - union.area > tolerance:
+    if sum(g.area for g in base_geometries) - union.area > tolerance:
         issues.append("Parts overlap.")
     if union.difference(target).area > tolerance:
         issues.append("Parts extend outside the block.")
     if target.difference(union).area > tolerance:
         issues.append("Parts do not completely cover the block.")
+    if any(geometry.difference(union).area > tolerance for geometry in applique_geometries):
+        issues.append("Applique parts must be completely supported by base parts.")
     return issues

@@ -76,13 +76,17 @@ SCREEN_HELP = {
                    "to an independent draft. Highlight multiple blocks and choose Sketch to compare "
                    "their saved layouts. Scale changes finished dimensions, not seam allowance."),
     "Block Parts": ("Maintain a block's part definitions.", "Choose one supported shape and enter its "
-                    "finished dimensions, color and number per block. Triangle a is the horizontal base; "
+                    "finished dimensions, color, applique setting and number per block. Applique parts "
+                    "are layered above and must be fully supported by base parts. Triangle a is the horizontal base; "
                     "b and c meet its left and right ends. Circles and semicircles use diameter. "
                     "The list rounds sizes up to 1/8 inch for display only. Fabric Rules edits "
                     "the block's placement grouping."),
     "Block Sketch": ("Arrange each part instance.", "Choose a part instance, enter its unscaled base "
-                     "position, rotation and mirror setting, then Save Placement. The displayed sketch "
-                     "uses the block scale. Approval requires no overlap, gaps or out-of-bounds areas."),
+                     "position, rotation and mirror setting, or select an instance with its numbered "
+                     "button and drag it. Release previews alignment; Save Placement commits one move. "
+                     "The grid uses the common increment of base-piece dimensions and scales to the block. "
+                     "Base parts cannot overlap and must cover the block. Applique parts are layered above "
+                     "base parts and must be fully supported. Invalid drops are rejected."),
     "Fabric Rules": ("Set fabric selection rules for this block.", "Choose Legacy, Distinct, or Grouped. "
                      "Assign the same group name to positions that must share a fabric name; blank "
                      "positions are independent. Distinct also prefers different names across groups."),
@@ -344,6 +348,9 @@ FIELD_HELP = {
                           "with minimum no greater than maximum, or leave both blank for no restriction."),
     "MaximumColorValue": ("Choose the maximum fabric color value.", "Set both limits from 1 to 10 "
                           "with minimum no greater than maximum, or leave both blank for no restriction."),
+    "Applique": ("Set whether this part is applique.", "Yes layers every instance of this part above the base "
+                 "layout; each instance must be fully supported by base parts. No keeps it in the "
+                 "non-overlapping base layout."),
     "Placement": ("Choose an instance to position.", "Select a numbered part instance."),
     "PositionX": ("Enter its horizontal position.", "Unscaled distance from the left edge in inches."),
     "PositionY": ("Enter its vertical position.", "Unscaled distance from the top edge in inches."),
@@ -625,13 +632,14 @@ SCREEN_FIELDS = {
 }
 SCREEN_COLUMNS = {
     "Block Template": tuple(dict.fromkeys((*BLOCK_COLUMNS, "PartName", "Shape", "PartColor",
-                                            "MinimumColorValue", "MaximumColorValue", "SideA", "SideB",
+                                            "MinimumColorValue", "MaximumColorValue", "Applique", "SideA", "SideB",
                                             "SideC", "Diameter", "PartWidth", "PartLength", "NumberInBlock"))),
     "Eligible Fabrics": ("ID", "FabricName", "Color", "ColorValue", "UsableWidth", "UsableLength",
                          "Assigned", "Eligibility"),
     "QuiltBlock": BLOCK_COLUMNS,
     "Block Parts": ("ID", "PartName", "Shape", "PartColor", "MinimumColorValue", "MaximumColorValue",
-                    "SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength", "NumberInBlock"),
+                    "Applique", "SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength",
+                    "NumberInBlock"),
     "ErrorMessage": ERROR_COLUMNS,
     "Fabric": LIST_COLUMNS,
     "DropDown": DROPDOWN_COLUMNS,

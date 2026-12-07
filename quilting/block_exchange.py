@@ -9,7 +9,7 @@ from .model import FieldError, display_measurement, measurement
 
 
 FORMAT = "QuiltingTools Block"
-VERSION = 1
+VERSION = 2
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_PLACEMENTS = 10000
 BLOCK_NAMES = tuple(field.name for field in BLOCK_FIELDS)
@@ -120,6 +120,7 @@ def encode_template(block, parts, placements, rule):
                 "block": block_values, "rule": rule["mode"], "parts": []}
     for part in parts:
         values = {name: "" if part[name] is None else str(part[name]) for name in PART_NAMES}
+        values["Applique"] = "Yes" if part["Applique"] else "No"
         for name in DIMENSIONS:
             values[name] = "" if part[name] is None else display_measurement(part[name])
         rows = []

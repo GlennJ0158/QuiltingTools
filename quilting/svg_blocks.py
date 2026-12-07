@@ -191,9 +191,10 @@ def import_svg(content, filename, choices=None):
         index = len(doc["parts"]) + 1
         if index > 10000:
             _error("SVG blocks may contain at most 10,000 parts.")
-        base = {"PartName": f"Part {index}", "PartColor": COLORS[color]}
+        base = {"PartName": f"Part {index}", "PartColor": COLORS[color], "Applique": "No"}
         part, placement = fit_linear_polygon(shape, base)
         values = {field.name: "" if part[field.name] is None else str(part[field.name]) for field in PART_FIELDS}
+        values["Applique"] = "No"
         for name in DIMENSIONS:
             values[name] = "" if part[name] is None else display_measurement(part[name])
         doc["parts"].append({"values": values, "placements": [{

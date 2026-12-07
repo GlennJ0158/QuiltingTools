@@ -19,7 +19,7 @@ python QuiltingTools.py --database "/path/to/QuiltingInventory.db"
 
 The default database is `QuiltingTools/QuiltingInventory.db` in your home directory.
 Fabric and Setup show the actual database path. A new database is initialized
-automatically. Schema version 19 is the current development baseline. Upgrade
+automatically. Schema version 20 is the current development baseline. Upgrade
 code for older versions remains in place for now; the application is not yet
 deployed. Upgrades add optional fabric color values and block-part ranges and
 later database features; declining leaves the database unchanged. Close all
@@ -303,6 +303,31 @@ Filter, sort, highlighted selection, and named selection sets apply to the templ
 **Create from Template** on QuiltBlock creates an independent draft from the
 saved library, including the starter designs and any edits made to them.
 
+Each part definition has an **Applique** setting shared by all its instances.
+No (the default) makes the instances part of the base layout: they cannot
+overlap and must join to cover the finished block. Yes places instances above
+the base layout; each must fit inside the block and be completely supported by
+the base pieces below it. An applique part cannot support another applique.
+
+The shared **Sketch** editor provides one numbered selector per instance.
+Select by button or by clicking the part, then drag to preview a move. Release
+snaps eligible base pieces to the grid and nearby edges; **Save Placement**
+commits the selected instance's position, rotation and mirror settings. A
+selection change with unsaved edits requires confirmation. The grid uses the
+common increment from non-applique dimensions (rectangle widths/lengths,
+triangle bases/heights, or circle diameters); diagonal triangle sides and
+applique dimensions do not set its spacing. Fine grid lines are thinned on
+screen without changing snap precision. Rectangles and triangles must satisfy
+their shape-specific alignment rules: unrotated rectangles align all corners
+to grid intersections; rotated rectangles use the agreed corner patterns;
+right-triangle legs align to grid lines, and other triangle bases align with
+their endpoints at intersections. Circles and semicircles snap by their
+bounding-box origin. Invalid, overlapping or impossible-to-align drops are
+rejected. If a non-applique part is dropped over another without a nearby
+aligned edge, the editor can change its shared Applique setting; declining
+tries the nearest valid open position instead. Applique changes and drag
+positions remain drafts until Save Placement is selected.
+
 Width and length may scale independently for straight-sided parts when every
 transformed piece is still a supported square, rectangle, right triangle or
 isosceles triangle with a whole-degree rotation. A square may become a rectangle.
@@ -314,10 +339,10 @@ is preserved, even if differently transformed instances require separate part
 definitions.
 
 **Export Block** saves a complete, valid selected template to a new `.qtblock`
-file; existing files are never replaced. The version 1 UTF-8 JSON exchange
+file; existing files are never replaced. The version 2 UTF-8 JSON exchange
 format uses inches and carries the name, description, dimensions, scale, seam
-allowance, part definitions, placements, colors, value limits, rule mode and
-fabric groups; database IDs and inventory are not included. **Import Block**
+allowance, part definitions including the Applique setting, placements, colors,
+value limits, rule mode and fabric groups; database IDs and inventory are not included. **Import Block**
 accepts this format or an assembled SVG of up to 5 MiB. It shows a sketch and
 the dimensions, parts, colors, placements, and groups for review before
 creating an independent draft. Choose a unique template name; colors must exist

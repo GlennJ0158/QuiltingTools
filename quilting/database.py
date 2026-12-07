@@ -33,7 +33,7 @@ from .model import (
 )
 
 APPLICATION_ID = 0x5155494C
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 
 class MissingHelp(FieldError):
@@ -73,7 +73,8 @@ CREATE TABLE BlockPart (
         (typeof(MinimumColorValue) = 'integer' AND MinimumColorValue BETWEEN 1 AND 10)),
     MaximumColorValue INTEGER CHECK((MaximumColorValue IS NULL AND MinimumColorValue IS NULL) OR
         (typeof(MaximumColorValue) = 'integer' AND MaximumColorValue BETWEEN 1 AND 10
-         AND MinimumColorValue IS NOT NULL AND MinimumColorValue <= MaximumColorValue))
+         AND MinimumColorValue IS NOT NULL AND MinimumColorValue <= MaximumColorValue)),
+    Applique INTEGER NOT NULL DEFAULT 0 CHECK(Applique IN (0, 1))
 );
 CREATE TABLE BlockPartPlacement (
     ID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -357,7 +358,7 @@ TABLE_COLUMNS = {
                    "Scale", "SeamAllowance", "Status", "Revision", "DateCreated", "DateModified"),
     "BlockPart": ("ID", "QuiltBlockID", "PartName", "Shape", "PartColor", "NumberInBlock",
                   "PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter",
-                  "MinimumColorValue", "MaximumColorValue"),
+                  "MinimumColorValue", "MaximumColorValue", "Applique"),
     "BlockPartPlacement": ("ID", "BlockPartID", "Instance", "X", "Y", "Rotation", "Mirrored"),
     "BlockFabricRule": ("QuiltBlockID", "Mode"),
     "PlacementFabricGroup": ("PlacementID", "GroupName"),
@@ -446,6 +447,7 @@ class Database:
                 self._update_fabric_filter_help()
                 self._update_fabric_group_help()
                 self._update_template_help()
+                self._update_block_sketch_help()
                 self._update_back_maintenance_help()
                 self._update_back_remnant_help()
                 self._update_conflict_reference()
@@ -487,6 +489,8 @@ class Database:
                 continue
             columns = tuple(row[1] for row in connection.execute(f'PRAGMA table_info("{table}")'))
             if version < 15 and table == "FabricPiece":
+                expected = expected[:-1]
+            if version < 20 and table == "BlockPart":
                 expected = expected[:-1]
             if version < 15 and table == "BlockPart":
                 expected = expected[:-2]
@@ -578,6 +582,10 @@ class Database:
                         "CHECK((MaximumColorValue IS NULL AND MinimumColorValue IS NULL) OR "
                         "(typeof(MaximumColorValue) = 'integer' AND MaximumColorValue BETWEEN 1 AND 10 "
                         "AND MinimumColorValue IS NOT NULL AND MinimumColorValue <= MaximumColorValue))")
+            if 9 <= version < 20:
+                self.connection.execute(
+                    "ALTER TABLE BlockPart ADD COLUMN Applique INTEGER NOT NULL DEFAULT 0 "
+                    "CHECK(Applique IN (0, 1))")
             if 9 <= version < 16:
                 self.connection.execute("""
                     CREATE TABLE QuiltPartFabric (
@@ -909,6 +917,30 @@ class Database:
                 "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Block Template' "
                 "AND FieldName='ScreenHelp' AND HoverText=? AND FullText=?",
                 (*default_help()["Block Template", "ScreenHelp"], *pair))
+
+    def _update_block_sketch_help(self):
+        defaults = default_help()
+        previous = {
+            "Block Parts": (
+                "Choose one supported shape and enter its finished dimensions, color and number per block. "
+                "Triangle a is the horizontal base; b and c meet its left and right ends. Circles and "
+                "semicircles use diameter. The list rounds sizes up to 1/8 inch for display only. "
+                "Fabric Rules edits the block's placement grouping.",
+            ),
+            "Block Sketch": (
+                "Choose a part instance, enter its unscaled base position, rotation and mirror setting, "
+                "then Save Placement. The displayed sketch uses the block scale. Approval requires no "
+                "overlap, gaps or out-of-bounds areas.",
+            ),
+        }
+        for screen, pairs in previous.items():
+            for old_full in pairs:
+                hover, full = defaults[screen, "ScreenHelp"]
+                self.connection.execute(
+                    "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? "
+                    "AND FieldName='ScreenHelp' AND FullText=?",
+                    (hover, full, screen, old_full),
+                )
 
     def _upgrade_margin_help(self):
         defaults = default_help()
@@ -1687,7 +1719,8 @@ class Database:
             part_ids = {}
             for part in parsed["parts"]:
                 names = ("PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
-                         "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue")
+                         "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
+                         "Applique")
                 part_ids[part["ID"]] = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, " + ", ".join(names) + ") VALUES (" +
                     ", ".join("?" for _ in range(len(names) + 1)) + ")",
@@ -1760,16 +1793,18 @@ class Database:
                 part_values = {name: str(part[name]) if part[name] is not None else ""
                                for name in ("PartName", "Shape", "PartColor", "NumberInBlock",
                                             "MinimumColorValue", "MaximumColorValue")}
+                part_values["Applique"] = "Yes" if part["Applique"] else "No"
                 part_values["NumberInBlock"] = str(len(placements))
                 part_values.update({name: display_measurement(value) if value is not None else ""
                                     for name, value in zip(dimensions, dimension_values)})
                 parsed = parse_part(part_values, {"PartColor": (part_values["PartColor"],)})
                 new_part = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
-                    "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, MaximumColorValue) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
+                    "MaximumColorValue, Applique) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (block_id, *(parsed[name] for name in ("PartName", "Shape", "PartColor", "NumberInBlock",
-                                                           *dimensions, "MinimumColorValue", "MaximumColorValue")))).lastrowid
+                                                           *dimensions, "MinimumColorValue", "MaximumColorValue",
+                                                           "Applique")))).lastrowid
                 for instance, (placement, group) in enumerate(placements, 1):
                     new_placement = self.connection.execute(
                         "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
@@ -1812,11 +1847,12 @@ class Database:
             part = parse_part(spec["values"], choices)
             part_cursor = self.connection.execute(
                 "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
-                "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, MaximumColorValue) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
+                "MaximumColorValue, Applique) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (block_id, *(part[field] for field in (
                     "PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
-                    "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue"))))
+                    "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
+                    "Applique"))))
             part_id = part_cursor.lastrowid
             self.connection.executemany(
                 "INSERT INTO BlockPartPlacement "
@@ -1870,11 +1906,12 @@ class Database:
             for part in self.block_parts(block_id):
                 result = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
-                    "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, MaximumColorValue) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
+                    "MaximumColorValue, Applique) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (new_id, *(part[name] for name in (
                         "PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
-                        "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue"))))
+                        "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
+                        "Applique"))))
                 self.connection.execute(
                     "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
                     "SELECT ?, Instance, X, Y, Rotation, Mirrored FROM BlockPartPlacement WHERE BlockPartID = ?",
@@ -1895,15 +1932,15 @@ class Database:
             if part_id is None:
                 cursor = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
-                    "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, MaximumColorValue) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
+                    "MaximumColorValue, Applique) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (block_id, *clean.values()))
                 part_id = cursor.lastrowid
             else:
                 cursor = self.connection.execute(
                     "UPDATE BlockPart SET PartName=?, Shape=?, PartColor=?, NumberInBlock=?, "
                     "PartWidth=?, PartLength=?, SideA=?, SideB=?, SideC=?, Diameter=?, "
-                    "MinimumColorValue=?, MaximumColorValue=? "
+                    "MinimumColorValue=?, MaximumColorValue=?, Applique=? "
                     "WHERE ID=? AND QuiltBlockID=?", (*clean.values(), part_id, block_id))
                 if cursor.rowcount != 1:
                     raise FieldError("MissingRecord", "BlockPart")
@@ -1926,12 +1963,18 @@ class Database:
                 raise FieldError("MissingRecord", "BlockPart")
             self._touch_block(block_id)
 
-    def save_block_placement(self, block_id, revision, placement_id, x, y, rotation, mirrored):
+    def save_block_placement(self, block_id, revision, placement_id, x, y, rotation, mirrored, applique=None):
         if (type(x) is not int or type(y) is not int or x < 0 or y < 0
-                or type(rotation) is not int or not 0 <= rotation < 360 or type(mirrored) is not bool):
+                or type(rotation) is not int or not 0 <= rotation < 360 or type(mirrored) is not bool
+                or (applique is not None and type(applique) is not bool)):
             raise FieldError("Choice", "BlockPartPlacement")
         with self._write_transaction():
             self._block_draft(block_id, revision)
+            if applique is not None:
+                self.connection.execute(
+                    "UPDATE BlockPart SET Applique=? WHERE ID=(SELECT BlockPartID FROM BlockPartPlacement "
+                    "WHERE ID=? AND BlockPartID IN (SELECT ID FROM BlockPart WHERE QuiltBlockID=?))",
+                    (int(applique), placement_id, block_id))
             cursor = self.connection.execute(
                 "UPDATE BlockPartPlacement SET X=?, Y=?, Rotation=?, Mirrored=? WHERE ID=? AND "
                 "BlockPartID IN (SELECT ID FROM BlockPart WHERE QuiltBlockID=?)",

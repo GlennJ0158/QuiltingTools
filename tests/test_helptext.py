@@ -81,6 +81,26 @@ class HelpTextTests(unittest.TestCase):
         self.assertEqual(self.db.help_pair("QuiltBlock", "Button:Create"),
                          default_help()["QuiltBlock", "Button:Create"])
 
+    def test_block_sketch_help_updates_previous_defaults_without_replacing_custom_text(self):
+        old = (
+            "Arrange each part instance.",
+            "Choose a part instance, enter its unscaled base position, rotation and mirror setting, "
+            "then Save Placement. The displayed sketch uses the block scale. Approval requires no "
+            "overlap, gaps or out-of-bounds areas.",
+        )
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? "
+                "WHERE TableName='Block Sketch' AND FieldName='ScreenHelp'", old)
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='Custom applique help' "
+                "WHERE TableName='Block Parts' AND FieldName='Applique'")
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair("Block Sketch", "ScreenHelp"),
+                         default_help()["Block Sketch", "ScreenHelp"])
+        self.assertEqual(self.db.help_pair("Block Parts", "Applique")[1], "Custom applique help")
+
     def test_back_maintenance_help_updates_old_defaults_and_preserves_custom_text(self):
         old = (
             "Restrict the adjacent list to highlighted records.",
