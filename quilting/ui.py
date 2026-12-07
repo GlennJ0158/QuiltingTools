@@ -367,6 +367,9 @@ class RecordList(ttk.Frame):
 class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
     def __init__(self, root, database):
         self.root, self.db = root, database
+        root.bind_class("Text", "<Tab>", self.focus_next)
+        root.bind_class("Text", "<Shift-Tab>", self.focus_previous)
+        root.bind_class("Text", "<ISO_Left_Tab>", self.focus_previous)
         root.help_owner = self
         self.current = "Fabric"
         self.dialogs, self.dialog_forms, self.dialog_dirty = [], {}, {}
@@ -417,9 +420,9 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
                          memo_height=2, memo_scrollbars=True, wide_memos=("Notes",),
                          allow_field_apply=True)
         self.form.pack(fill="x")
-        self.details = ttk.Label(entry, text="New fabric rectangle", padding=(8, 4), style="Entry.TLabel")
-        self.details.pack(anchor="w")
+        self.details = ttk.Label(entry, padding=(8, 4), style="Entry.TLabel")
         actions = ttk.Frame(entry, padding=8, style="Entry.TFrame")
+        self.inventory_actions = actions
         actions.pack(fill="x")
         self.add_button = self.button(actions, "Add", self.add)
         self.update_button = self.button(actions, "Update", self.update)
@@ -477,7 +480,20 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
             widget = widget.master
         return self.current
 
+    @staticmethod
+    def focus_next(event):
+        event.widget.tk_focusNext().focus_set()
+        return "break"
+
+    @staticmethod
+    def focus_previous(event):
+        event.widget.tk_focusPrev().focus_set()
+        return "break"
+
     def attach_help(self, widget, name):
+        if isinstance(widget, (ttk.Label, tk.Canvas)):
+            widget.configure(takefocus=False)
+
         def key():
             return self.context(widget), name() if callable(name) else name
 
@@ -638,7 +654,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         self.form.defaults()
         self.form.set_apply_mode(False)
         self.initial_values = self.form.values()
-        self.details.configure(text="New fabric rectangle")
+        self.details.pack_forget()
         self.add_button.state(["!disabled"])
         self.update_button.state(["disabled"])
 
@@ -650,11 +666,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         })
         self.piece_id, self.revision = piece_id, row["Revision"]
         self.initial_values = self.form.values()
-        self.details.configure(
-            text=f"ID: {piece_id}    Revision: {self.revision}    "
-                 f"Created: {display_timestamp(row['DateCreated'])}    "
-                 f"Modified: {display_timestamp(row['DateModified'])}",
-        )
+        self.details.pack_forget()
         self.add_button.state(["!disabled"])
         self.update_button.state(["!disabled"])
 
@@ -679,6 +691,7 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
                     text=f"{len(selected)} highlighted; check fields to apply to every selected piece. "
                          "A blank checked optional field clears it.",
                 )
+                self.details.pack(anchor="w", before=self.inventory_actions)
                 self.add_button.state(["disabled"])
                 self.update_button.state(["!disabled"])
         self.last_selection = selected
@@ -2385,13 +2398,12 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
         if self.piece_id is None:
             raise FieldError("OneRecord", "Fabric Inventory")
         piece_id = self.piece_id
+        piece = self.db.get_piece(piece_id)
         window = self.dialog(
-            f"{display_fabric_name(self.db.get_piece(piece_id)['FabricName'], piece_id)} - History", "History",
+            f"{display_fabric_name(piece['FabricName'], piece_id)} - History", "History",
         )
         window.geometry("950x600")
         state = self.new_list_state(self.db.load_sort("HistorySort"), HISTORY_FILTER_FIELDS)
-        listing = RecordList(window, ("ID", "Action", "DateCreated"))
-        state["tree"] = listing.tree
         rows = []
 
         def refresh_history():
@@ -2411,11 +2423,17 @@ class Application(TemplateScreenMixin, BlockScreenMixin, QuiltScreenMixin):
                 text.delete("1.0", "end")
                 text.configure(state="disabled")
 
+        identity = ttk.Label(window, text=f"Fabric ID: {piece_id}   Fabric Name: {piece['FabricName']}   "
+                             f"Color: {piece['Color'] or ''}", padding=(8, 4), justify="left")
+        identity.pack(fill="x")
+        identity.bind("<Configure>", lambda event: identity.configure(wraplength=max(1, event.width - 16)))
         tools = ttk.Frame(window, padding=(8, 0))
         tools.pack(fill="x")
         self.add_working_list_tools(
             tools, "History", state, piece_id, refresh_history, lambda: rows,
         )
+        listing = RecordList(window, ("ID", "Action", "DateCreated"))
+        state["tree"] = listing.tree
         listing.pack(fill="both", expand=True)
         text = tk.Text(window, height=14, wrap="word", state="disabled")
         text.pack(fill="both", expand=True, padx=8, pady=8)

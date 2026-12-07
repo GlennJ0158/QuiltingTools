@@ -158,7 +158,8 @@ exceed the available space or overlap: verify fit and allocations before cutting
   the window. Measurements use six characters; longer fractions still fit as
   scrollable input without restricting their accepted precision. Metadata keeps
   full timestamps in SQLite but displays local dates and `HH:MM` only.
-- **History** shows before/after snapshots of every saved addition or change.
+- **History** identifies the selected saved rectangle by fabric ID, name and
+  color above the controls, and shows before/after snapshots of every saved addition or change.
   No-op updates do not add history. Each save and its history commit together.
   Revision checks reject stale updates from another application instance.
 - **Retired** removes a piece from the initial Available view without deleting
@@ -496,7 +497,9 @@ record count, followed by its active sort and any restrictions. That count is
 not the number of highlighted rows. Numeric values **and their column headings**
 are right-aligned; all other values and headings are left-aligned. Internal
 descriptive names such as `UsableWidth` appear as `Usable Width` in labels.
-Press F1 in an editable field for help.
+Press F1 in an editable field for help. Tab and Shift+Tab move between controls
+and lists, skipping headings; Tab in a multiline entry moves focus rather than
+inserting a tab character.
 
 The **DropDown** choices, **HelpText** catalog, **Quilt Backs** saved plans and read-only **History** list use
 the same selection, filtering, named-set and multi-column sort workflow. Dropdown

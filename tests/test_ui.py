@@ -806,6 +806,8 @@ class ScreenTests(unittest.TestCase):
         self.app.list.tree.selection_set((str(first), str(second)))
         self.root.update()
         self.assertTrue(self.app.form.apply_mode)
+        self.assertEqual(self.app.details.winfo_manager(), "pack")
+        self.assertIn("2 highlighted", self.app.details.cget("text"))
         self.app.form.apply_variables["Color"].set(True)
         self.app.form.variables["Color"].set("Blue")
         self.app.update()
@@ -1081,14 +1083,25 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(form.variables["FieldName"].get(), "Color")
         self.assertEqual(form.variables["ListItem"].get(), "Draft")
 
-    def test_metadata_and_history_times_have_minute_precision_only(self):
-        piece_id = self.add_piece()
+    def test_history_identifies_selected_saved_fabric_and_formats_times(self):
+        self.root.deiconify()
+        first = self.add_piece(FabricName="First", Color="Red")
+        piece_id = self.add_piece(FabricName="Second", Color="Blue")
         row = self.db.get_piece(piece_id)
-        self.assertIn("Created: " + display_timestamp(row["DateCreated"]), self.app.details.cget("text"))
-        self.assertNotIn(row["DateCreated"], self.app.details.cget("text"))
-        self.assertRegex(self.app.details.cget("text"), r"Created: \d{4}-\d\d-\d\d \d\d:\d\d    Modified:")
+        self.assertEqual(self.app.details.winfo_manager(), "")
+        self.assertEqual(self.app.revision, row["Revision"])
+        self.app.form.variables["FabricName"].set("Unsaved name")
+        self.app.form.variables["Color"].set("Unsaved color")
         self.app.open_history()
         window = self.dialog()
+        identity = next(child for child in window.winfo_children() if isinstance(child, ttk.Label)
+                        and child.cget("text").startswith("Fabric ID:"))
+        self.assertEqual(identity.cget("text"),
+                         f"Fabric ID: {piece_id}   Fabric Name: Second   Color: Blue")
+        self.root.update()
+        tools = next(widget for widget in descendants(window)
+                     if isinstance(widget, ttk.Button) and widget.cget("text") == "Filter").master
+        self.assertLess(identity.winfo_y(), tools.winfo_y())
         listing = next(child for child in window.winfo_children() if isinstance(child, RecordList))
         item = listing.tree.get_children()[0]
         self.assertRegex(listing.tree.set(item, "DateCreated"), r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
@@ -1097,6 +1110,111 @@ class ScreenTests(unittest.TestCase):
         text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
         self.assertNotIn(row["DateCreated"], text.get("1.0", "end"))
         self.assertIn(display_timestamp(row["DateCreated"]), text.get("1.0", "end"))
+        window.destroy()
+        self.app.list.tree.selection_set(str(first))
+        self.root.update()
+        self.app.open_history()
+        identity = next(child for child in self.dialog().winfo_children() if isinstance(child, ttk.Label)
+                        and child.cget("text").startswith("Fabric ID:"))
+        self.assertEqual(identity.cget("text"), f"Fabric ID: {first}   Fabric Name: First   Color: Red")
+        self.dialog().destroy()
+        blank = self.add_piece(FabricName="No color")
+        self.app.open_history()
+        identity = next(child for child in self.dialog().winfo_children() if isinstance(child, ttk.Label)
+                        and child.cget("text").startswith("Fabric ID:"))
+        self.assertEqual(identity.cget("text"), f"Fabric ID: {blank}   Fabric Name: No color   Color: ")
+        self.errors.assert_not_called()
+
+    def test_tab_traversal_skips_headings_and_visits_controls_and_lists(self):
+        self.root.deiconify()
+        piece_id = self.add_piece()
+        self.root.update()
+
+        def verify_cycle(start):
+            start.focus_force()
+            self.root.update()
+            visited = []
+            while True:
+                widget = self.root.focus_get()
+                self.assertIsNotNone(widget)
+                self.assertNotIsInstance(widget, (ttk.Label, tk.Canvas))
+                self.assertNotIn(widget, visited)
+                visited.append(widget)
+                expected = widget.tk_focusNext()
+                widget.event_generate("<Tab>")
+                self.root.update()
+                self.assertEqual(self.root.focus_get(), expected, str(widget))
+                if expected == start:
+                    break
+                self.assertLess(len(visited), 200)
+            for expected in reversed(visited):
+                widget = self.root.focus_get()
+                widget.event_generate("<Shift-Tab>")
+                self.root.update()
+                self.assertEqual(self.root.focus_get(), expected, str(widget))
+            return visited
+
+        for screen in self.app.screens:
+            with self.subTest(screen=screen):
+                self.app.show_screen(screen)
+                self.root.update()
+                visited = verify_cycle(self.app.nav.buttons["Screen Help"])
+                if screen == "Fabric":
+                    self.assertIn(self.app.list.tree, visited)
+                    self.assertIn(self.app.form.widgets["Notes"], visited)
+                    self.assertIn(self.app.form.widgets["FabricName"], visited)
+                if screen == "Quilt Backs":
+                    self.assertIn(self.app.back_stock.tree, visited)
+        self.app.show_screen("Fabric")
+        second = self.add_piece(FabricName="Second piece")
+        self.app.list.tree.selection_set((str(piece_id), str(second)))
+        self.root.update()
+        visited = verify_cycle(self.app.nav.buttons["Screen Help"])
+        self.assertIn(self.app.form.apply_checks["FabricName"], visited)
+        self.app.list.tree.selection_set(str(piece_id))
+        self.root.update()
+        self.assertEqual(self.app.details.winfo_manager(), "")
+        self.app.load_piece(piece_id)
+        self.app.open_history()
+        window = self.app.dialogs[-1]
+        self.root.update()
+        visited = verify_cycle(window.nav.buttons["Screen Help"])
+        history_list = next(child for child in window.winfo_children() if isinstance(child, RecordList))
+        self.assertIn(history_list.tree, visited)
+        history_filter = next(widget for widget in descendants(window)
+                              if isinstance(widget, ttk.Button) and widget.cget("text") == "Filter")
+        self.assertLess(visited.index(history_filter), visited.index(history_list.tree))
+        window.destroy()
+        self.app.open_filter()
+        window = self.app.dialogs[-1]
+        self.root.update()
+        visited = verify_cycle(window.nav.buttons["Screen Help"])
+        form = self.app.dialog_forms[window][0]
+        self.assertIn(form.widgets["FabricName"], visited)
+        window.destroy()
+        self.errors.assert_not_called()
+
+    def test_tab_and_shift_tab_leave_multiline_entries_without_inserting_text(self):
+        self.root.deiconify()
+        for screen, form, field in (
+                ("Fabric", self.app.form, "Notes"),
+                ("HelpText", self.app.help_form, "HoverText"),
+                ("ErrorMessage", self.app.error_form, "ErrorText")):
+            with self.subTest(screen=screen):
+                self.app.show_screen(screen)
+                widget = form.widgets[field]
+                widget.focus_force()
+                self.root.update()
+                before = widget.get("1.0", "end-1c")
+                next_widget = widget.tk_focusNext()
+                widget.event_generate("<Tab>")
+                self.root.update()
+                self.assertEqual(self.root.focus_get(), next_widget)
+                self.assertEqual(widget.get("1.0", "end-1c"), before)
+                next_widget.event_generate("<Shift-Tab>")
+                self.root.update()
+                self.assertEqual(self.root.focus_get(), widget)
+                self.assertEqual(widget.get("1.0", "end-1c"), before)
 
     def test_navigation_order_alignment_and_help_coverage_on_every_screen(self):
         self.root.deiconify()
