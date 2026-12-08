@@ -442,6 +442,7 @@ class Database:
                 self._upgrade()
             self.validate(self.connection)
             with self.connection:
+                self._migrate_sketch_save_help()
                 self._seed_help()
                 self._seed_builtin_templates()
                 self._update_fabric_filter_help()
@@ -920,8 +921,34 @@ class Database:
                 "AND FieldName='ScreenHelp' AND HoverText=? AND FullText=?",
                 (*default_help()["Block Template", "ScreenHelp"], *pair))
 
+    def _migrate_sketch_save_help(self):
+        old = ("Save the selected placement.", "Persist the part instance position and orientation.")
+        new = default_help()["Block Sketch", "Button:Save Changes"]
+        self.connection.execute(
+            "UPDATE HelpText SET FieldName='Button:Save Changes', "
+            "HoverText=CASE WHEN HoverText=? AND FullText=? THEN ? ELSE HoverText END, "
+            "FullText=CASE WHEN HoverText=? AND FullText=? THEN ? ELSE FullText END "
+            "WHERE TableName='Block Sketch' AND FieldName='Button:Save Placement' AND NOT EXISTS "
+            "(SELECT 1 FROM HelpText WHERE TableName='Block Sketch' AND FieldName='Button:Save Changes')",
+            (*old, new[0], *old, new[1]))
+
     def _update_block_sketch_help(self):
         defaults = default_help()
+        old_screen = (
+            "Arrange each part instance.",
+            "Choose a part instance, enter its unscaled base position, rotation and mirror setting, or "
+            "select an instance with its numbered button and drag it. Release previews alignment; "
+            "Save Placement commits one move. The grid uses the common increment of base-piece dimensions "
+            "and scales to the block. Base parts cannot overlap and must cover the block. Applique parts "
+            "are layered above base parts and must be fully supported. Invalid drops are rejected.",
+        )
+        old_print = ("Print this block sketch.", "Save an HTML report; confirm before replacing an "
+                     "existing file. The report includes finished shapes and bounding cut dimensions.")
+        for field, old_pair in (("ScreenHelp", old_screen), ("Button:Print Sketch", old_print)):
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Block Sketch' "
+                "AND FieldName=? AND HoverText=? AND FullText=?",
+                (*defaults["Block Sketch", field], field, *old_pair))
         previous = {
             "Block Parts": (
                 "Choose one supported shape and enter its finished dimensions, color and number per block. "
@@ -2030,6 +2057,35 @@ class Database:
             if cursor.rowcount != 1:
                 raise FieldError("MissingRecord", "BlockPartPlacement")
             self._touch_block(block_id)
+
+    def save_block_placements(self, block_id, revision, placements, applique):
+        for item in placements:
+            if (type(item["ID"]) is not int or type(item["X"]) is not int or item["X"] < 0
+                    or type(item["Y"]) is not int or item["Y"] < 0
+                    or type(item["Rotation"]) is not int or not 0 <= item["Rotation"] < 360
+                    or type(item["Mirrored"]) is not bool):
+                raise FieldError("Choice", "BlockPartPlacement")
+        if (len({item["ID"] for item in placements}) != len(placements)
+                or any(type(part_id) is not int or type(value) is not bool
+                       for part_id, value in applique.items())):
+            raise FieldError("Choice", "BlockPartPlacement")
+        with self._write_transaction():
+            self._block_draft(block_id, revision)
+            for part_id, value in applique.items():
+                cursor = self.connection.execute(
+                    "UPDATE BlockPart SET Applique=? WHERE ID=? AND QuiltBlockID=?",
+                    (int(value), part_id, block_id))
+                if cursor.rowcount != 1:
+                    raise FieldError("MissingRecord", "BlockPart")
+            for item in placements:
+                cursor = self.connection.execute(
+                    "UPDATE BlockPartPlacement SET X=?, Y=?, Rotation=?, Mirrored=? WHERE ID=? AND "
+                    "BlockPartID IN (SELECT ID FROM BlockPart WHERE QuiltBlockID=?)",
+                    (item["X"], item["Y"], item["Rotation"], int(item["Mirrored"]), item["ID"], block_id))
+                if cursor.rowcount != 1:
+                    raise FieldError("MissingRecord", "BlockPartPlacement")
+            if placements or applique:
+                self._touch_block(block_id)
 
     def approve_block(self, block_id, revision):
         with self._write_transaction():

@@ -292,12 +292,12 @@ the actual stored values. Diameter is editable only for circles and semicircles.
 **Fabric Rules** is also available from Parts.
 
 **Sketch** shows every part instance using finished dimensions; choose an instance
-and save its unscaled position from the top left of the block, rotation in whole
+and edit its unscaled position from the top left of the block, rotation in whole
 degrees, and optional mirror. Its reported cut bounding dimensions come from an
 outward seam offset, not independently enlarged triangle sides. Curves and
 offsets are approximated as polygons (64 segments per quarter-circle); printed
 outlines are visual guides, not cutting templates. Print Sketch saves an HTML
-report and opens the browser print dialog. Confirm in the save dialog to replace
+report of the current working sketch, including unsaved edits, and opens the browser print dialog. Confirm in the save dialog to replace
 an existing file.
 To compare saved layouts side by side, highlight multiple block rows (Ctrl-click
 or Shift-click) and choose **Sketch**. Scroll to see additional blocks; close the
@@ -334,9 +334,11 @@ the base pieces below it. An applique part cannot support another applique.
 
 The shared **Sketch** editor provides one numbered selector per instance.
 Select by button or by clicking the part, then drag to preview a move. Release
-snaps eligible base pieces to the grid and nearby edges; **Save Placement**
-commits the selected instance's position, rotation and mirror settings. A
-selection change with unsaved edits requires confirmation. The grid uses the
+snaps eligible base pieces to the grid and nearby edges. Move or edit multiple
+instances before choosing **Save Changes** to commit all changes together.
+Invalid entries must be corrected before changing instances. Closing with
+unsaved changes asks for confirmation. Incomplete layouts can be saved as drafts;
+approval still requires a complete valid layout. The grid uses the
 common increment from non-applique dimensions (rectangle widths/lengths,
 triangle bases/heights, or circle diameters); diagonal triangle sides and
 applique dimensions do not set its spacing. Fine grid lines are thinned on
@@ -349,7 +351,7 @@ bounding-box origin. Invalid, overlapping or impossible-to-align drops are
 rejected. If a non-applique part is dropped over another without a nearby
 aligned edge, the editor can change its shared Applique setting; declining
 tries the nearest valid open position instead. Applique changes and drag
-positions remain drafts until Save Placement is selected.
+positions remain drafts until Save Changes is selected.
 
 Width and length may scale independently for straight-sided parts when every
 transformed piece is still a supported square, rectangle, right triangle or

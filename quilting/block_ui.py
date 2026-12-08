@@ -79,7 +79,8 @@ def draw_block_sketch(canvas, block, parts, placements, selected_id=None, grid_s
     canvas.create_rectangle(15, 15, 15 + width * factor, 15 + length * factor,
                             outline="#444444", tags=("block-outline",))
     outlines, labels = [], []
-    ordered = sorted(placements, key=lambda p: bool(parts[p["BlockPartID"]]["Applique"]))
+    ordered = sorted(placements, key=lambda p: (bool(parts[p["BlockPartID"]]["Applique"]),
+                                                p["ID"] == selected_id))
     for placement in ordered:
         part = parts[placement["BlockPartID"]]
         geom = placed_shape(part, placement, scale)
@@ -633,7 +634,17 @@ class BlockScreenMixin:
             self.block_form.assign(self.block_initial)
         revision = self.block_revision if regular_block else self.db.get_block(block_id)["Revision"]
         window = self.dialog("Block Sketch", "Block Sketch")
-        window.geometry("1000x700")
+        window.geometry(f"{min(1000, window.winfo_screenwidth())}x{min(850, window.winfo_screenheight())}")
+
+        def keep_on_screen():
+            window.position_after_id = None
+            self.position_dialog(window)
+            window.update_idletasks()
+            window.geometry(f"+{max(0, min(window.winfo_x(), window.winfo_screenwidth() - window.winfo_width()))}"
+                            f"+{max(0, min(window.winfo_y(), window.winfo_screenheight() - window.winfo_height()))}")
+
+        window.after_cancel(window.position_after_id)
+        window.position_after_id = window.after_idle(keep_on_screen)
         block = self.db.get_block(block_id)
         scale = float(Decimal(block["Scale"]) / 100)
         width = block["FinishedWidth"] / UNITS_PER_INCH * scale
@@ -654,55 +665,60 @@ class BlockScreenMixin:
             lambda _: selector_canvas.configure(scrollregion=selector_canvas.bbox("all")),
         )
         canvas = tk.Canvas(window, width=600, height=450, background="white")
-        canvas.pack(fill="both", expand=True)
         self.attach_help(canvas, "BlockSketch")
         fields = (Field("Placement", "choice"), Field("PositionX", required=True, default="0"),
                   Field("PositionY", required=True, default="0"),
                   Field("Rotation", required=True, default="0"),
                   Field("Mirror", "choice", choices=("No", "Yes"), default="No"))
         form = Form(window, fields, columns=3, database=self.db, dropdown_scope="Block Sketch")
-        form.pack(fill="x")
         self.watch_dialog(window, form)
         status = ttk.Label(window)
-        status.pack(anchor="w")
         dimensions = ttk.Label(window, text="Select a placement to see cut dimensions.")
-        dimensions.pack(anchor="w")
         actions = ttk.Frame(window, padding=4)
-        actions.pack(fill="x")
+        actions.pack(side="bottom", fill="x")
+        dimensions.pack(side="bottom", anchor="w")
+        status.pack(side="bottom", anchor="w")
+        form.pack(side="bottom", fill="x")
+        canvas.pack(fill="both", expand=True)
         last_placement = ""
-        pending_placement = None
-        pending_applique = None
+        parts = {p["ID"]: dict(p) for p in self.db.block_parts(block_id)}
+        placements = {p["ID"]: dict(p) for p in self.db.block_placements(block_id)}
+        original_parts = {key: dict(value) for key, value in parts.items()}
+        original_placements = {key: dict(value) for key, value in placements.items()}
+        placement_fields = ("X", "Y", "Rotation", "Mirrored")
+        preview = None
         drag_start = drag_origin = None
-        drag_origin_was_pending = False
-        drag_previous_applique = None
         selector_buttons = {}
 
+        def changed_placements():
+            return [p for key, p in placements.items()
+                    if any(p[name] != original_placements[key][name] for name in placement_fields)]
+
+        def changed_applique():
+            return {key: bool(part["Applique"]) for key, part in parts.items()
+                    if part["Applique"] != original_parts[key]["Applique"]}
+
+        self.dialog_dirty[window] = lambda: bool(changed_placements() or changed_applique() or preview)
+
         def draw():
-            parts = {p["ID"]: p for p in self.db.block_parts(block_id)}
-            placements = self.db.block_placements(block_id)
-            if pending_applique is not None and pending_placement is not None:
-                parts[pending_placement["BlockPartID"]] = {
-                    **parts[pending_placement["BlockPartID"]], "Applique": pending_applique,
-                }
-            if pending_placement is not None:
-                placements = [pending_placement if p["ID"] == pending_placement["ID"] else p
-                              for p in placements]
+            displayed = [preview if preview is not None and p["ID"] == preview["ID"] else p
+                         for p in placements.values()]
             choices = {f"{parts[p['BlockPartID']]['PartName']} / part {p['BlockPartID']} / instance {p['Instance']}":
-                       p for p in placements}
+                       p for p in displayed}
             form.widgets["Placement"].configure(values=tuple(choices))
-            selected_id = next((p["ID"] for p in placements
+            selected_id = next((p["ID"] for p in displayed
                                 if choices.get(form.variables["Placement"].get(), {}).get("ID") == p["ID"]), None)
-            draw_block_sketch(canvas, block, parts, placements, selected_id, block_grid_step(list(parts.values())))
-            for number, p in enumerate(placements, 1):
+            draw_block_sketch(canvas, block, parts, displayed, selected_id, block_grid_step(list(parts.values())))
+            for number, p in enumerate(displayed, 1):
                 button = selector_buttons.get(p["ID"])
                 if button is None:
                     button = ttk.Button(selector_strip, text=str(number), width=3,
-                                        command=lambda placement_id=p["ID"]: choose_instance(placement_id))
+                                        command=self.command(lambda placement_id=p["ID"]: choose_instance(placement_id)))
                     selector_buttons[p["ID"]] = button
                     self.attach_help(button, "BlockSketch")
                     button.pack(side="left", padx=2)
                 button.configure(text=str(number))
-            issues = validate_layout(block, list(parts.values()), placements)
+            issues = validate_layout(block, list(parts.values()), displayed)
             status.configure(text="; ".join(issues) if issues else "Layout is valid.")
             return choices
 
@@ -713,18 +729,15 @@ class BlockScreenMixin:
             return choices[form.variables["Placement"].get()]
 
         def load():
-            nonlocal last_placement, pending_placement, pending_applique
+            nonlocal last_placement
             choice = form.variables["Placement"].get()
-            if (form.values() != self.dialog_forms[window][1]
-                    and choice != last_placement and last_placement
-                    and not messagebox.askyesno("Unsaved Changes", "Discard unsaved placement details?",
-                                               parent=window)):
+            if choice != last_placement and last_placement:
                 form.variables["Placement"].set(last_placement)
-                return
-            if choice != last_placement:
-                pending_placement = pending_applique = None
+                if not stage_current():
+                    return
+                form.variables["Placement"].set(choice)
             p = selected()
-            part = next(part for part in self.db.block_parts(block_id) if part["ID"] == p["BlockPartID"])
+            part = parts[p["BlockPartID"]]
             cut = cutting_shape(part, scale, block["SeamAllowance"])
             minx, miny, maxx, maxy = cut.bounds
             cut_width = display_fractional_measurement(Decimal(str(maxx - minx)) * UNITS_PER_INCH, round_up=True)
@@ -747,9 +760,26 @@ class BlockScreenMixin:
             form.variables["Placement"].set(name)
             load()
 
-        def save():
-            nonlocal revision, pending_placement, pending_applique
+        def preserves_staged(candidate, candidate_parts):
+            proposed = {**placements, candidate["ID"]: candidate}
+            flagged = {key for key, part in candidate_parts.items()
+                       if part["Applique"] != original_parts[key]["Applique"]}
+            for p in proposed.values():
+                if p["ID"] == candidate["ID"]:
+                    continue
+                if (p["BlockPartID"] not in flagged and
+                        not any(p[name] != original_placements[p["ID"]][name] for name in placement_fields)):
+                    continue
+                result = align_placement(block, list(candidate_parts.values()), list(proposed.values()), p,
+                                         p["X"], p["Y"], block_grid_step(list(candidate_parts.values())), 0)
+                if result is None or (result["X"], result["Y"]) != (p["X"], p["Y"]):
+                    return False
+            return True
+
+        def stage_current():
             from .ui import nonnegative_measurement
+            if not last_placement or form.values() == self.dialog_forms[window][1]:
+                return True
             p = selected()
             values = form.values()
             if values["Mirror"] not in ("Yes", "No"):
@@ -758,32 +788,39 @@ class BlockScreenMixin:
                 rotation = int(values["Rotation"])
             except ValueError as error:
                 raise FieldError("Choice", "Rotation") from error
+            if not 0 <= rotation < 360:
+                raise FieldError("Choice", "Rotation")
             x = nonnegative_measurement(values["PositionX"], "PositionX")
             y = nonnegative_measurement(values["PositionY"], "PositionY")
             candidate = {**p, "X": x, "Y": y, "Rotation": rotation,
                          "Mirrored": values["Mirror"] == "Yes"}
-            parts = {item["ID"]: item for item in self.db.block_parts(block_id)}
-            if pending_applique is not None:
-                parts[p["BlockPartID"]] = {**parts[p["BlockPartID"]], "Applique": pending_applique}
-            placements = [
-                candidate if item["ID"] == p["ID"] else item
-                for item in self.db.block_placements(block_id)
-            ]
             factor = min((max(canvas.winfo_width(), 100) - 30) / width,
                          (max(canvas.winfo_height(), 100) - 30) / length)
             aligned = align_placement(
-                block, list(parts.values()), placements, candidate, x, y,
+                block, list(parts.values()), list(placements.values()), candidate, x, y,
                 block_grid_step(list(parts.values())), 10 / factor)
-            if aligned is None:
-                status.configure(text="Save rejected: the placement must fit, align to the grid, and avoid overlap.")
-                return
-            self.db.save_block_placement(
-                block_id, revision, p["ID"], aligned["X"], aligned["Y"],
-                rotation, values["Mirror"] == "Yes", applique=pending_applique)
+            if aligned is None or not preserves_staged(aligned, parts):
+                status.configure(text="Edit rejected: the placement must fit and align without invalidating staged changes.")
+                return False
+            placements[p["ID"]] = aligned
             form.variables["PositionX"].set(display_measurement(aligned["X"]))
             form.variables["PositionY"].set(display_measurement(aligned["Y"]))
+            self.dialog_forms[window] = (form, form.values())
+            draw()
+            return True
+
+        def save():
+            nonlocal revision, original_parts, original_placements
+            if not stage_current():
+                return
+            modified, applique = changed_placements(), changed_applique()
+            if not modified and not applique:
+                return
+            self.db.save_block_placements(
+                block_id, revision, [{**p, "Mirrored": bool(p["Mirrored"])} for p in modified], applique)
             revision += 1
-            pending_placement = pending_applique = None
+            original_placements = {key: dict(value) for key, value in placements.items()}
+            original_parts = {key: dict(value) for key, value in parts.items()}
             if regular_block:
                 self.block_revision = revision
             if on_change:
@@ -792,17 +829,20 @@ class BlockScreenMixin:
             draw()
 
         def placement_at(event):
+            hits = []
             for item in reversed(canvas.find_overlapping(event.x - 3, event.y - 3, event.x + 3, event.y + 3)):
                 for tag in canvas.gettags(item):
                     if tag.startswith("placement-"):
                         try:
-                            return int(tag.removeprefix("placement-"))
+                            hits.append(int(tag.removeprefix("placement-")))
                         except ValueError:
                             pass
-            return None
+            selected_placement = next((p["ID"] for name, p in draw().items()
+                                       if name == form.variables["Placement"].get()), None)
+            return selected_placement if selected_placement in hits else next(iter(hits), None)
 
         def start_drag(event):
-            nonlocal drag_start, drag_origin, drag_origin_was_pending, drag_previous_applique
+            nonlocal drag_start, drag_origin
             placement_id = placement_at(event)
             if placement_id is None:
                 return
@@ -813,26 +853,24 @@ class BlockScreenMixin:
             choose_instance(placement_id)
             if form.variables["Placement"].get() != name:
                 return
-            drag_origin_was_pending = pending_placement is not None and pending_placement["ID"] == placement_id
-            drag_previous_applique = pending_applique if drag_origin_was_pending else None
-            placement = (pending_placement if drag_origin_was_pending else
-                         next(p for p in self.db.block_placements(block_id) if p["ID"] == placement_id))
-            drag_start, drag_origin = (event.x, event.y), placement
+            if not stage_current():
+                return
+            drag_start, drag_origin = (event.x, event.y), dict(placements[placement_id])
 
         def move_drag(event):
-            nonlocal pending_placement
+            nonlocal preview
             if drag_start is None or drag_origin is None:
                 return
             factor = min((max(canvas.winfo_width(), 100) - 30) / width,
                          (max(canvas.winfo_height(), 100) - 30) / length)
             units_per_pixel = UNITS_PER_INCH / (factor * scale)
-            pending_placement = {
+            preview = {
                 **drag_origin,
                 "X": max(0, round(drag_origin["X"] + (event.x - drag_start[0]) * units_per_pixel)),
                 "Y": max(0, round(drag_origin["Y"] + (event.y - drag_start[1]) * units_per_pixel)),
             }
             for name, coordinate in (("PositionX", "X"), ("PositionY", "Y")):
-                form.variables[name].set(display_measurement(pending_placement[coordinate]))
+                form.variables[name].set(display_measurement(preview[coordinate]))
             draw()
 
         def find_open_position(parts, placements, moving, x, y, step, tolerance):
@@ -865,30 +903,30 @@ class BlockScreenMixin:
             return None
 
         def finish_drag(event):
-            nonlocal drag_start, drag_origin, pending_placement, pending_applique
+            nonlocal drag_start, drag_origin, preview
             if drag_start is None or drag_origin is None:
                 return
             start = drag_start
             origin = drag_origin
-            origin_was_pending = drag_origin_was_pending
-            previous_applique = drag_previous_applique
             drag_start = drag_origin = None
             if math.dist(start, (event.x, event.y)) < 3:
+                preview = None
+                load()
                 return
-            moving = pending_placement or origin
-            parts = {p["ID"]: p for p in self.db.block_parts(block_id)}
-            placements = self.db.block_placements(block_id)
+            moving = preview or origin
+            current_placements = list(placements.values())
             factor = min((max(canvas.winfo_width(), 100) - 30) / width,
                          (max(canvas.winfo_height(), 100) - 30) / length)
             tolerance = 10 / factor
             step = block_grid_step(list(parts.values()))
-            result = align_placement(block, list(parts.values()), placements, moving,
+            result = align_placement(block, list(parts.values()), current_placements, moving,
                                      moving["X"], moving["Y"], step, tolerance)
+            candidate_parts = parts
             if result is None and not parts[moving["BlockPartID"]]["Applique"]:
                 geometry = placed_shape(parts[moving["BlockPartID"]], moving, scale)
                 overlaps = any(
                     geometry.intersection(placed_shape(parts[p["BlockPartID"]], p, scale)).area > 1e-8
-                    for p in placements if p["ID"] != moving["ID"] and
+                    for p in current_placements if p["ID"] != moving["ID"] and
                     not parts[p["BlockPartID"]]["Applique"]
                 )
                 if overlaps and messagebox.askyesno(
@@ -898,53 +936,46 @@ class BlockScreenMixin:
                     applique_parts[moving["BlockPartID"]] = {
                         **parts[moving["BlockPartID"]], "Applique": True,
                     }
-                    result = align_placement(block, list(applique_parts.values()), placements, moving,
+                    result = align_placement(block, list(applique_parts.values()), current_placements, moving,
                                              moving["X"], moving["Y"], step, tolerance)
                     if result is not None:
-                        pending_applique = True
+                        candidate_parts = applique_parts
                 elif overlaps:
-                    result = find_open_position(parts, placements, moving, moving["X"], moving["Y"],
+                    result = find_open_position(parts, current_placements, moving, moving["X"], moving["Y"],
                                                 step, tolerance)
-            if result is None:
-                if origin_was_pending:
-                    pending_placement = origin
-                    pending_applique = previous_applique
-                    for name, coordinate in (("PositionX", "X"), ("PositionY", "Y")):
-                        form.variables[name].set(display_measurement(origin[coordinate]))
-                    draw()
-                else:
-                    pending_placement = None
-                    pending_applique = None
-                    load()
-                status.configure(text="Drop rejected: no valid grid-aligned, non-overlapping position.")
+            preview = None
+            if result is None or not preserves_staged(result, candidate_parts):
+                load()
+                status.configure(text="Drop rejected: no valid position without invalidating staged changes.")
                 return
-            pending_placement = result
+            placements[result["ID"]] = result
+            parts.update(candidate_parts)
             for name, coordinate in (("PositionX", "X"), ("PositionY", "Y")):
                 form.variables[name].set(display_measurement(result[coordinate]))
-            self.dialog_forms[window] = (form, self.dialog_forms[window][1])
+            self.dialog_forms[window] = (form, form.values())
             draw()
 
         def close():
-            has_pending = pending_placement is not None or pending_applique is not None
+            has_pending = bool(changed_placements() or changed_applique() or preview)
             if (form.values() == self.dialog_forms[window][1] and not has_pending) or messagebox.askyesno(
                     "Unsaved Changes", "Discard unsaved placement details?", parent=window):
                 window.destroy()
 
         def print_sketch():
+            if not stage_current():
+                return
             path = filedialog.asksaveasfilename(
                 parent=window, title="Save Block Sketch", confirmoverwrite=True, defaultextension=".html",
                 initialfile="QuiltBlock.html", filetypes=(("HTML report", "*.html"),))
             if not path:
                 return
-            current = self.db.get_block(block_id)
-            parts = {part["ID"]: part for part in self.db.block_parts(block_id)}
-            placements = self.db.block_placements(block_id)
-            issues = validate_layout(current, list(parts.values()), placements)
+            current = block
+            issues = validate_layout(current, list(parts.values()), list(placements.values()))
             factor = min(700 / width, 500 / length)
             svg, outlines, labels = [], [], []
             lines = []
             cutting_outlines = []
-            for p in sorted(placements, key=lambda item: bool(parts[item["BlockPartID"]]["Applique"])):
+            for p in sorted(placements.values(), key=lambda item: bool(parts[item["BlockPartID"]]["Applique"])):
                 part = parts[p["BlockPartID"]]
                 geom = placed_shape(part, p, scale)
                 points = " ".join(f"{x * factor:.4f},{y * factor:.4f}" for x, y in geom.exterior.coords)
@@ -997,10 +1028,10 @@ class BlockScreenMixin:
 
         form.widgets["Placement"].bind("<<ComboboxSelected>>", self.command(load))
         canvas.bind("<Configure>", lambda _: draw())
-        canvas.bind("<ButtonPress-1>", start_drag)
+        canvas.bind("<ButtonPress-1>", lambda event: self.command(lambda: start_drag(event))())
         canvas.bind("<B1-Motion>", move_drag)
         canvas.bind("<ButtonRelease-1>", finish_drag)
-        self.button(actions, "Save Placement", save)
+        self.button(actions, "Save Changes", save)
         self.button(actions, "Print Sketch", print_sketch)
         self.button(actions, "Close", close)
         window.protocol("WM_DELETE_WINDOW", self.command(close))

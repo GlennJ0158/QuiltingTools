@@ -70,7 +70,7 @@ class BlockUITests(unittest.TestCase):
         form.widgets["Placement"].event_generate("<<ComboboxSelected>>")
         self.root.update()
         form.variables["PositionX"].set("5")
-        self.click(window, "Save Placement")
+        self.click(window, "Save Changes")
         self.click(window, "Close")
         self.click(self.app.block_page, "Approve")
         self.assertEqual(self.db.get_block(block_id)["Status"], "Approved")
@@ -194,7 +194,7 @@ class BlockUITests(unittest.TestCase):
         form.variables["Placement"].set(form.widgets["Placement"].cget("values")[1])
         form.widgets["Placement"].event_generate("<<ComboboxSelected>>")
         form.variables["PositionX"].set("5")
-        self.click(sketch, "Save Placement")
+        self.click(sketch, "Save Changes")
         self.click(sketch, "Close")
         self.click(self.app.template_page, "Parts")
         parts_window = self.app.dialogs[-1]
@@ -878,10 +878,198 @@ class BlockUITests(unittest.TestCase):
         self.root.update()
         self.assertEqual(self.db.block_placements(block_id)[1]["X"], 0)
         self.assertEqual(form.variables["PositionX"].get(), "5")
-        self.click(window, "Save Placement")
+        self.click(window, "Save Changes")
         self.assertEqual(self.db.block_placements(block_id)[1]["X"], 5_000_000)
         self.assertTrue(canvas.find_withtag("grid"))
         self.errors.assert_not_called()
+
+    def test_sketch_stages_multiple_edits_prints_and_saves_together(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartLength="5", NumberInBlock="4"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        self.click(window, "1")
+        form.variables["PositionX"].set("5")
+        self.click(window, "2")
+        form.variables["PositionY"].set("5")
+        self.click(window, "3")
+        form.variables["PositionX"].set("5")
+        form.variables["PositionY"].set("5")
+        form.variables["Mirror"].set("Yes")
+        self.confirm.assert_not_called()
+        self.assertTrue(self.app.unfinished())
+        self.assertTrue(all(p["X"] == p["Y"] == 0 for p in self.db.block_placements(block_id)))
+        path = Path(self.temp.name) / "working.html"
+        with patch("quilting.block_ui.filedialog.asksaveasfilename", return_value=str(path)), \
+                patch("quilting.block_ui.webbrowser.open", return_value=True):
+            self.click(window, "Print Sketch")
+        self.assertIn("Layout is valid.", path.read_text())
+        self.click(window, "4")
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+        self.click(window, "Save Changes")
+        saved = self.db.block_placements(block_id)
+        self.assertEqual([(p["X"], p["Y"]) for p in saved],
+                         [(5_000_000, 0), (0, 5_000_000), (5_000_000, 5_000_000), (0, 0)])
+        self.assertTrue(saved[2]["Mirrored"])
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 3)
+        self.assertFalse(self.app.unfinished())
+        self.errors.assert_not_called()
+
+    def test_sketch_rejects_bad_entry_and_confirms_discard_of_staged_changes(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartLength="5", NumberInBlock="4"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        self.click(window, "1")
+        form.variables["PositionX"].set("invalid")
+        self.click(window, "2")
+        self.assertEqual(form.variables["Placement"].get(), form.widgets["Placement"].cget("values")[0])
+        self.assertEqual(form.variables["PositionX"].get(), "invalid")
+        self.errors.assert_called_once()
+        form.variables["PositionX"].set("5")
+        self.click(window, "2")
+        self.confirm.return_value = False
+        self.click(window, "Close")
+        self.assertTrue(window.winfo_exists())
+        self.assertTrue(self.app.unfinished())
+        self.confirm.return_value = True
+        self.click(window, "Close")
+        self.assertEqual(self.db.block_placements(block_id)[0]["X"], 0)
+
+    def test_sketch_can_drag_multiple_stacked_instances_before_save(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartLength="5", NumberInBlock="4"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("placement"))
+        placements = self.db.block_placements(block_id)
+        for number, (dx, dy) in enumerate(((5, 0), (0, 5)), 1):
+            self.click(window, str(number))
+            polygon = next(item for item in canvas.find_withtag(f"placement-{placements[number - 1]['ID']}")
+                           if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
+            left, top, right, bottom = canvas.bbox(polygon)
+            x, y = (left + right) // 2, (top + bottom) // 2
+            factor = min((canvas.winfo_width() - 30) / 10, (canvas.winfo_height() - 30) / 10)
+            end_x, end_y = x + round(dx * factor), y + round(dy * factor)
+            canvas.event_generate("<ButtonPress-1>", x=x, y=y, when="now")
+            canvas.event_generate("<B1-Motion>", state=0x100, x=end_x, y=end_y, when="now")
+            canvas.event_generate("<ButtonRelease-1>", x=end_x, y=end_y, when="now")
+            self.root.update()
+        self.assertEqual([(p["X"], p["Y"]) for p in self.db.block_placements(block_id)], [(0, 0)] * 4)
+        self.confirm.assert_not_called()
+        self.click(window, "Save Changes")
+        saved = self.db.block_placements(block_id)
+        self.assertEqual([(p["X"], p["Y"]) for p in saved[:2]], [(5_000_000, 0), (0, 5_000_000)])
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 3)
+        self.errors.assert_not_called()
+
+    def test_sketch_stages_shared_applique_and_multiple_instances(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartName="Base", PartWidth="10", NumberInBlock="1"))
+        self.db.save_block_part(block_id, 2, part(PartName="Decoration", PartWidth="2", PartLength="2"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("placement"))
+        placements = self.db.block_placements(block_id)
+        self.click(window, "2")
+        polygon = next(item for item in canvas.find_withtag(f"placement-{placements[1]['ID']}")
+                       if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
+        left, top, right, bottom = canvas.bbox(polygon)
+        x, y = (left + right) // 2, (top + bottom) // 2
+        factor = min((canvas.winfo_width() - 30) / 10, (canvas.winfo_height() - 30) / 10)
+        canvas.event_generate("<ButtonPress-1>", x=x, y=y, when="now")
+        canvas.event_generate("<B1-Motion>", state=0x100, x=x + round(2 * factor),
+                              y=y + round(2 * factor), when="now")
+        canvas.event_generate("<ButtonRelease-1>", x=x + round(2 * factor),
+                              y=y + round(2 * factor), when="now")
+        self.root.update()
+        self.assertEqual(self.confirm.call_count, 1)
+        self.assertFalse(self.db.block_parts(block_id)[1]["Applique"])
+        self.click(window, "3")
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form.variables["PositionX"].set("4")
+        form.variables["PositionY"].set("2")
+        self.click(window, "Save Changes")
+        self.assertTrue(self.db.block_parts(block_id)[1]["Applique"])
+        saved = self.db.block_placements(block_id)
+        self.assertAlmostEqual(saved[1]["X"], 2_000_000, delta=20_000)
+        self.assertAlmostEqual(saved[1]["Y"], 2_000_000, delta=20_000)
+        self.assertEqual((saved[2]["X"], saved[2]["Y"]), (4_000_000, 2_000_000))
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 4)
+        self.errors.assert_not_called()
+
+    def test_sketch_conflict_keeps_all_staged_edits(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartLength="5", NumberInBlock="4"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        self.click(window, "1")
+        form.variables["PositionX"].set("5")
+        self.click(window, "2")
+        form.variables["PositionY"].set("5")
+        self.db.update_block(block_id, 2, block(BlockName="Changed elsewhere"))
+        self.click(window, "Save Changes")
+        self.errors.assert_called_once()
+        self.assertTrue(self.app.unfinished())
+        self.assertTrue(all(p["X"] == p["Y"] == 0 for p in self.db.block_placements(block_id)))
+        self.click(window, "1")
+        self.assertEqual(form.variables["PositionX"].get(), "5")
+        self.click(window, "2")
+        self.assertEqual(form.variables["PositionY"].get(), "5")
+
+    def test_selected_base_can_be_dragged_from_under_applique(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartName="Base", NumberInBlock="1"))
+        self.db.save_block_part(block_id, 2, part(PartName="Decoration", PartWidth="2", PartLength="2",
+                                                  NumberInBlock="1", Applique="Yes"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("placement"))
+        placements = self.db.block_placements(block_id)
+        self.click(window, "1")
+        polygon = next(item for item in canvas.find_withtag(f"placement-{placements[1]['ID']}")
+                       if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
+        left, top, right, bottom = canvas.bbox(polygon)
+        x, y = (left + right) // 2, (top + bottom) // 2
+        factor = min((canvas.winfo_width() - 30) / 10, (canvas.winfo_height() - 30) / 10)
+        canvas.event_generate("<ButtonPress-1>", x=x, y=y, when="now")
+        canvas.event_generate("<B1-Motion>", state=0x100, x=x + round(5 * factor), y=y, when="now")
+        canvas.event_generate("<ButtonRelease-1>", x=x + round(5 * factor), y=y, when="now")
+        self.root.update()
+        self.click(window, "Save Changes")
+        saved = self.db.block_placements(block_id)
+        self.assertEqual((saved[0]["X"], saved[1]["X"]), (5_000_000, 0))
+        self.errors.assert_not_called()
+
+    def test_sketch_actions_remain_visible_in_short_window(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        window.geometry("900x400+0+0")
+        self.root.update()
+        for label in ("Save Changes", "Print Sketch", "Close"):
+            button = next(w for w in descendants(window) if isinstance(w, ttk.Button) and w.cget("text") == label)
+            self.assertTrue(button.winfo_ismapped())
+            self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),
+                                 window.winfo_rooty() + window.winfo_height())
 
     def test_compare_selected_sketches_without_editing_blocks(self):
         ids = [self.db.add_block(block(BlockName=name)) for name in ("Alpha", "Beta", "Gamma", "Delta")]

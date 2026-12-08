@@ -138,6 +138,48 @@ class HelpTextTests(unittest.TestCase):
                          default_help()["Block Sketch", "ScreenHelp"])
         self.assertEqual(self.db.help_pair("Block Parts", "Applique")[1], "Custom applique help")
 
+    def test_sketch_save_help_renames_old_record_preserving_custom_text(self):
+        key = ("Block Sketch", "Button:Save Changes")
+        for old, expected in (
+                (("Save the selected placement.", "Persist the part instance position and orientation."),
+                 default_help()[key]),
+                (("Custom hover", "Custom save help"), ("Custom hover", "Custom save help"))):
+            with self.subTest(old=old):
+                with self.db.connection:
+                    self.db.connection.execute(
+                        "UPDATE HelpText SET FieldName='Button:Save Placement', HoverText=?, FullText=? "
+                        "WHERE TableName=? AND FieldName=?", (*old, *key))
+                self.db.close()
+                self.db = Database(self.path)
+                self.assertEqual(self.db.help_pair(*key), expected)
+
+    def test_sketch_help_migrates_recent_defaults_without_overwriting_custom_text(self):
+        screen = ("Block Sketch", "ScreenHelp")
+        printing = ("Block Sketch", "Button:Print Sketch")
+        old_screen = ("Arrange each part instance.", "Choose a part instance, enter its unscaled base "
+                      "position, rotation and mirror setting, or select an instance with its numbered "
+                      "button and drag it. Release previews alignment; Save Placement commits one move. "
+                      "The grid uses the common increment of base-piece dimensions and scales to the block. "
+                      "Base parts cannot overlap and must cover the block. Applique parts are layered above "
+                      "base parts and must be fully supported. Invalid drops are rejected.")
+        old_print = ("Print this block sketch.", "Save an HTML report; confirm before replacing an "
+                     "existing file. The report includes finished shapes and bounding cut dimensions.")
+        with self.db.connection:
+            for key, pair in ((screen, old_screen), (printing, old_print)):
+                self.db.connection.execute(
+                    "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                    (*pair, *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*screen), default_help()[screen])
+        self.assertEqual(self.db.help_pair(*printing), default_help()[printing])
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText='Custom' WHERE TableName=? AND FieldName=?", screen)
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*screen)[0], "Custom")
+
     def test_back_maintenance_help_updates_old_defaults_and_preserves_custom_text(self):
         old = (
             "Restrict the adjacent list to highlighted records.",

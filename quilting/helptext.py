@@ -101,7 +101,8 @@ SCREEN_HELP = {
                     "the block's placement grouping."),
     "Block Sketch": ("Arrange each part instance.", "Choose a part instance, enter its unscaled base "
                      "position, rotation and mirror setting, or select an instance with its numbered "
-                     "button and drag it. Release previews alignment; Save Placement commits one move. "
+                     "button and drag it. Release previews alignment. Switch instances to stage multiple "
+                     "changes, then Save Changes commits them together. Print Sketch includes staged edits. "
                      "The grid uses the common increment of base-piece dimensions and scales to the block. "
                      "Base parts cannot overlap and must cover the block. Applique parts are layered above "
                      "base parts and must be fully supported. Invalid drops are rejected."),
@@ -506,9 +507,10 @@ BUTTON_HELP = {
     "Apply Group": ("Set the selected positions' group.", "Use Ctrl or Shift to select multiple positions, "
                     "then apply the same name to share fabric; leave blank to remove their groups."),
     "Approve": ("Approve a complete layout.", "Approval requires all instances and no gaps, overlap or overflow."),
-    "Save Placement": ("Save the selected placement.", "Persist the part instance position and orientation."),
-    "Print Sketch": ("Print this block sketch.", "Save an HTML report; confirm before replacing an "
-                     "existing file. The report includes finished shapes and bounding cut dimensions."),
+    "Save Changes": ("Save all sketch changes.", "Persist all staged positions, orientations and applique changes together."),
+    "Print Sketch": ("Print this block sketch.", "Save an HTML report of the current working sketch, including "
+                     "staged edits; confirm before replacing an existing file. The report includes finished "
+                     "shapes and bounding cut dimensions."),
     "ErrorMessage": ("Open error-message maintenance.", "Switch to the searchable troubleshooting reference."),
     "Delete": ("Delete the highlighted reference message.", "Highlight exactly one message. After "
                "confirmation, delete its reference entry and saved-set memberships, not runtime ErrorText."),
@@ -700,7 +702,7 @@ SCREEN_BUTTONS = {
                    "New Version", "Parts", "Sketch", "Fabric Rules", "Approve",
                    "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh"),
     "Block Parts": ("Add", "Update", "Delete", "Clear", "Fabric Rules", "Close"),
-    "Block Sketch": ("Save Placement", "Print Sketch", "Close"),
+    "Block Sketch": ("Save Changes", "Print Sketch", "Close"),
     "Fabric Rules": ("Apply Group", "Save Selection and Return", "Cancel"),
     "Compare Block Sketches": ("Close",),
     "QuiltBlock Filter": ("Apply", "Clear Fields", "Cancel"),

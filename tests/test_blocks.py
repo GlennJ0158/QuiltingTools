@@ -418,6 +418,29 @@ class BlockTests(unittest.TestCase):
         finally:
             other.close()
 
+    def test_batch_placements_are_atomic_and_revision_checked(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        first, second = [dict(p) for p in self.db.block_placements(block_id)]
+        part_id = first["BlockPartID"]
+        changes = [{**first, "X": 5_000_000, "Mirrored": False},
+                   {**second, "Y": 5_000_000, "Mirrored": True}]
+        with self.assertRaises(FieldError):
+            self.db.save_block_placements(block_id, 2, [changes[0], {**changes[1], "ID": -1}],
+                                          {part_id: True})
+        self.assertEqual(self.db.block_placements(block_id)[0]["X"], 0)
+        self.assertFalse(self.db.block_parts(block_id)[0]["Applique"])
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+        self.db.save_block_placements(block_id, 2, changes, {part_id: True})
+        saved = self.db.block_placements(block_id)
+        self.assertEqual((saved[0]["X"], saved[1]["Y"], saved[1]["Mirrored"]),
+                         (5_000_000, 5_000_000, 1))
+        self.assertTrue(self.db.block_parts(block_id)[0]["Applique"])
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 3)
+        with self.assertRaises(FieldError):
+            self.db.save_block_placements(block_id, 2, changes, {})
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 3)
+
     def test_upgrade_v6_requires_consent_and_retains_backup(self):
         with self.db.connection:
             for name in ("TemplateSetMember", "TemplateSet", "BlockTemplate", "QuiltPlacementFabric",
