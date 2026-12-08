@@ -1088,6 +1088,64 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(self.db.get_block(block_id)["Revision"], 3)
         self.errors.assert_not_called()
 
+    def test_sketch_stages_exact_edge_join_before_other_changes(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="4", PartLength="2.03", NumberInBlock="1"))
+        self.db.save_block_part(block_id, 2, part(
+            Shape="Equilateral Triangle", PartWidth="", PartLength="", SideA="4", SideB="4", SideC="4",
+            NumberInBlock="1"))
+        self.db.save_block_part(block_id, 3, part(PartName="Extra", PartWidth="2", PartLength="2",
+                                                  NumberInBlock="1"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        self.click(window, "2")
+        form.variables["PositionY"].set("2.06")
+        self.click(window, "3")
+        form.variables["PositionX"].set("5.19")
+        form.variables["PositionY"].set("5.19")
+        self.click(window, "Save Changes")
+        saved = self.db.block_placements(block_id)
+        self.assertEqual((saved[1]["X"], saved[1]["Y"]), (0, 2_030_000))
+        self.assertEqual((saved[2]["X"], saved[2]["Y"]), (5_250_000, 5_250_000))
+        self.click(window, "Close")
+        self.assertFalse(self.confirm.called)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        self.click(window, "2")
+        self.assertEqual(form.variables["PositionY"].get(), "2.03")
+        self.errors.assert_not_called()
+
+    def test_dragging_equilateral_snaps_to_eighth_inch(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(
+            Shape="Equilateral Triangle", PartWidth="", PartLength="", SideA="4", SideB="4", SideC="4",
+            NumberInBlock="1"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("placement"))
+        polygon = next(item for item in canvas.find_withtag("placement")
+                       if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
+        left, top, right, bottom = canvas.bbox(polygon)
+        x, y = (left + right) // 2, (top + bottom) // 2
+        factor = min((canvas.winfo_width() - 30) / 10, (canvas.winfo_height() - 30) / 10)
+        dx, dy = round(1.22 * factor), round(1.10 * factor)
+        canvas.event_generate("<ButtonPress-1>", x=x, y=y, when="now")
+        canvas.event_generate("<B1-Motion>", state=0x100, x=x + dx, y=y + dy, when="now")
+        canvas.event_generate("<ButtonRelease-1>", x=x + dx, y=y + dy, when="now")
+        self.root.update()
+        self.click(window, "Save Changes")
+        saved = self.db.block_placements(block_id)[0]
+        self.assertEqual((saved["X"], saved["Y"]), (1_250_000, 1_125_000))
+        self.click(window, "Close")
+        self.confirm.assert_not_called()
+        self.errors.assert_not_called()
+
     def test_sketch_stages_shared_applique_and_multiple_instances(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(PartName="Base", PartWidth="10", NumberInBlock="1"))

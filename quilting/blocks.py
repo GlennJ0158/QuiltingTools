@@ -3,12 +3,11 @@
 import math
 import re
 from decimal import Decimal, InvalidOperation
-from functools import reduce
 from itertools import permutations
 
 from shapely import affinity
 from shapely.geometry import Point, Polygon, box
-from shapely.ops import unary_union
+from shapely.ops import nearest_points, unary_union
 
 from .model import COLOR_VALUES, Field, FieldError, UNITS_PER_INCH, display_measurement, measurement, validate_fields
 
@@ -187,25 +186,26 @@ def placed_shape(part, placement, scale=1):
                               yoff=placement["Y"] / UNITS_PER_INCH * scale - miny)
 
 
-def block_grid_step(parts):
-    """Return the common measurement increment for non-applique parts."""
-    dimensions = []
-    for part in parts:
-        if part["Applique"]:
-            continue
-        if part["Shape"] in ("Rectangle", "Square", "Circle", "Semicircle"):
-            dimensions.extend((part.get("PartWidth"), part.get("PartLength"), part.get("Diameter")))
-        elif part["Shape"] == "Right Triangle":
-            dimensions.extend(sorted((part["SideA"], part["SideB"], part["SideC"]))[:2])
-        elif part["Shape"] in ("Isosceles Triangle", "Equilateral Triangle"):
-            base, side = part["SideA"], part["SideB"]
-            squared_height = max(0, 4 * side * side - base * base)
-            root = math.isqrt(squared_height)
-            root += squared_height - root * root > root
-            height = (root + 1) // 2
-            dimensions.extend((base, height))
-    dimensions = [int(value) for value in dimensions if value]
-    return reduce(math.gcd, dimensions) if dimensions else UNITS_PER_INCH
+SKETCH_GRID_STEP = UNITS_PER_INCH // 8
+
+
+def placement_fits(block, parts, placements, placement):
+    """Check a placement's geometry without changing its saved coordinates."""
+    lookup = {part["ID"]: part for part in parts}
+    part = lookup[placement["BlockPartID"]]
+    scale = float(Decimal(block["Scale"]) / 100)
+    factor = scale / UNITS_PER_INCH
+    target = box(0, 0, block["FinishedWidth"] * factor, block["FinishedLength"] * factor)
+    tolerance_area = max(1e-10, target.length * 5e-7 * scale)
+    geometry = placed_shape(part, placement, scale)
+    if geometry.difference(target).area > tolerance_area:
+        return False
+    others = [item for item in placements if item["ID"] != placement["ID"]]
+    bases = [placed_shape(lookup[item["BlockPartID"]], item, scale)
+             for item in others if not lookup[item["BlockPartID"]]["Applique"]]
+    if part["Applique"]:
+        return geometry.difference(unary_union(bases)).area <= tolerance_area
+    return all(geometry.intersection(other).area <= tolerance_area for other in bases)
 
 
 def align_placement(block, parts, placements, placement, x, y, grid_step, tolerance):
@@ -215,98 +215,83 @@ def align_placement(block, parts, placements, placement, x, y, grid_step, tolera
     scale = float(Decimal(block["Scale"]) / 100)
     factor = scale / UNITS_PER_INCH
     step = max(1, int(grid_step))
-    tolerance_units = max(0, int(tolerance / factor))
     others = [item for item in placements if item["ID"] != placement["ID"]]
-    target = box(0, 0, block["FinishedWidth"] * factor, block["FinishedLength"] * factor)
     proposed = {**placement, "X": max(0, round(x)), "Y": max(0, round(y))}
-    if part["Applique"]:
-        geometry = placed_shape(part, proposed, scale)
-        support = unary_union([
-            placed_shape(lookup[item["BlockPartID"]], item, scale)
-            for item in others if not lookup[item["BlockPartID"]]["Applique"]
-        ])
-        tolerance_area = max(1e-10, target.length * 5e-7 * scale)
-        return proposed if (geometry.difference(target).area <= tolerance_area
-                           and geometry.difference(support).area <= tolerance_area) else None
-
     base_x = ((proposed["X"] + step // 2) // step) * step
     base_y = ((proposed["Y"] + step // 2) // step) * step
-    x_options, y_options = {base_x}, {base_y}
     moving = placed_shape(part, proposed, scale)
-    moving_width = moving.bounds[2] - moving.bounds[0]
-    moving_height = moving.bounds[3] - moving.bounds[1]
-    pitch = step * factor
+    edge_candidates = set()
 
-    def nearby_grid_offsets(coordinate):
-        relative = coordinate / pitch
-        low = math.floor(relative)
-        return (round((index * pitch - coordinate) / factor) + proposed["X"]
-                for index in (low, low + 1))
+    def add_offset(dx, dy):
+        if math.hypot(dx, dy) <= max(0, tolerance) + 1e-12:
+            edge_candidates.add((round(proposed["X"] + dx / factor),
+                                 round(proposed["Y"] + dy / factor)))
 
-    if part["Shape"] in ("Rectangle", "Square") and placement["Rotation"] % 90:
-        for vertex_x, vertex_y in list(moving.exterior.coords)[:-1]:
-            x_options.update(nearby_grid_offsets(vertex_x))
-            y_options.update(
-                round((index * pitch - vertex_y) / factor) + proposed["Y"]
-                for index in (math.floor(vertex_y / pitch), math.floor(vertex_y / pitch) + 1)
-            )
+    def straight_edges(geometry, shape):
+        if shape == "Circle":
+            return []
+        points = list(geometry.exterior.coords)
+        edges = list(zip(points, points[1:]))
+        if shape == "Semicircle":
+            return [max(edges, key=lambda edge: math.dist(*edge))]
+        return edges
+
     for other in others:
         other_part = lookup[other["BlockPartID"]]
         if other_part["Applique"]:
             continue
-        bounds = placed_shape(other_part, other, scale).bounds
-        for value in (bounds[0], bounds[2], bounds[0] - moving_width, bounds[2] - moving_width):
-            candidate = round(value / factor)
-            if abs(candidate - base_x) <= tolerance_units:
-                x_options.add(candidate)
-        for value in (bounds[1], bounds[3], bounds[1] - moving_height, bounds[3] - moving_height):
-            candidate = round(value / factor)
-            if abs(candidate - base_y) <= tolerance_units:
-                y_options.add(candidate)
+        other_geometry = placed_shape(other_part, other, scale)
+        if moving.distance(other_geometry) > max(0, tolerance):
+            continue
+        if not moving.intersects(other_geometry):
+            first, second = nearest_points(moving, other_geometry)
+            add_offset(second.x - first.x, second.y - first.y)
+        elif part["Shape"] == other_part["Shape"] == "Circle":
+            first, second = moving.centroid, other_geometry.centroid
+            dx, dy = first.x - second.x, first.y - second.y
+            distance = math.hypot(dx, dy)
+            if distance:
+                radii = (part["Diameter"] + other_part["Diameter"]) * factor / 2
+                add_offset(dx * (radii - distance) / distance, dy * (radii - distance) / distance)
+        elif "Circle" in (part["Shape"], other_part["Shape"]):
+            circle, surface = ((moving, other_geometry) if part["Shape"] == "Circle"
+                               else (other_geometry, moving))
+            center = circle.centroid
+            if not surface.contains(center):
+                nearest = nearest_points(center, surface.boundary)[1]
+                dx, dy = center.x - nearest.x, center.y - nearest.y
+                distance = math.hypot(dx, dy)
+                if distance:
+                    radius = (part if part["Shape"] == "Circle" else other_part)["Diameter"] * factor / 2
+                    sign = 1 if part["Shape"] == "Circle" else -1
+                    add_offset(sign * dx * (radius - distance) / distance,
+                               sign * dy * (radius - distance) / distance)
+        for (a, b) in straight_edges(moving, lookup[placement["BlockPartID"]]["Shape"]):
+            length = math.dist(a, b)
+            if not length:
+                continue
+            ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+            nx, ny = -uy, ux
+            for c, d in straight_edges(other_geometry, other_part["Shape"]):
+                other_length = math.dist(c, d)
+                if not other_length or abs((d[0] - c[0]) * ny - (d[1] - c[1]) * nx) > other_length * 1e-7:
+                    continue
+                first, last = sorted(((c[0] - a[0]) * ux + (c[1] - a[1]) * uy,
+                                      (d[0] - a[0]) * ux + (d[1] - a[1]) * uy))
+                if last < 0 or first > length:
+                    continue
+                offset = (c[0] - a[0]) * nx + (c[1] - a[1]) * ny
+                add_offset(offset * nx, offset * ny)
 
-    candidates = sorted(((cx, cy) for cx in x_options for cy in y_options),
-                        key=lambda item: ((item[0] - x) ** 2 + (item[1] - y) ** 2,
-                                          item[0], item[1]))
-    tolerance_area = max(1e-10, target.length * 5e-7 * scale)
-
-    def on_grid(value):
-        remainder = value / (step * factor)
-        return abs(remainder - round(remainder)) <= 1e-6
-
-    def aligned(geometry):
-        vertices = list(geometry.exterior.coords)[:-1]
-        if part["Shape"] in ("Rectangle", "Square"):
-            if placement["Rotation"] % 90 == 0:
-                return all(on_grid(px) and on_grid(py) for px, py in vertices)
-            intersections = [on_grid(px) and on_grid(py) for px, py in vertices]
-            lines = [on_grid(px) or on_grid(py) for px, py in vertices]
-            return (all(lines) and not any(intersections)) or (
-                sum(intersections) == 2 and not any(lines[index] for index, value in enumerate(intersections)
-                                                    if not value))
-        if "Triangle" in part["Shape"]:
-            first, second = vertices[0], vertices[1]
-            horizontal = abs(first[1] - second[1]) <= 1e-6
-            vertical = abs(first[0] - second[0]) <= 1e-6
-            base_aligned = (
-                horizontal or vertical
-            ) and all(on_grid(value) for point in (first, second) for value in point)
-            if not base_aligned:
-                return False
-            if part["Shape"] == "Right Triangle":
-                return all(on_grid(px) and on_grid(py) for px, py in vertices)
-            return True
-        return on_grid(geometry.bounds[0]) and on_grid(geometry.bounds[1])
-
+    candidates = sorted(edge_candidates, key=lambda item: ((item[0] - x) ** 2 + (item[1] - y) ** 2,
+                                                           item[0], item[1]))
+    candidates.append((base_x, base_y))
     for cx, cy in candidates:
         if cx < 0 or cy < 0:
             continue
         candidate = {**proposed, "X": cx, "Y": cy}
-        geometry = placed_shape(part, candidate, scale)
-        if (geometry.difference(target).area > tolerance_area or not aligned(geometry)
-                or any(geometry.intersection(placed_shape(lookup[item["BlockPartID"]], item, scale)).area
-                       > tolerance_area for item in others)):
-            continue
-        return candidate
+        if placement_fits(block, parts, placements, candidate):
+            return candidate
     return None
 
 

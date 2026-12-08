@@ -355,17 +355,14 @@ snaps eligible base pieces to the grid and nearby edges. Move or edit multiple
 instances before choosing **Save Changes** to commit all changes together.
 Invalid entries must be corrected before changing instances. Closing with
 unsaved changes asks for confirmation. Incomplete layouts can be saved as drafts;
-approval still requires a complete valid layout. The grid uses the
-common increment from non-applique dimensions (rectangle widths/lengths,
-triangle bases/heights, or circle diameters); diagonal triangle sides and
-applique dimensions do not set its spacing. Fine grid lines are thinned on
-screen without changing snap precision. Rectangles and triangles must satisfy
-their shape-specific alignment rules: unrotated rectangles align all corners
-to grid intersections; rotated rectangles use the agreed corner patterns;
-right-triangle legs align to grid lines, and other triangle bases align with
-their endpoints at intersections. Circles and semicircles snap by their
-bounding-box origin. Invalid, overlapping or impossible-to-align drops are
-rejected. If a non-applique part is dropped over another without a nearby
+approval still requires a complete valid layout. The placement grid is 1/8 inch
+in unscaled dimensions and scales with the block. Visible grid lines may be
+thinned without changing snap precision. Positions snap by the bounding-box
+origin or to a nearby part edge, including diagonal edges; edge joins can fall
+between grid lines. Shapes retain their full stored dimensions and may be rotated
+without requiring every corner to fall on the grid. Drops outside the block,
+overlapping base pieces, or unsupported applique are rejected. If a non-applique
+part is dropped over another without a nearby
 aligned edge, the editor can change its shared Applique setting; declining
 tries the nearest valid open position instead. Applique changes and drag
 positions remain drafts until Save Changes is selected.

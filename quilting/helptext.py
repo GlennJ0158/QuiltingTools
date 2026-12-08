@@ -106,7 +106,8 @@ SCREEN_HELP = {
                      "position, rotation and mirror setting, or select an instance with its numbered "
                      "button and drag it. Release previews alignment. Switch instances to stage multiple "
                      "changes, then Save Changes commits them together. Print Sketch includes staged edits. "
-                     "The grid uses the common increment of base-piece dimensions and scales to the block. "
+                     "Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact shape "
+                     "dimensions are retained. The grid scales with the block. "
                      "Base parts cannot overlap and must cover the block. Applique parts are layered above "
                      "base parts and must be fully supported. Invalid drops are rejected."),
     "Fabric Rules": ("Set fabric selection rules for this block.", "Choose Legacy, Distinct, or Grouped. "

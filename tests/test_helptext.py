@@ -180,6 +180,27 @@ class HelpTextTests(unittest.TestCase):
         self.db = Database(self.path)
         self.assertEqual(self.db.help_pair(*screen)[0], "Custom")
 
+    def test_grid_help_migrates_previous_defaults_but_preserves_custom_help(self):
+        key = ("Block Sketch", "ScreenHelp")
+        hover, full = default_help()[key]
+        old = full.replace(
+            "Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact shape dimensions are retained. "
+            "The grid scales with the block.",
+            "The grid uses the common increment of base-piece dimensions and scales to the block.")
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                (hover, old, *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key), (hover, full))
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='Custom grid help' WHERE TableName=? AND FieldName=?", key)
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key)[1], "Custom grid help")
+
     def test_bounding_box_help_updates_previous_parts_help_and_preserves_custom_text(self):
         key = ("Block Parts", "ScreenHelp")
         hover, full = default_help()[key]

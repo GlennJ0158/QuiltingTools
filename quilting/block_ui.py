@@ -10,8 +10,9 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 from .blocks import (
-    BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, align_placement, block_grid_step,
-    cutting_shape, equilateral_height, finished_shape, part_bounding_box, part_from_bounding_box, placed_shape,
+    BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_GRID_STEP,
+    align_placement, cutting_shape, equilateral_height, finished_shape, part_bounding_box,
+    part_from_bounding_box, placed_shape, placement_fits,
     validate_layout,
 )
 from .model import (
@@ -809,7 +810,7 @@ class BlockScreenMixin:
             form.widgets["Placement"].configure(values=tuple(choices))
             selected_id = next((p["ID"] for p in displayed
                                 if choices.get(form.variables["Placement"].get(), {}).get("ID") == p["ID"]), None)
-            draw_block_sketch(canvas, block, parts, displayed, selected_id, block_grid_step(list(parts.values())))
+            draw_block_sketch(canvas, block, parts, displayed, selected_id, SKETCH_GRID_STEP)
             for number, p in enumerate(displayed, 1):
                 button = selector_buttons.get(p["ID"])
                 if button is None:
@@ -871,9 +872,7 @@ class BlockScreenMixin:
                 if (p["BlockPartID"] not in flagged and
                         not any(p[name] != original_placements[p["ID"]][name] for name in placement_fields)):
                     continue
-                result = align_placement(block, list(candidate_parts.values()), list(proposed.values()), p,
-                                         p["X"], p["Y"], block_grid_step(list(candidate_parts.values())), 0)
-                if result is None or (result["X"], result["Y"]) != (p["X"], p["Y"]):
+                if not placement_fits(block, list(candidate_parts.values()), list(proposed.values()), p):
                     return False
             return True
 
@@ -899,7 +898,7 @@ class BlockScreenMixin:
                          (max(canvas.winfo_height(), 100) - 30) / length)
             aligned = align_placement(
                 block, list(parts.values()), list(placements.values()), candidate, x, y,
-                block_grid_step(list(parts.values())), 10 / factor)
+                SKETCH_GRID_STEP, 10 / factor)
             if aligned is None or not preserves_staged(aligned, parts):
                 status.configure(text="Edit rejected: the placement must fit and align without invalidating staged changes.")
                 return False
@@ -1019,7 +1018,7 @@ class BlockScreenMixin:
             factor = min((max(canvas.winfo_width(), 100) - 30) / width,
                          (max(canvas.winfo_height(), 100) - 30) / length)
             tolerance = 10 / factor
-            step = block_grid_step(list(parts.values()))
+            step = SKETCH_GRID_STEP
             result = align_placement(block, list(parts.values()), current_placements, moving,
                                      moving["X"], moving["Y"], step, tolerance)
             candidate_parts = parts

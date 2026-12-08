@@ -961,7 +961,13 @@ class Database:
         )
         old_print = ("Print this block sketch.", "Save an HTML report; confirm before replacing an "
                      "existing file. The report includes finished shapes and bounding cut dimensions.")
-        for field, old_pair in (("ScreenHelp", old_screen), ("Button:Print Sketch", old_print)):
+        hover, full = defaults["Block Sketch", "ScreenHelp"]
+        prior_grid = ("The grid uses the common increment of base-piece dimensions and scales to the block.")
+        new_grid = ("Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact shape "
+                    "dimensions are retained. The grid scales with the block.")
+        recent_screen = (hover, full.replace(new_grid, prior_grid))
+        for field, old_pair in (("ScreenHelp", old_screen), ("ScreenHelp", recent_screen),
+                                ("Button:Print Sketch", old_print)):
             self.connection.execute(
                 "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Block Sketch' "
                 "AND FieldName=? AND HoverText=? AND FullText=?",

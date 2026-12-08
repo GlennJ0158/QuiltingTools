@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from quilting.blocks import (
-    align_placement, block_grid_step, cutting_shape, finished_shape, parse_part, part_bounding_box,
+    SKETCH_GRID_STEP, align_placement, cutting_shape, finished_shape, parse_part, part_bounding_box,
     part_from_bounding_box, placed_shape, validate_layout,
 )
 from quilting.block_templates import BLOCK_TEMPLATES
@@ -82,10 +82,8 @@ class BlockTests(unittest.TestCase):
         base = {**parsed, "ID": 1}
         placement = {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 0, "Y": 0,
                      "Rotation": 0, "Mirrored": False}
-        grid = block_grid_step([base])
-        self.assertEqual(grid, 2)
         target = self.db.get_block(self.db.add_block(block()))
-        self.assertIsNotNone(align_placement(target, [base], [placement], placement, 0, 0, grid, 0))
+        self.assertIsNotNone(align_placement(target, [base], [placement], placement, 0, 0, SKETCH_GRID_STEP, 0))
 
     def test_triangle_validation_messages_identify_the_problem(self):
         for shape, sides, expected in (
@@ -128,7 +126,7 @@ class BlockTests(unittest.TestCase):
         current = self.db.get_block(block_id)
         self.assertEqual(validate_layout(current, parts, placements), [])
         self.assertIsNotNone(align_placement(current, parts, placements, placements[0],
-                                             0, 0, block_grid_step(parts), 0))
+                                             0, 0, SKETCH_GRID_STEP, 0))
         cut = cutting_shape(parts[0], 1, current["SeamAllowance"])
         self.assertGreater(cut.area, finished_shape(parts[0]).area)
         self.assertLess(cut.bounds[0], 0)
@@ -326,31 +324,81 @@ class BlockTests(unittest.TestCase):
         imported_id = self.db.import_template(document)
         self.assertEqual(self.db.block_parts(imported_id)[1]["Applique"], 1)
 
-    def test_grid_step_uses_common_part_increment_and_drag_snap_rejects_bad_rotation(self):
-        rectangles = [
-            parse_part(part(NumberInBlock="1", PartWidth="3.5", PartLength="2.5")),
-            parse_part(part(NumberInBlock="1", PartWidth="2", PartLength="1", Applique="Yes")),
-        ]
-        self.assertEqual(block_grid_step(rectangles), 500_000)
-
+    def test_grid_snaps_placement_without_rounding_dimensions_or_rotation(self):
         block_id = self.db.add_block(block())
-        self.db.save_block_part(block_id, 1, part(NumberInBlock="1", PartWidth="1", PartLength="1"))
+        self.db.save_block_part(block_id, 1, part(NumberInBlock="1", PartWidth="1.03", PartLength="2"))
         parts = self.db.block_parts(block_id)
         moving = self.db.block_placements(block_id)[0]
         moving["Rotation"] = 45
         aligned = align_placement(
-            self.db.get_block(block_id), parts, [moving], moving, 0, 0, 1_000_000, 10)
+            self.db.get_block(block_id), parts, [moving], moving, 1_190_000, 1_060_000, SKETCH_GRID_STEP, 0)
         self.assertIsNotNone(aligned)
+        self.assertEqual((aligned["X"], aligned["Y"]), (1_250_000, 1_000_000))
         shape = placed_shape(parts[0], aligned)
-        for x, y in list(shape.exterior.coords)[:-1]:
-            on_x = abs(x - round(x)) < 1e-6
-            on_y = abs(y - round(y)) < 1e-6
-            self.assertNotEqual(on_x, on_y)
+        self.assertAlmostEqual(shape.area, 2.06, places=6)
 
-        parts[0]["PartWidth"], parts[0]["PartLength"] = 1_000_000, 2_000_000
-        self.assertIsNone(align_placement(
-            self.db.get_block(block_id), parts, [moving], moving,
-            0, 0, 1_000_000, 10))
+    def test_equilateral_snaps_to_eighth_and_exact_off_grid_edge(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="4", PartLength="2.03", NumberInBlock="1"))
+        self.db.save_block_part(block_id, 2, part(
+            Shape="Equilateral Triangle", PartWidth="", PartLength="", SideA="4", SideB="4", SideC="4",
+            NumberInBlock="1"))
+        parts = self.db.block_parts(block_id)
+        first, moving = self.db.block_placements(block_id)
+        target = self.db.get_block(block_id)
+        free = align_placement(target, parts, [moving], moving, 1_190_000, 3_690_000, SKETCH_GRID_STEP, 0)
+        self.assertEqual((free["X"], free["Y"]), (1_250_000, 3_750_000))
+        snapped = align_placement(target, parts, [first, moving], moving, 0, 2_060_000, SKETCH_GRID_STEP, 0.1)
+        self.assertEqual((snapped["X"], snapped["Y"]), (0, 2_030_000))
+        a = placed_shape(parts[0], first)
+        b = placed_shape(parts[1], snapped)
+        self.assertLess(a.intersection(b).area, 1e-10)
+        self.assertAlmostEqual(a.boundary.intersection(b.boundary).length, 4)
+        self.assertEqual(parts[1]["SideA"], 4_000_000)
+
+    def test_snap_matches_diagonal_edges_and_rejects_overlap(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(
+            Shape="Right Triangle", PartWidth="", PartLength="", SideA="4", SideB="4", SideC="5.656854"))
+        parts = self.db.block_parts(block_id)
+        first, moving = self.db.block_placements(block_id)
+        moving["Rotation"] = 180
+        target = self.db.get_block(block_id)
+        snapped = align_placement(target, parts, [first, moving], moving,
+                                  20_000, 20_000, SKETCH_GRID_STEP, 0.1)
+        self.assertEqual((snapped["X"], snapped["Y"]), (0, 0))
+        a, b = placed_shape(parts[0], first), placed_shape(parts[0], snapped)
+        self.assertLess(a.intersection(b).area, 0.00001)
+        self.assertLess(a.boundary.distance(b.boundary), 0.00001)
+        moving["Rotation"] = 0
+        self.assertIsNone(align_placement(target, parts, [first, moving], moving,
+                                         0, 0, SKETCH_GRID_STEP, 0))
+
+    def test_scaled_edge_snaps_preserve_applique_support(self):
+        block_id = self.db.add_block(block(Scale="200"))
+        self.db.save_block_part(block_id, 1, part(PartWidth="4", PartLength="4", NumberInBlock="1"))
+        self.db.save_block_part(block_id, 2, part(PartWidth="2", PartLength="2", NumberInBlock="1",
+                                                  Applique="Yes"))
+        parts = self.db.block_parts(block_id)
+        first, applique = self.db.block_placements(block_id)
+        target = self.db.get_block(block_id)
+        result = align_placement(target, parts, [first, applique], applique,
+                                 1_940_000, 1_000_000, SKETCH_GRID_STEP, 0.15)
+        self.assertEqual((result["X"], result["Y"]), (2_000_000, 1_000_000))
+        self.assertIsNone(align_placement(target, parts, [first, applique], applique,
+                                         4_000_000, 4_000_000, SKETCH_GRID_STEP, 0))
+
+    def test_slightly_overlapping_circles_snap_to_true_tangent(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(Shape="Circle", PartWidth="", PartLength="", Diameter="2.03"))
+        parts = self.db.block_parts(block_id)
+        first, moving = self.db.block_placements(block_id)
+        snapped = align_placement(self.db.get_block(block_id), parts, [first, moving], moving,
+                                  2_000_000, 0, SKETCH_GRID_STEP, 0.1)
+        self.assertEqual((snapped["X"], snapped["Y"]), (2_030_000, 0))
+        a, b = placed_shape(parts[0], first), placed_shape(parts[0], snapped)
+        self.assertLess(a.intersection(b).area, 1e-10)
+        self.assertAlmostEqual(a.distance(b), 0)
 
     def test_templates_create_complete_editable_layouts(self):
         for name in BLOCK_TEMPLATES:
