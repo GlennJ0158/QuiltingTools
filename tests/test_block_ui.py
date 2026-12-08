@@ -15,6 +15,10 @@ from tests.test_ui import descendants
 from tests.test_inventory import fabric
 
 
+def part_entry(**overrides):
+    return {"DimensionEntry": "Side Dimensions", "BoundingWidth": "", "BoundingHeight": "", **part(**overrides)}
+
+
 class PartMeasurementTests(unittest.TestCase):
     def test_rounds_up_to_eighth_without_changing_exact_values(self):
         for value, expected in ((None, ""), (125000, "1/8"), (125001, "1/4"),
@@ -46,6 +50,89 @@ class BlockUITests(unittest.TestCase):
         next(w for w in descendants(parent) if isinstance(w, ttk.Button) and w.cget("text") == label).invoke()
         self.root.update()
 
+    def test_bounding_box_entry_saves_and_reopens_in_both_parts_editors(self):
+        for screen in ("QuiltBlock", "Block Template"):
+            with self.subTest(screen=screen):
+                self.app.show_screen(screen)
+                if screen == "QuiltBlock":
+                    block_id = self.db.add_block(block())
+                    self.app.refresh_blocks(block_id)
+                    page = self.app.block_page
+                else:
+                    block_id = self.db.add_template(block(BlockName="Box template"))
+                    self.app.refresh_templates(block_id)
+                    page = self.app.template_page
+                self.click(page, "Parts")
+                window = self.app.dialogs[-1]
+                form = next(w for w in window.winfo_children() if isinstance(w, Form))
+                form.assign(part_entry(Shape="Right Triangle", PartWidth="", PartLength=""))
+                form.variables["DimensionEntry"].set("Bounding Box")
+                form.variables["BoundingWidth"].set("4")
+                form.variables["BoundingHeight"].set("4")
+                self.assertEqual(form.variables["SideC"].get(), "5.656854")
+                self.assertEqual(str(form.widgets["SideC"].cget("state")), "readonly")
+                preview = next(w for w in descendants(window) if isinstance(w, tk.Canvas))
+                self.assertTrue(any(preview.type(item) == "polygon" for item in preview.find_all()))
+                self.click(window, "Add")
+                saved = self.db.block_parts(block_id)[0]
+                self.assertEqual(saved["SideC"], 5_656_854)
+                listing = next(w for w in window.winfo_children() if isinstance(w, RecordList))
+                listing.tree.selection_set(str(saved["ID"]))
+                self.root.update()
+                self.assertEqual(form.variables["DimensionEntry"].get(), "Side Dimensions")
+                self.assertEqual(form.variables["SideC"].get(), "5.656854")
+                before = [dict(p) for p in self.db.block_placements(block_id)]
+                self.click(window, "Update")
+                self.assertEqual(self.db.block_parts(block_id)[0]["SideC"], saved["SideC"])
+                self.assertEqual([dict(p) for p in self.db.block_placements(block_id)], before)
+                self.click(window, "Close")
+        self.errors.assert_not_called()
+
+    def test_bounding_box_mode_prefills_existing_bounds_and_rejects_wrong_circle_height(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(Shape="Circle", PartWidth="", PartLength="", Diameter="4"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Parts")
+        window = self.app.dialogs[-1]
+        form = next(w for w in window.winfo_children() if isinstance(w, Form))
+        listing = next(w for w in window.winfo_children() if isinstance(w, RecordList))
+        row = self.db.block_parts(block_id)[0]
+        listing.tree.selection_set(str(row["ID"]))
+        self.root.update()
+        form.variables["DimensionEntry"].set("Bounding Box")
+        self.assertEqual((form.variables["BoundingWidth"].get(), form.variables["BoundingHeight"].get()),
+                         ("4", "4"))
+        form.variables["BoundingHeight"].set("2")
+        self.click(window, "Update")
+        self.errors.assert_called_once()
+        self.assertEqual(self.db.block_parts(block_id)[0]["Diameter"], 4_000_000)
+        form.variables["BoundingHeight"].set("")
+        self.click(window, "Update")
+        self.assertEqual(self.db.block_parts(block_id)[0]["Diameter"], 4_000_000)
+
+    def test_parts_shape_switch_preserves_inputs_but_saves_only_relevant_sizes(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Parts")
+        window = self.app.dialogs[-1]
+        form = next(w for w in window.winfo_children() if isinstance(w, Form))
+        with patch.object(self.root, "report_callback_exception") as callback_error:
+            form.assign(part_entry())
+            form.variables["Shape"].set("Circle")
+            self.assertTrue(form.widgets["PartWidth"].instate(("disabled",)))
+            self.assertEqual(form.variables["PartWidth"].get(), "5")
+            form.variables["Diameter"].set("4")
+            form.variables["DimensionEntry"].set("Bounding Box")
+            form.variables["DimensionEntry"].set("Side Dimensions")
+            self.assertEqual(form.variables["Diameter"].get(), "4")
+            self.click(window, "Add")
+            self.assertEqual(self.db.block_parts(block_id)[0]["Diameter"], 4_000_000)
+            self.assertIsNone(self.db.block_parts(block_id)[0]["PartWidth"])
+            form.assign(part_entry(Shape="Right Triangle", PartWidth="", PartLength="",
+                                  SideA="1", SideB="1", SideC="10"))
+            callback_error.assert_not_called()
+        self.errors.assert_not_called()
+
     def test_create_parts_position_approve_and_create_new_version(self):
         self.app.block_form.assign(block())
         self.click(self.app.block_page, "Add")
@@ -56,7 +143,7 @@ class BlockUITests(unittest.TestCase):
             if isinstance(widget, (ttk.Button, ttk.Entry, tk.Text)):
                 self.assertTrue(all(self.db.help_pair(*widget.help_key())), str(widget))
         form = next(child for child in window.winfo_children() if isinstance(child, Form))
-        form.assign(part())
+        form.assign(part_entry())
         self.click(window, "Add")
         self.click(window, "Close")
         self.click(self.app.block_page, "Sketch")
@@ -185,7 +272,7 @@ class BlockUITests(unittest.TestCase):
         self.click(self.app.template_page, "Parts")
         parts_window = self.app.dialogs[-1]
         form = next(child for child in parts_window.winfo_children() if isinstance(child, Form))
-        form.assign(part())
+        form.assign(part_entry())
         self.click(parts_window, "Add")
         self.click(parts_window, "Close")
         self.click(self.app.template_page, "Sketch")
@@ -392,7 +479,7 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(minimum["row"], maximum["row"])
         self.assertGreater(maximum["column"], minimum["column"])
         diameter = form.widgets["Diameter"]
-        form.assign(part(Shape="Circle", PartWidth="", PartLength="", Diameter="4",
+        form.assign(part_entry(Shape="Circle", PartWidth="", PartLength="", Diameter="4",
                          MinimumColorValue="2", MaximumColorValue="8"))
         self.assertFalse(diameter.instate(("disabled",)))
         form.variables["Shape"].set("Semicircle")
@@ -784,7 +871,7 @@ class BlockUITests(unittest.TestCase):
         self.click(self.app.block_page, "Parts")
         window = self.app.dialogs[-1]
         form = next(child for child in window.winfo_children() if isinstance(child, Form))
-        form.assign(part())
+        form.assign(part_entry())
         self.click(window, "Add")
         self.assertIn("choose Refresh", self.errors.call_args.args[1])
         self.assertEqual(self.db.block_parts(block_id), [])

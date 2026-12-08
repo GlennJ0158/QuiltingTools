@@ -180,6 +180,23 @@ class HelpTextTests(unittest.TestCase):
         self.db = Database(self.path)
         self.assertEqual(self.db.help_pair(*screen)[0], "Custom")
 
+    def test_bounding_box_help_updates_previous_parts_help_and_preserves_custom_text(self):
+        key = ("Block Parts", "ScreenHelp")
+        hover, full = default_help()[key]
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText=? WHERE TableName=? AND FieldName=?",
+                (full.split(" Optional Bounding Box entry")[0], *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key), (hover, full))
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='Custom parts help' WHERE TableName=? AND FieldName=?", key)
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key)[1], "Custom parts help")
+
     def test_back_maintenance_help_updates_old_defaults_and_preserves_custom_text(self):
         old = (
             "Restrict the adjacent list to highlighted records.",

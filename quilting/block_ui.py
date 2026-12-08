@@ -10,12 +10,12 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 from .blocks import (
-    BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, align_placement, block_grid_step,
-    cutting_shape, placed_shape, validate_layout,
+    BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, align_placement, block_grid_step,
+    cutting_shape, finished_shape, part_bounding_box, part_from_bounding_box, placed_shape, validate_layout,
 )
 from .model import (
     Field, FieldError, UNITS_PER_INCH, caption, display_fractional_measurement, display_measurement,
-    normalize_sort, validate_fields,
+    measurement, normalize_sort, validate_fields,
 )
 
 
@@ -393,18 +393,83 @@ class BlockScreenMixin:
             if on_change:
                 on_change(value)
         window = self.dialog("Block Parts", "Block Parts")
-        form = Form(window, PART_FIELDS, columns=3, style="Entry.TFrame",
+        form = Form(window, PART_ENTRY_FIELDS, columns=3, style="Entry.TFrame",
                     database=self.db, dropdown_scope="Block Parts")
         form.labels["MinimumColorValue"].configure(text="Min Color Val")
         form.labels["MaximumColorValue"].configure(text="Max Color Val")
+        form.labels["BoundingWidth"].configure(text="Bounding Width (in)")
+        form.labels["BoundingHeight"].configure(text="Bounding Height (in)")
 
-        def update_diameter(*_):
-            enabled = form.variables["Shape"].get() in ("Circle", "Semicircle")
-            form.widgets["Diameter"].state(("!disabled",) if enabled else ("disabled",))
-
-        form.variables["Shape"].trace_add("write", update_diameter)
-        update_diameter()
         form.pack(fill="x")
+        preview_area = ttk.Frame(window, padding=(8, 0))
+        preview_area.pack(fill="x")
+        preview = tk.Canvas(preview_area, width=180, height=110, background="white", highlightthickness=0)
+        preview.pack(side="left")
+        self.attach_help(preview, "PartDimensionPreview")
+        dimension_status = ttk.Label(preview_area, wraplength=650)
+        dimension_status.pack(side="left", padx=8)
+        updating_dimensions = False
+        previous_mode = "Side Dimensions"
+
+        def update_dimensions(*_):
+            nonlocal updating_dimensions, previous_mode
+            if updating_dimensions:
+                return
+            updating_dimensions = True
+            try:
+                values = form.values()
+                mode, shape = values["DimensionEntry"], values["Shape"]
+                bounding = mode == "Bounding Box"
+                needed = (("PartWidth", "PartLength") if shape in ("Rectangle", "Square") else
+                          ("SideA", "SideB", "SideC") if "Triangle" in shape else
+                          ("Diameter",) if shape in ("Circle", "Semicircle") else ())
+                for name in PART_MEASUREMENTS:
+                    form.widgets[name].configure(state="readonly" if bounding and name in needed else
+                                                 "normal" if not bounding and name in needed else "disabled")
+                for name in ("BoundingWidth", "BoundingHeight"):
+                    form.widgets[name].configure(state="normal" if bounding else "disabled")
+                preview.delete("all")
+                try:
+                    if not needed:
+                        raise FieldError("Required", "Shape")
+                    if bounding and previous_mode != mode:
+                        part = {**values, **{name: measurement(values[name], name) for name in needed}}
+                        width, height = part_bounding_box(part)
+                        form.variables["BoundingWidth"].set(width)
+                        form.variables["BoundingHeight"].set(height)
+                        values = form.values()
+                    previous_mode = mode
+                    if bounding:
+                        values = part_from_bounding_box(values)
+                        for name in PART_MEASUREMENTS:
+                            form.variables[name].set(values[name])
+                    part = {**values, **{name: measurement(values[name], name) for name in needed}}
+                    geometry = finished_shape(part)
+                    if geometry.is_empty or not geometry.is_valid or geometry.area <= 0:
+                        raise FieldError("Choice", "Shape")
+                    left, bottom, right, top = geometry.bounds
+                    factor = min(140 / (right - left), 70 / (top - bottom))
+                    points = [coord for x, y in geometry.exterior.coords
+                              for coord in (20 + (x - left) * factor, 20 + (top - y) * factor)]
+                    preview.create_rectangle(20, 20, 20 + (right - left) * factor,
+                                             20 + (top - bottom) * factor, outline="#888888", dash=(3, 3))
+                    preview.create_polygon(*points, fill="#dceeff", outline="black")
+                    preview.create_text(90, 100, text="Width / horizontal base")
+                    dimensions = ", ".join(f"{caption(name)}: {values[name]} in" for name in needed)
+                    dimension_status.configure(text=f"Finished, unscaled, before rotation; no seam allowance.\n{dimensions}")
+                except FieldError as error:
+                    previous_mode = mode
+                    if bounding:
+                        for name in PART_MEASUREMENTS:
+                            form.variables[name].set("")
+                    dimension_status.configure(text=f"Enter valid dimensions. {caption(error.field)}: "
+                                               "check the shape's required size or proportions.")
+            finally:
+                updating_dimensions = False
+
+        for name in ("Shape", "DimensionEntry", "BoundingWidth", "BoundingHeight", *PART_MEASUREMENTS):
+            form.variables[name].trace_add("write", update_dimensions)
+        update_dimensions()
         self.watch_dialog(window, form)
         controls = ttk.Frame(window, padding=4)
         controls.pack(fill="x")
@@ -424,22 +489,32 @@ class BlockScreenMixin:
                         window.nav.winfo_reqwidth(),
                         sum(listing.tree.column(name, "width") for name in listing.columns) + 48)
             width = min(width, window.winfo_screenwidth())
-            height = min(max(window.winfo_reqheight(), 400), window.winfo_screenheight())
+            height = min(max(400, window.nav.winfo_reqheight() + form.winfo_reqheight()
+                             + preview_area.winfo_reqheight() + controls.winfo_reqheight()
+                             + max(180, listing.winfo_reqheight()) + 24), window.winfo_screenheight())
             window.geometry(f"{width}x{height}")
+            window.update_idletasks()
+            window.geometry(f"+{max(0, min(window.winfo_x(), window.winfo_screenwidth() - width))}"
+                            f"+{max(0, min(window.winfo_y(), window.winfo_screenheight() - height))}")
 
         def refresh():
-            nonlocal previous_selection
+            nonlocal previous_selection, updating_dimensions
             previous_selection = ()
             rows = self.db.block_parts(block_id)
             listing.fill(rows, "part definitions", (("ID", "asc"),),
                          "    Size values are rounded to 1/8 inch for display. Actual value may be different")
             size_part_columns(listing)
             window.after_idle(size_window)
-            form.defaults()
+            updating_dimensions = True
+            try:
+                form.defaults()
+            finally:
+                updating_dimensions = False
+            update_dimensions()
             self.dialog_forms[window] = (form, form.values())
 
         def select():
-            nonlocal previous_selection
+            nonlocal previous_selection, updating_dimensions
             selected = listing.tree.selection()
             if selected == previous_selection:
                 return
@@ -455,7 +530,13 @@ class BlockScreenMixin:
                 values[name] = display_measurement(values[name]) if values[name] is not None else ""
             values["NumberInBlock"] = str(values["NumberInBlock"])
             values["Applique"] = "Yes" if values["Applique"] else "No"
-            form.assign(values)
+            values.update(DimensionEntry="Side Dimensions", BoundingWidth="", BoundingHeight="")
+            updating_dimensions = True
+            try:
+                form.assign(values)
+            finally:
+                updating_dimensions = False
+            update_dimensions()
             self.dialog_forms[window] = (form, form.values())
             previous_selection = selected
 
@@ -464,8 +545,16 @@ class BlockScreenMixin:
             if update and len(selected) != 1:
                 raise FieldError("OneRecord", "BlockPart")
             values = form.values()
-            if values["Shape"] not in ("Circle", "Semicircle"):
-                values["Diameter"] = ""
+            if values["DimensionEntry"] == "Bounding Box":
+                values = part_from_bounding_box(values)
+            elif values["DimensionEntry"] != "Side Dimensions":
+                raise FieldError("Choice", "DimensionEntry")
+            values = {field.name: values[field.name] for field in PART_FIELDS}
+            needed = (("PartWidth", "PartLength") if values["Shape"] in ("Rectangle", "Square") else
+                      ("SideA", "SideB", "SideC") if "Triangle" in values["Shape"] else ("Diameter",))
+            for name in PART_MEASUREMENTS:
+                if name not in needed:
+                    values[name] = ""
             self.db.save_block_part(block_id, revision, values,
                                     int(selected[0]) if update else None)
             revision_changed(revision + 1)

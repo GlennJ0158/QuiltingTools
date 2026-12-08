@@ -934,6 +934,10 @@ class Database:
 
     def _update_block_sketch_help(self):
         defaults = default_help()
+        hover, full = defaults["Block Parts", "ScreenHelp"]
+        self.connection.execute(
+            "UPDATE HelpText SET FullText=? WHERE TableName='Block Parts' AND FieldName='ScreenHelp' "
+            "AND HoverText=? AND FullText=?", (full, hover, full.split(" Optional Bounding Box entry")[0]))
         old_screen = (
             "Arrange each part instance.",
             "Choose a part instance, enter its unscaled base position, rotation and mirror setting, or "

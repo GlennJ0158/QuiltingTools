@@ -5,7 +5,8 @@ from contextlib import closing
 from pathlib import Path
 
 from quilting.blocks import (
-    align_placement, block_grid_step, cutting_shape, finished_shape, parse_part, placed_shape, validate_layout,
+    align_placement, block_grid_step, cutting_shape, finished_shape, parse_part, part_bounding_box,
+    part_from_bounding_box, placed_shape, validate_layout,
 )
 from quilting.block_templates import BLOCK_TEMPLATES
 from quilting.database import Database, UpgradeRequired
@@ -33,6 +34,52 @@ class BlockTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
         self.temp.cleanup()
+
+    def test_bounding_box_calculates_dimensions_and_retains_precision(self):
+        cases = (
+            ("Right Triangle", "3", "4", {"SideA": 3_000_000, "SideB": 4_000_000, "SideC": 5_000_000}),
+            ("Right Triangle", "4", "4", {"SideC": 5_656_854}),
+            ("Isosceles Triangle", "6", "4", {"SideA": 6_000_000, "SideB": 5_000_000, "SideC": 5_000_000}),
+            ("Circle", "3 1/2", "", {"Diameter": 3_500_000}),
+            ("Semicircle", "4", "2", {"Diameter": 4_000_000}),
+            ("Square", "2", "2", {"PartWidth": 2_000_000, "PartLength": 2_000_000}),
+            ("Rectangle", "2", "3", {"PartWidth": 2_000_000, "PartLength": 3_000_000}),
+        )
+        for shape, width, height, expected in cases:
+            with self.subTest(shape=shape, width=width, height=height):
+                values = part_from_bounding_box(part(Shape=shape, BoundingWidth=width, BoundingHeight=height))
+                parsed = parse_part(values)
+                for name, value in expected.items():
+                    self.assertEqual(parsed[name], value)
+                actual_width, actual_height = part_bounding_box(parsed)
+                self.assertEqual(actual_width, width)
+                self.assertEqual(actual_height, height or width)
+        self.assertEqual(parse_part(part_from_bounding_box(part(
+            Shape="Right Triangle", BoundingWidth="0.000003", BoundingHeight="0.000004")))["SideC"], 5)
+
+    def test_bounding_box_rejects_invalid_sizes_and_proportions(self):
+        for shape, width, height in (("Circle", "4", "2"), ("Semicircle", "4", "3"),
+                                     ("Square", "4", "3"), ("Right Triangle", "0", "4"),
+                                     ("Isosceles Triangle", "4", ""), ("Circle", "bad", "")):
+            with self.subTest(shape=shape, width=width, height=height), self.assertRaises(FieldError):
+                part_from_bounding_box(part(Shape=shape, BoundingWidth=width, BoundingHeight=height))
+
+    def test_bounding_triangle_preserves_sketch_alignment_and_cutting_offsets(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part_from_bounding_box(part(
+            Shape="Right Triangle", BoundingWidth="10", BoundingHeight="10")))
+        parts = self.db.block_parts(block_id)
+        placements = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 2, placements[1]["ID"], 0, 0, 180, False)
+        placements = self.db.block_placements(block_id)
+        current = self.db.get_block(block_id)
+        self.assertEqual(validate_layout(current, parts, placements), [])
+        self.assertIsNotNone(align_placement(current, parts, placements, placements[0],
+                                             0, 0, block_grid_step(parts), 0))
+        cut = cutting_shape(parts[0], 1, current["SeamAllowance"])
+        self.assertGreater(cut.area, finished_shape(parts[0]).area)
+        self.assertLess(cut.bounds[0], 0)
+        self.assertGreater(cut.bounds[2], 10)
 
     def test_saved_template_creates_scaled_independent_block_with_groups(self):
         template_id = self.db.add_template(block(BlockName="Custom"))

@@ -291,6 +291,19 @@ rounded up to the nearest 1/8 inch for display only. Editing and calculations us
 the actual stored values. Diameter is editable only for circles and semicircles.
 **Fabric Rules** is also available from Parts.
 
+In **Block Parts**, choose **Bounding Box** under **Dimension Entry** to calculate
+dimensions from a finished, unscaled width and height, before rotation and without
+seam allowance. The preview identifies the horizontal base. Right triangles use
+width and height as perpendicular legs; isosceles triangles use width as the base
+and height to a centered apex. Circle width is its diameter; height can be blank
+or equal to width. Semicircles require height equal to half the width. Squares
+require equal dimensions. Calculated sizes are read-only in this mode and retain
+millionth-inch precision, independent of list display rounding.
+**Side Dimensions** remains the default and supports existing side-based designs.
+Saved parts reopen in this mode; selecting Bounding Box fills the current finished
+bounds, but saving in that mode uses the standard shape orientation shown in the
+preview. Existing parts, placements, imports and exports are not converted automatically.
+
 **Sketch** shows every part instance using finished dimensions; choose an instance
 and edit its unscaled position from the top left of the block, rotation in whole
 degrees, and optional mirror. Its reported cut bounding dimensions come from an

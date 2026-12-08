@@ -32,6 +32,11 @@ PART_FIELDS = (
     Field("MaximumColorValue", "choice", choices=("", *COLOR_VALUES), width=4),
     Field("Applique", "choice", choices=("No", "Yes"), default="No", width=6),
 )
+PART_ENTRY_FIELDS = (
+    *PART_FIELDS,
+    Field("DimensionEntry", "choice", choices=("Side Dimensions", "Bounding Box"), default="Side Dimensions"),
+    Field("BoundingWidth", width=8), Field("BoundingHeight", width=8),
+)
 BLOCK_COLUMNS = ("ID", "BlockName", "FinishedWidth", "FinishedLength", "Scale", "Status", "Revision")
 BLOCK_FILTER_FIELDS = (Field("BlockName"), Field("Status", "choice", choices=("", "Draft", "Approved")))
 
@@ -96,9 +101,44 @@ def parse_part(values, choices=None):
             raise FieldError("Choice", "SideA")
         if shape == "Right Triangle":
             sides = sorted((a, b, c))
-            if not math.isclose(sides[0] ** 2 + sides[1] ** 2, sides[2] ** 2, rel_tol=1e-6):
+            # A computed hypotenuse is rounded to the nearest millionth of an inch.
+            if not math.isclose(sides[0] ** 2 + sides[1] ** 2, sides[2] ** 2,
+                                rel_tol=1e-6, abs_tol=sides[2] + 1):
                 raise FieldError("Choice", "SideC")
     return clean
+
+
+def part_from_bounding_box(values):
+    """Convert finished, unscaled box dimensions to the existing part representation."""
+    shape = values["Shape"]
+    if shape not in SHAPES:
+        raise FieldError("Choice", "Shape")
+    width = measurement(values.get("BoundingWidth", ""), "BoundingWidth")
+    height_text = values.get("BoundingHeight", "")
+    height = width if shape == "Circle" and not height_text.strip() else measurement(height_text, "BoundingHeight")
+    dimensions = {name: "" for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")}
+    if shape in ("Rectangle", "Square"):
+        if shape == "Square" and width != height:
+            raise FieldError("Choice", "BoundingHeight")
+        dimensions.update(PartWidth=display_measurement(width), PartLength=display_measurement(height))
+    elif shape == "Right Triangle":
+        dimensions.update(SideA=display_measurement(width), SideB=display_measurement(height),
+                          SideC=display_measurement(round(math.hypot(width, height))))
+    elif shape == "Isosceles Triangle":
+        side = display_measurement(round(math.hypot(width / 2, height)))
+        dimensions.update(SideA=display_measurement(width), SideB=side, SideC=side)
+    else:
+        if (shape == "Circle" and width != height) or (shape == "Semicircle" and width != 2 * height):
+            raise FieldError("Choice", "BoundingHeight")
+        dimensions["Diameter"] = display_measurement(width)
+    return {field.name: dimensions.get(field.name, values.get(field.name, field.default)) for field in PART_FIELDS}
+
+
+def part_bounding_box(part):
+    """Return the unrotated finished bounds without changing saved geometry."""
+    left, bottom, right, top = finished_shape(part).bounds
+    return (display_measurement(round((right - left) * UNITS_PER_INCH)),
+            display_measurement(round((top - bottom) * UNITS_PER_INCH)))
 
 
 def finished_shape(part, scale=1):

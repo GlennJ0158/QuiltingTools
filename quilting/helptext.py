@@ -5,7 +5,7 @@ from .model import (
     STATUSES, Field,
 )
 from .errors import ERROR_COLUMNS, ERROR_FIELDS, ERROR_FILTER_FIELDS
-from .blocks import BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, COLORS, PART_FIELDS, SHAPES
+from .blocks import BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, COLORS, PART_FIELDS, PART_ENTRY_FIELDS, SHAPES
 from .backs import PALETTE
 from .back_plan_ui import PLAN_FILTER_FIELDS, PLAN_SORT_COLUMNS
 
@@ -98,7 +98,9 @@ SCREEN_HELP = {
                     "are layered above and must be fully supported by base parts. Triangle a is the horizontal base; "
                     "b and c meet its left and right ends. Circles and semicircles use diameter. "
                     "The list rounds sizes up to 1/8 inch for display only. Fabric Rules edits "
-                    "the block's placement grouping."),
+                    "the block's placement grouping. Optional Bounding Box entry calculates triangle "
+                    "sides or diameter from finished, unscaled width and height before rotation, without "
+                    "seam allowance. Side Dimensions keeps existing geometry unchanged."),
     "Block Sketch": ("Arrange each part instance.", "Choose a part instance, enter its unscaled base "
                      "position, rotation and mirror setting, or select an instance with its numbered "
                      "button and drag it. Release previews alignment. Switch instances to stage multiple "
@@ -382,6 +384,19 @@ FIELD_HELP = {
     "Rotation": ("Rotate the selected instance.", "Enter a whole number of degrees from 0 to 359."),
     "Mirror": ("Mirror the selected instance.", "Mirror horizontally before rotation."),
     "BlockSketch": ("Finished-size block sketch.", "Position each instance using the placement controls."),
+    "DimensionEntry": ("Choose how to enter part dimensions.", "Side Dimensions edits the existing sizes. "
+                       "Bounding Box calculates sizes from finished, unscaled width and height before "
+                       "rotation and without seam allowance. Saved parts reopen in Side Dimensions mode."),
+    "BoundingWidth": ("Finished bounding-box width in inches.", "Triangle width is the horizontal base. "
+                      "Circle width is its diameter; semicircle width is its straight edge. Enter a "
+                      "positive decimal or fraction. Calculated sides retain millionth-inch precision."),
+    "BoundingHeight": ("Finished bounding-box height in inches.", "Right triangles have their right angle "
+                       "at the lower-left; isosceles triangles have a centered apex. Circle height must "
+                       "equal width, or may be blank. Semicircle height must equal half its width. "
+                       "Unequal circle dimensions and arbitrary triangles are not supported."),
+    "PartDimensionPreview": ("Preview the unrotated finished part.", "The dashed box encloses the finished "
+                             "part; the caption identifies its horizontal base. Dimensions exclude "
+                             "seam allowance and block scale. Rotation and mirroring are set in Sketch."),
     "ErrorText": ("Enter the error message or template.", "Required plain text up to 4,000 characters. "
                   "Braces identify variable runtime details. Editing this troubleshooting reference "
                   "does not change the message displayed by the program."),
@@ -615,7 +630,7 @@ SCREEN_FIELDS = {
               Field("PartColor"), Field("InventoryColor"), Field("SavedQuiltPlan"), Field("QuiltReportFormat"),
               Field("QuiltPlanDetails")),
     "QuiltBlock": (*BLOCK_FIELDS, Field("TemplateName")),
-    "Block Parts": PART_FIELDS,
+    "Block Parts": (*PART_ENTRY_FIELDS, Field("PartDimensionPreview")),
     "Block Sketch": (Field("BlockSketch"), Field("Placement"), Field("PositionX"), Field("PositionY"),
                      Field("Rotation"), Field("Mirror")),
     "Fabric Rules": (Field("FabricRule"), Field("FabricGroup")),
