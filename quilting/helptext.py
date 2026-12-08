@@ -100,7 +100,8 @@ SCREEN_HELP = {
                     "The list rounds sizes up to 1/8 inch for display only. Fabric Rules edits "
                     "the block's placement grouping. Optional Bounding Box entry calculates triangle "
                     "sides or diameter from finished, unscaled width and height before rotation, without "
-                    "seam allowance. Side Dimensions keeps existing geometry unchanged."),
+                    "seam allowance. Side Dimensions keeps existing geometry unchanged. Equilateral "
+                    "triangles require three equal sides; bounding-box height is calculated from width."),
     "Block Sketch": ("Arrange each part instance.", "Choose a part instance, enter its unscaled base "
                      "position, rotation and mirror setting, or select an instance with its numbered "
                      "button and drag it. Release previews alignment. Switch instances to stage multiple "
@@ -393,7 +394,8 @@ FIELD_HELP = {
     "BoundingHeight": ("Finished bounding-box height in inches.", "Right triangles have their right angle "
                        "at the lower-left; isosceles triangles have a centered apex. Circle height must "
                        "equal width, or may be blank. Semicircle height must equal half its width. "
-                       "Unequal circle dimensions and arbitrary triangles are not supported."),
+                       "Unequal circle dimensions and arbitrary triangles are not supported. For an "
+                       "equilateral triangle, height is calculated from its width."),
     "PartDimensionPreview": ("Preview the unrotated finished part.", "The dashed box encloses the finished "
                              "part; the caption identifies its horizontal base. Dimensions exclude "
                              "seam allowance and block scale. Rotation and mirroring are set in Sketch."),

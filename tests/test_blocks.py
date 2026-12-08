@@ -64,6 +64,59 @@ class BlockTests(unittest.TestCase):
             with self.subTest(shape=shape, width=width, height=height), self.assertRaises(FieldError):
                 part_from_bounding_box(part(Shape=shape, BoundingWidth=width, BoundingHeight=height))
 
+    def test_equilateral_dimensions_geometry_and_grid(self):
+        source = part(Shape="Equilateral Triangle", PartWidth="", PartLength="",
+                      SideA="4", SideB="4", SideC="4")
+        parsed = parse_part(source)
+        geom = finished_shape(parsed)
+        self.assertAlmostEqual(geom.area, 4 * (3 ** 0.5), places=6)
+        self.assertEqual(part_bounding_box(parsed), ("4", "3.464102"))
+        self.assertGreater(cutting_shape(parsed, 1, 250_000).area, geom.area)
+        boxed = part_from_bounding_box({**source, "BoundingWidth": "4", "BoundingHeight": ""})
+        self.assertEqual(parse_part(boxed), parsed)
+        with self.assertRaises(FieldError):
+            part_from_bounding_box({**source, "BoundingWidth": "4", "BoundingHeight": "3"})
+        with self.assertRaises(FieldError) as error:
+            parse_part({**source, "SideC": "3"})
+        self.assertEqual(error.exception.details["reason"], "triangle_equilateral")
+        base = {**parsed, "ID": 1}
+        placement = {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 0, "Y": 0,
+                     "Rotation": 0, "Mirrored": False}
+        grid = block_grid_step([base])
+        self.assertEqual(grid, 2)
+        target = self.db.get_block(self.db.add_block(block()))
+        self.assertIsNotNone(align_placement(target, [base], [placement], placement, 0, 0, grid, 0))
+
+    def test_triangle_validation_messages_identify_the_problem(self):
+        for shape, sides, expected in (
+                ("Isosceles Triangle", ("1", "11", "1"), "cannot be built"),
+                ("Isosceles Triangle", ("3", "4", "5"), "at least two sides"),
+                ("Right Triangle", ("3", "4", "6"), "Pythagorean"),
+                ("Equilateral Triangle", ("3", "3", "4"), "All three sides")):
+            values = part(Shape=shape, PartWidth="", PartLength="",
+                          SideA=sides[0], SideB=sides[1], SideC=sides[2])
+            with self.subTest(shape=shape), self.assertRaises(FieldError) as error:
+                parse_part(values)
+            message = self.db.error_message(error.exception)
+            self.assertIn(expected.lower(), message.lower())
+            self.assertNotIn("choose a value from the list", message.lower())
+
+    def test_equilateral_choice_added_to_existing_database_without_changing_defaults(self):
+        with self.db.connection:
+            self.db.connection.execute(
+                "DELETE FROM Dropdown WHERE TableName='Block Parts' AND FieldName='Shape' "
+                "AND ListItem='Equilateral Triangle'")
+            self.db.connection.execute(
+                "UPDATE Dropdown SET Def=1 WHERE TableName='Block Parts' AND FieldName='Shape' "
+                "AND ListItem='Circle'")
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertIn("Equilateral Triangle", self.db.dropdown_choices("Shape", "Block Parts"))
+        self.assertEqual(self.db.dropdown_default("Shape", "Block Parts"), "Circle")
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.dropdown_default("Shape", "Block Parts"), "Circle")
+
     def test_bounding_triangle_preserves_sketch_alignment_and_cutting_offsets(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part_from_bounding_box(part(

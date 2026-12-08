@@ -11,7 +11,8 @@ from tkinter import font as tkfont
 
 from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, align_placement, block_grid_step,
-    cutting_shape, finished_shape, part_bounding_box, part_from_bounding_box, placed_shape, validate_layout,
+    cutting_shape, equilateral_height, finished_shape, part_bounding_box, part_from_bounding_box, placed_shape,
+    validate_layout,
 )
 from .model import (
     Field, FieldError, UNITS_PER_INCH, caption, display_fractional_measurement, display_measurement,
@@ -427,7 +428,9 @@ class BlockScreenMixin:
                     form.widgets[name].configure(state="readonly" if bounding and name in needed else
                                                  "normal" if not bounding and name in needed else "disabled")
                 for name in ("BoundingWidth", "BoundingHeight"):
-                    form.widgets[name].configure(state="normal" if bounding else "disabled")
+                    form.widgets[name].configure(
+                        state=("readonly" if name == "BoundingHeight" and shape == "Equilateral Triangle"
+                               else "normal") if bounding else "disabled")
                 preview.delete("all")
                 try:
                     if not needed:
@@ -440,6 +443,13 @@ class BlockScreenMixin:
                         values = form.values()
                     previous_mode = mode
                     if bounding:
+                        if shape == "Equilateral Triangle":
+                            width = measurement(values["BoundingWidth"], "BoundingWidth")
+                            height = equilateral_height(width)
+                            if height <= 0:
+                                raise FieldError("Measurement", "BoundingWidth")
+                            form.variables["BoundingHeight"].set(display_measurement(height))
+                            values = form.values()
                         values = part_from_bounding_box(values)
                         for name in PART_MEASUREMENTS:
                             form.variables[name].set(values[name])
@@ -462,6 +472,8 @@ class BlockScreenMixin:
                     if bounding:
                         for name in PART_MEASUREMENTS:
                             form.variables[name].set("")
+                        if shape == "Equilateral Triangle":
+                            form.variables["BoundingHeight"].set("")
                     dimension_status.configure(text=f"Enter valid dimensions. {caption(error.field)}: "
                                                "check the shape's required size or proportions.")
             finally:

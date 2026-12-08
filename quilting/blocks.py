@@ -12,7 +12,8 @@ from shapely.ops import unary_union
 
 from .model import COLOR_VALUES, Field, FieldError, UNITS_PER_INCH, display_measurement, measurement, validate_fields
 
-SHAPES = ("Rectangle", "Square", "Right Triangle", "Isosceles Triangle", "Circle", "Semicircle")
+SHAPES = ("Rectangle", "Square", "Right Triangle", "Isosceles Triangle", "Equilateral Triangle",
+          "Circle", "Semicircle")
 COLORS = ("Red", "Yellow", "Blue", "Green", "Orange", "Purple", "Black", "White", "Gray")
 BLOCK_FIELDS = (
     Field("BlockName", required=True), Field("Description", limit=4000),
@@ -96,16 +97,22 @@ def parse_part(values, choices=None):
     if "Triangle" in shape:
         a, b, c = clean["SideA"], clean["SideB"], clean["SideC"]
         if min(a, b, c) <= 0 or a + b <= c or a + c <= b or b + c <= a:
-            raise FieldError("Choice", "SideA")
+            raise FieldError("Choice", "SideA", reason="triangle_impossible")
         if shape == "Isosceles Triangle" and len({a, b, c}) == 3:
-            raise FieldError("Choice", "SideA")
+            raise FieldError("Choice", "SideA", reason="triangle_isosceles")
+        if shape == "Equilateral Triangle" and len({a, b, c}) != 1:
+            raise FieldError("Choice", "SideA", reason="triangle_equilateral")
         if shape == "Right Triangle":
             sides = sorted((a, b, c))
             # A computed hypotenuse is rounded to the nearest millionth of an inch.
             if not math.isclose(sides[0] ** 2 + sides[1] ** 2, sides[2] ** 2,
                                 rel_tol=1e-6, abs_tol=sides[2] + 1):
-                raise FieldError("Choice", "SideC")
+                raise FieldError("Choice", "SideC", reason="triangle_right")
     return clean
+
+
+def equilateral_height(width):
+    return round(width * math.sqrt(3) / 2)
 
 
 def part_from_bounding_box(values):
@@ -115,7 +122,12 @@ def part_from_bounding_box(values):
         raise FieldError("Choice", "Shape")
     width = measurement(values.get("BoundingWidth", ""), "BoundingWidth")
     height_text = values.get("BoundingHeight", "")
-    height = width if shape == "Circle" and not height_text.strip() else measurement(height_text, "BoundingHeight")
+    expected_height = equilateral_height(width) if shape == "Equilateral Triangle" else None
+    if expected_height is not None and expected_height <= 0:
+        raise FieldError("Measurement", "BoundingWidth")
+    height = (expected_height if expected_height is not None and not height_text.strip() else
+              width if shape == "Circle" and not height_text.strip() else
+              measurement(height_text, "BoundingHeight"))
     dimensions = {name: "" for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")}
     if shape in ("Rectangle", "Square"):
         if shape == "Square" and width != height:
@@ -127,6 +139,11 @@ def part_from_bounding_box(values):
     elif shape == "Isosceles Triangle":
         side = display_measurement(round(math.hypot(width / 2, height)))
         dimensions.update(SideA=display_measurement(width), SideB=side, SideC=side)
+    elif shape == "Equilateral Triangle":
+        if height != expected_height:
+            raise FieldError("Choice", "BoundingHeight", reason="triangle_equilateral_box")
+        side = display_measurement(width)
+        dimensions.update(SideA=side, SideB=side, SideC=side)
     else:
         if (shape == "Circle" and width != height) or (shape == "Semicircle" and width != 2 * height):
             raise FieldError("Choice", "BoundingHeight")
@@ -180,7 +197,7 @@ def block_grid_step(parts):
             dimensions.extend((part.get("PartWidth"), part.get("PartLength"), part.get("Diameter")))
         elif part["Shape"] == "Right Triangle":
             dimensions.extend(sorted((part["SideA"], part["SideB"], part["SideC"]))[:2])
-        elif part["Shape"] == "Isosceles Triangle":
+        elif part["Shape"] in ("Isosceles Triangle", "Equilateral Triangle"):
             base, side = part["SideA"], part["SideB"]
             squared_height = max(0, 4 * side * side - base * base)
             root = math.isqrt(squared_height)

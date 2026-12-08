@@ -88,6 +88,37 @@ class BlockUITests(unittest.TestCase):
                 self.click(window, "Close")
         self.errors.assert_not_called()
 
+    def test_equilateral_part_entry_and_impossible_triangle_message(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Parts")
+        window = self.app.dialogs[-1]
+        form = next(w for w in window.winfo_children() if isinstance(w, Form))
+        self.assertIn("Equilateral Triangle", form.widgets["Shape"].cget("values"))
+        form.assign(part_entry(Shape="Equilateral Triangle", PartWidth="", PartLength="",
+                               SideA="1", SideB="11", SideC="1"))
+        self.click(window, "Add")
+        self.assertIn("cannot be built", self.errors.call_args.args[1])
+        self.assertNotIn("Choose a value from the list", self.errors.call_args.args[1])
+        self.assertEqual(self.db.block_parts(block_id), [])
+        self.errors.reset_mock()
+        form.variables["DimensionEntry"].set("Bounding Box")
+        form.variables["BoundingWidth"].set("4")
+        self.assertEqual(form.variables["BoundingHeight"].get(), "3.464102")
+        self.assertTrue(form.widgets["BoundingHeight"].instate(("readonly",)))
+        self.assertEqual([form.variables[name].get() for name in ("SideA", "SideB", "SideC")],
+                         ["4", "4", "4"])
+        self.click(window, "Add")
+        saved = self.db.block_parts(block_id)[0]
+        self.assertEqual(saved["Shape"], "Equilateral Triangle")
+        self.assertEqual((saved["SideA"], saved["SideB"], saved["SideC"]), (4_000_000,) * 3)
+        self.click(window, "Close")
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        canvas = next(w for w in descendants(sketch) if isinstance(w, tk.Canvas) and w.find_withtag("placement"))
+        self.assertTrue(any(canvas.type(item) == "polygon" for item in canvas.find_withtag("placement")))
+        self.errors.assert_not_called()
+
     def test_bounding_box_mode_prefills_existing_bounds_and_rejects_wrong_circle_height(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(Shape="Circle", PartWidth="", PartLength="", Diameter="4"))

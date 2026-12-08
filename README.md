@@ -279,11 +279,13 @@ copy unsaved edits elsewhere, choose **Refresh**, confirm discarding them, selec
 the block again, and re-enter the edits before choosing **Update**. Selecting the
 already-highlighted row does not reload it.
 Add part definitions through **Parts**: rectangle, square, right triangle,
-isosceles triangle, circle or semicircle. Enter finished measurements and a
+isosceles triangle, equilateral triangle, circle or semicircle. Enter finished measurements and a
 count per block. Squares require equal sides. For triangles, side `a` is the
 horizontal base and `b` and `c` connect its left and right ends to the third
 vertex. Right triangles must satisfy the Pythagorean relationship within a
-relative tolerance of 0.000001; isosceles triangles require equal entered sides.
+relative tolerance of 0.000001 (or rounding to a millionth of an inch);
+isosceles triangles require at least two equal sides and equilateral triangles
+require all three sides equal. Each side must be shorter than the sum of the others.
 Circles and semicircles use a diameter; the semicircle occupies the upper half
 of its diameter's circle. Choose a controlled sketch color.
 The Parts list shows all dimensions, color-value limits and Count; sizes are
@@ -295,7 +297,9 @@ In **Block Parts**, choose **Bounding Box** under **Dimension Entry** to calcula
 dimensions from a finished, unscaled width and height, before rotation and without
 seam allowance. The preview identifies the horizontal base. Right triangles use
 width and height as perpendicular legs; isosceles triangles use width as the base
-and height to a centered apex. Circle width is its diameter; height can be blank
+and height to a centered apex. Equilateral triangles use their side length as
+width; height is calculated as width times sqrt(3)/2, rounded to the nearest
+millionth of an inch. Circle width is its diameter; height can be blank
 or equal to width. Semicircles require height equal to half the width. Squares
 require equal dimensions. Calculated sizes are read-only in this mode and retain
 millionth-inch precision, independent of list display rounding.

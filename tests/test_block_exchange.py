@@ -9,6 +9,7 @@ from quilting.block_exchange import decode_exchange, validate_exchange
 from quilting.database import Database
 from quilting.model import FieldError
 from quilting.svg_blocks import import_svg
+from tests.test_blocks import block, part
 
 
 class BlockExchangeTests(unittest.TestCase):
@@ -33,6 +34,22 @@ class BlockExchangeTests(unittest.TestCase):
         self.assertEqual(result["rule"], source["rule"])
         self.assertEqual(result["block"], {**source["block"], "BlockName": "Flying Geese copy"})
         self.assertEqual(self.db.get_template(imported)["Status"], "Draft")
+
+    def test_equilateral_applique_template_round_trip_and_resize(self):
+        template_id = self.db.add_template(block(BlockName="Equilateral design"))
+        self.db.save_block_part(template_id, 1, part(PartWidth="10", NumberInBlock="1"))
+        self.db.save_block_part(template_id, 2, part(
+            Shape="Equilateral Triangle", PartWidth="", PartLength="", SideA="4", SideB="4", SideC="4",
+            NumberInBlock="1", Applique="Yes"))
+        document = self.db.template_exchange(template_id)
+        document["block"]["BlockName"] = "Equilateral copy"
+        imported = self.db.import_template(decode_exchange(json.dumps(document).encode(), self.choices))
+        copied = self.db.block_parts(imported)
+        self.assertEqual(copied[1]["Shape"], "Equilateral Triangle")
+        resized = self.db.create_block_from_saved_template(imported, block(FinishedWidth="20", FinishedLength="20"))
+        scaled = self.db.block_parts(resized)[1]
+        self.assertEqual(scaled["Shape"], "Equilateral Triangle")
+        self.assertEqual((scaled["SideA"], scaled["SideB"], scaled["SideC"]), (8_000_000,) * 3)
 
     def test_duplicate_name_and_invalid_documents_do_not_create_templates(self):
         before = len(self.db.blocks(templates=True))

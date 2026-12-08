@@ -444,6 +444,10 @@ class Database:
             with self.connection:
                 self._migrate_sketch_save_help()
                 self._seed_help()
+                self.connection.execute(
+                    "INSERT OR IGNORE INTO Dropdown "
+                    "(TableName, FieldName, ListItem, Def, Use, UserModified) "
+                    "VALUES ('Block Parts', 'Shape', 'Equilateral Triangle', 0, 1, 0)")
                 self._seed_builtin_templates()
                 self._update_fabric_filter_help()
                 self._update_fabric_group_help()
@@ -938,6 +942,15 @@ class Database:
         self.connection.execute(
             "UPDATE HelpText SET FullText=? WHERE TableName='Block Parts' AND FieldName='ScreenHelp' "
             "AND HoverText=? AND FullText=?", (full, hover, full.split(" Optional Bounding Box entry")[0]))
+        for field, suffix in (
+                ("ScreenHelp", " Equilateral triangles require three equal sides; bounding-box height is "
+                 "calculated from width."),
+                ("BoundingHeight", " For an equilateral triangle, height is calculated from its width.")):
+            hover, full = defaults["Block Parts", field]
+            self.connection.execute(
+                "UPDATE HelpText SET FullText=? WHERE TableName='Block Parts' AND FieldName=? "
+                "AND HoverText=? AND FullText=?",
+                (full, field, hover, full.removesuffix(suffix)))
         old_screen = (
             "Arrange each part instance.",
             "Choose a part instance, enter its unscaled base position, rotation and mirror setting, or "
@@ -1636,6 +1649,21 @@ class Database:
             return f"{caption(error.field)}: {message}\n\n{resolution}\n\nError ID: {row['ErrorTextID']}"
         if error.key == "Database" and error.field == "Quilt" and error.details.get("reason") == "planning":
             return f"Quilt: {error.details['detail']}\n\nError ID: {row['ErrorTextID']}"
+        triangle_errors = {
+            "triangle_impossible": ("A triangle cannot be built with the given side lengths.",
+                                    "Each side must be shorter than the sum of the other two sides."),
+            "triangle_isosceles": ("These side lengths do not form an isosceles triangle.",
+                                   "At least two sides must be equal."),
+            "triangle_equilateral": ("These side lengths do not form an equilateral triangle.",
+                                     "All three sides must be equal."),
+            "triangle_right": ("These side lengths do not form a right triangle.",
+                               "The two shorter sides must satisfy the Pythagorean theorem."),
+            "triangle_equilateral_box": ("The bounding dimensions do not form an equilateral triangle.",
+                                         "The height must be sqrt(3)/2 of the width, rounded to the nearest millionth inch."),
+        }
+        if error.key == "Choice" and error.details.get("reason") in triangle_errors:
+            message, resolution = triangle_errors[error.details["reason"]]
+            return f"{caption(error.field)}: {message}\n\n{resolution}\n\nError ID: {row['ErrorTextID']}"
         if (error.key == "Choice" and error.field == "MinimumColorValue"
                 and error.details.get("reason") == "range_order"):
             return ("Minimum Color Value: The minimum cannot exceed the maximum.\n\n"

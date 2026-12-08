@@ -197,6 +197,29 @@ class HelpTextTests(unittest.TestCase):
         self.db = Database(self.path)
         self.assertEqual(self.db.help_pair(*key)[1], "Custom parts help")
 
+    def test_equilateral_help_updates_only_unmodified_defaults(self):
+        screen = ("Block Parts", "ScreenHelp")
+        height = ("Block Parts", "BoundingHeight")
+        suffixes = (" Equilateral triangles require three equal sides; bounding-box height is calculated from width.",
+                    " For an equilateral triangle, height is calculated from its width.")
+        with self.db.connection:
+            for key, suffix in zip((screen, height), suffixes):
+                hover, full = default_help()[key]
+                self.db.connection.execute(
+                    "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                    (hover, full.removesuffix(suffix), *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*screen), default_help()[screen])
+        self.assertEqual(self.db.help_pair(*height), default_help()[height])
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='Custom height instructions' WHERE TableName=? AND FieldName=?",
+                height)
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*height)[1], "Custom height instructions")
+
     def test_back_maintenance_help_updates_old_defaults_and_preserves_custom_text(self):
         old = (
             "Restrict the adjacent list to highlighted records.",
