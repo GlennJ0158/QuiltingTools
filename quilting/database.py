@@ -451,6 +451,7 @@ class Database:
                 self._update_back_maintenance_help()
                 self._update_back_remnant_help()
                 self._update_print_replacement_help()
+                self._update_help_editor_help()
                 self._update_conflict_reference()
         except (sqlite3.Error, OSError, FieldError):
             self.connection.close()
@@ -1029,6 +1030,28 @@ class Database:
                 (*defaults["Quilt Backs", field], field, *pair),
             )
 
+    def _update_help_editor_help(self):
+        previous = {
+            "ScreenHelp": (
+                "Read detailed help without leaving the current operation.",
+                "This window shows the selected control's Full Text or the current screen's ScreenHelp "
+                "entry. Close it to resume the underlying operation without losing edits. Choosing a "
+                "navigation destination instead closes unfinished dialogs and resets unsaved forms after "
+                "confirmation. Already committed changes are retained.",
+            ),
+            "HelpContent": (
+                "Detailed help for the selected screen or control.",
+                "Read-only Full Text from the selected HelpText record. Close this window to resume your work.",
+            ),
+        }
+        defaults = default_help()
+        for field, pair in previous.items():
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText = ?, FullText = ? WHERE TableName = 'Screen Help' "
+                "AND FieldName = ? AND HoverText = ? AND FullText = ?",
+                (*defaults["Screen Help", field], field, *pair),
+            )
+
     def _update_print_replacement_help(self):
         previous = {
             ("Block Sketch", "Button:Print Sketch"): (
@@ -1164,14 +1187,18 @@ class Database:
             if cursor.rowcount != 1:
                 raise FieldError("Conflict", "ErrorMessage")
 
-    def help_pair(self, screen, name):
+    def help_record(self, screen, name):
         row = self.connection.execute(
-            "SELECT HoverText, FullText FROM HelpText WHERE TableName = ? AND FieldName = ?",
+            "SELECT * FROM HelpText WHERE TableName = ? AND FieldName = ?",
             (screen, name),
         ).fetchone()
         if row is None:
             raise MissingHelp(screen, name)
-        hover, full = tuple(row)
+        return dict(row)
+
+    def help_pair(self, screen, name):
+        row = self.help_record(screen, name)
+        hover, full = row["HoverText"], row["FullText"]
         if (screen, name) in DYNAMIC_LIST_HELP:
             notice = ("This is a dynamic list whose values come directly from the data. "
                       "This list does not use the DropDown system for setting or updating values.")

@@ -330,7 +330,9 @@ SCREEN_HELP = {
     "Screen Help": (
         "Read detailed help without leaving the current operation.",
         "This window shows the selected control's Full Text or the current screen's ScreenHelp "
-        "entry. Close it to resume the underlying operation without losing edits. Choosing a "
+        "entry. Edit changes the stored Hover Text and Full Text; Save commits them immediately. "
+        "Cancel or Close asks before discarding unsaved help edits. Close resumes the underlying "
+        "operation without losing its edits. Choosing a "
         "navigation destination instead closes unfinished dialogs and resets unsaved forms after "
         "confirmation. Already committed changes are retained.",
     ),
@@ -455,11 +457,13 @@ FIELD_HELP = {
                  "surrounding spaces reuse the existing spelling."),
     "HistoryValues": ("Before and After values for the highlighted change.", "Read-only details of "
                        "the selected history row. Added records have no Before snapshot."),
-    "HelpContent": ("Detailed help for the selected screen or control.", "Read-only Full Text "
-                    "from the selected HelpText record. Close this window to resume your work."),
+    "HelpContent": ("Detailed help for the selected screen or control.", "View the Full Text or choose "
+                    "Edit to change it. Close this window to resume your work."),
 }
 
 BUTTON_HELP = {
+    "Edit": ("Edit this help entry.", "Edit the stored tooltip and detailed help for the displayed object."),
+    "Save": ("Save this help entry.", "Validate and save both texts; concurrent changes are rejected."),
     "Prior": ("Show the prior potential plan.", "Move backward through the current preview group."),
     "Next": ("Show the next potential plan.", "Move forward through the current preview group."),
     "Multiple": ("Compare multiple potential plans.", "Open a scrollable thumbnail gallery of the preview group."),
@@ -657,7 +661,7 @@ SCREEN_FIELDS = {
         Field(f"SortField{index}"), Field(f"Direction{index}"))),
     "History Set": (Field("SavedSet"), Field("SetName")),
     "History": (Field("HistoryValues"),),
-    "Screen Help": (Field("HelpContent"),),
+    "Screen Help": (Field("HelpContent"), Field("HoverText")),
 }
 SCREEN_COLUMNS = {
     "Block Template": tuple(dict.fromkeys((*BLOCK_COLUMNS, "PartName", "Shape", "PartColor",
@@ -736,7 +740,7 @@ SCREEN_BUTTONS = {
     "History Filter": ("Apply", "Clear Fields", "Cancel"),
     "History Sort": ("Apply", "Clear Fields", "Cancel"),
     "History Set": ("Save Current", "Apply Saved", "Delete Saved", "Cancel"),
-    "Screen Help": ("Close",),
+    "Screen Help": ("Edit", "Save", "Cancel", "Close"),
 }
 SYSTEM_DROPDOWNS = {
     ("FabricPiece", "GrainDirection"): (GRAIN_DIRECTIONS, "Unknown"),
@@ -834,6 +838,9 @@ def default_help():
                 hover, full = "Save the selected help pair.", (
                     "Save Hover Text and Full Text for the selected generated key. Keys stay "
                     "unchanged. New tooltip and F1 lookups use the saved text immediately.")
+            if screen == "Screen Help" and button == "Cancel":
+                hover, full = ("Cancel help editing.", "After confirmation for unsaved changes, "
+                               "discard the edits and return to the displayed help.")
             if screen == "DropDown" and button in ("Add", "Update", "Delete"):
                 hover, full = (f"{button} a dropdown value.",
                                "Add requires an item and explicit Def and Use choices. Highlight one row "

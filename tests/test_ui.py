@@ -1448,6 +1448,8 @@ class ScreenTests(unittest.TestCase):
             help_window = self.app.dialogs[-1]
             text = next(child for child in help_window.winfo_children() if isinstance(child, tk.Text))
             self.assertIn("Warning: help is unavailable", text.get("1.0", "end"))
+            edit = next(w for w in descendants(help_window) if isinstance(w, ttk.Button) and w.cget("text") == "Edit")
+            self.assertTrue(edit.instate(["disabled"]))
             help_window.destroy()
             self.assertEqual(len(logs.output), 1)
         self.app.form.assign(fabric(FabricName="After missing help"))
@@ -1486,6 +1488,114 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(self.app.current, "Fabric")
         self.assertEqual(self.app.form.values()["Notes"], "Uncommitted fabric edit")
         self.assertEqual(self.db.get_piece(piece_id)["Notes"], "")
+        self.errors.assert_not_called()
+
+    def test_edit_displayed_help_saves_tooltip_and_full_text_without_losing_work(self):
+        self.app.form.variables["Notes"].set("Uncommitted fabric edit")
+        self.app.open_filter()
+        operation = self.app.dialogs[-1]
+        self.app.dialog_forms[operation][0].variables["MinimumWidth"].set("unfinished")
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        hover = next(w for w in descendants(window) if isinstance(w, tk.Text) and w is not text)
+        hover.delete("1.0", "end")
+        hover.insert("1.0", "New tooltip")
+        text.delete("1.0", "end")
+        text.insert("1.0", "New detailed help")
+        self.click(window, "Save")
+        self.assertEqual(self.db.help_pair("Fabric", "Button:Add"), ("New tooltip", "New detailed help"))
+        self.assertEqual(text.cget("state"), "disabled")
+        self.assertEqual(text.get("1.0", "end-1c"), "New detailed help")
+        self.click(window, "Close")
+        self.assertEqual(self.root.grab_current(), operation)
+        self.assertEqual(self.app.form.variables["Notes"].get(), "Uncommitted fabric edit")
+        self.assertEqual(self.app.dialog_forms[operation][0].variables["MinimumWidth"].get(), "unfinished")
+        operation.destroy()
+        self.app.add_button.tooltip.show()
+        self.assertEqual(self.app.add_button.tooltip.window.winfo_children()[0].cget("text"), "New tooltip")
+        self.app.add_button.tooltip.hide()
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        self.assertEqual(text.get("1.0", "end-1c"), "New detailed help")
+        window.destroy()
+        self.errors.assert_not_called()
+
+    def test_help_editor_cancel_close_validation_and_conflicts(self):
+        self.app.show_help("Fabric", "Notes")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        original = self.db.help_record("Fabric", "Notes")
+        text.delete("1.0", "end")
+        self.click(window, "Save")
+        self.errors.assert_called_once()
+        self.assertEqual(self.db.help_record("Fabric", "Notes"), original)
+        text.insert("1.0", "Unsaved change")
+        self.confirm.return_value = False
+        self.click(window, "Close")
+        self.assertTrue(window.winfo_exists())
+        self.click(window, "Cancel")
+        self.assertEqual(text.get("1.0", "end-1c"), "Unsaved change")
+        self.confirm.return_value = True
+        self.click(window, "Cancel")
+        self.assertEqual(text.cget("state"), "disabled")
+        self.assertEqual(self.db.help_record("Fabric", "Notes"), original)
+        self.click(window, "Edit")
+        text.delete("1.0", "end")
+        text.insert("1.0", "Local edit")
+        values = {field.name: original[field.name] for field in self.app.help_form.fields}
+        values["FullText"] = "Changed elsewhere"
+        self.db.save_help(original["ID"], values, original)
+        self.errors.reset_mock()
+        self.click(window, "Save")
+        self.errors.assert_called_once()
+        self.assertEqual(self.db.help_pair("Fabric", "Notes")[1], "Changed elsewhere")
+        self.assertEqual(text.get("1.0", "end-1c"), "Local edit")
+        self.click(window, "Cancel")
+        self.click(window, "Edit")
+        self.assertEqual(text.get("1.0", "end-1c"), "Changed elsewhere")
+        text.delete("1.0", "end")
+        text.insert("1.0", "Updated after conflict")
+        self.click(window, "Save")
+        self.assertEqual(self.db.help_pair("Fabric", "Notes")[1], "Updated after conflict")
+        self.click(window, "Close")
+        self.assertFalse(window.winfo_exists())
+
+    def test_help_editor_window_close_and_escape_confirm_discard(self):
+        self.root.deiconify()
+        self.app.show_help("Fabric", "Notes")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        text.insert("end", " unsaved")
+        self.confirm.return_value = False
+        self.root.tk.call(window.protocol("WM_DELETE_WINDOW"))
+        self.assertTrue(window.winfo_exists())
+        text.focus_force()
+        self.root.update()
+        text.event_generate("<Escape>")
+        self.root.update()
+        self.assertTrue(window.winfo_exists())
+        self.confirm.return_value = True
+        text.event_generate("<Escape>")
+        self.root.update()
+        self.assertFalse(window.winfo_exists())
+        self.errors.assert_not_called()
+
+    def test_help_editor_preserves_automatic_notices(self):
+        self.app.show_help("DropDown", "ScreenHelp")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        text.delete("1.0", "end")
+        text.insert("1.0", "My dropdown help.")
+        self.click(window, "Save")
+        self.assertEqual(self.db.help_record("DropDown", "ScreenHelp")["FullText"], "My dropdown help.")
+        self.assertIn("Only supported lists appear here.", text.get("1.0", "end-1c"))
+        window.destroy()
         self.errors.assert_not_called()
 
     def test_workflow_dialogs_keep_screen_help_but_no_screen_navigation(self):

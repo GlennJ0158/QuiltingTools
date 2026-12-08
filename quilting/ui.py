@@ -2649,8 +2649,23 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
 
     def show_help(self, screen, name):
         _, full = self.help_pair(screen, name)
+        try:
+            record = self.db.help_record(screen, name)
+        except MissingHelp:
+            record = None
         window = self.dialog(f"{screen} - {caption(name)}", "Screen Help")
         window.geometry("800x520")
+        hover_frame = ttk.Frame(window, padding=(12, 4))
+        ttk.Label(hover_frame, text="Hover Text").pack(anchor="w")
+        hover_content = ttk.Frame(hover_frame)
+        hover_content.pack(fill="x")
+        hover = tk.Text(hover_content, height=3, wrap="word")
+        hover.pack(side="left", fill="x", expand=True)
+        hover_scroll = ttk.Scrollbar(hover_content, orient="vertical", command=hover.yview)
+        hover_scroll.pack(side="right", fill="y")
+        hover.configure(yscrollcommand=hover_scroll.set)
+        self.attach_help(hover, "HoverText")
+        full_label = ttk.Label(window, text="Full Text", padding=(12, 0))
         text = tk.Text(window, wrap="word", padx=12, pady=12)
         text.pack(fill="both", expand=True)
         scroll = ttk.Scrollbar(text, orient="vertical", command=text.yview)
@@ -2659,7 +2674,74 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         text.insert("1.0", full)
         text.configure(state="disabled")
         self.attach_help(text, "HelpContent")
-        self.button(window, "Close", window.destroy)
+        actions = ttk.Frame(window, padding=8)
+        actions.pack(fill="x")
+        editing = False
+
+        def contents(widget):
+            return widget.get("1.0", "end-1c")
+
+        def replace(widget, value):
+            widget.configure(state="normal")
+            widget.delete("1.0", "end")
+            widget.insert("1.0", value)
+
+        def dirty():
+            return editing and (contents(hover) != record["HoverText"] or contents(text) != record["FullText"])
+
+        def discard():
+            return not dirty() or messagebox.askyesno(
+                "Unsaved Changes", "Discard unsaved help changes?", parent=window)
+
+        def close():
+            if discard():
+                window.destroy()
+
+        def edit():
+            nonlocal editing
+            editing = True
+            replace(hover, record["HoverText"])
+            replace(text, record["FullText"])
+            hover_frame.pack(fill="x", before=text)
+            full_label.pack(anchor="w", before=text)
+            edit_button.state(["disabled"])
+            save_button.state(["!disabled"])
+            cancel_button.state(["!disabled"])
+            text.focus_set()
+
+        def show_read_only():
+            nonlocal editing, record
+            record = self.db.help_record(screen, name)
+            full = self.db.help_pair(screen, name)[1]
+            editing = False
+            hover_frame.pack_forget()
+            full_label.pack_forget()
+            replace(text, full)
+            text.configure(state="disabled")
+            edit_button.state(["!disabled"])
+            save_button.state(["disabled"])
+            cancel_button.state(["disabled"])
+
+        def save():
+            values = {field.name: record[field.name] for field in HELP_FIELDS}
+            values.update(HoverText=contents(hover), FullText=contents(text))
+            self.db.save_help(record["ID"], values, record)
+            show_read_only()
+
+        def cancel():
+            if discard():
+                show_read_only()
+
+        edit_button = self.button(actions, "Edit", edit)
+        save_button = self.button(actions, "Save", save)
+        cancel_button = self.button(actions, "Cancel", cancel)
+        self.button(actions, "Close", close)
+        edit_button.state(["disabled"] if record is None else ["!disabled"])
+        save_button.state(["disabled"])
+        cancel_button.state(["disabled"])
+        self.dialog_dirty[window] = dirty
+        window.protocol("WM_DELETE_WINDOW", self.command(close))
+        window.bind("<Escape>", lambda event: self.command(close)())
 
     def screen_help(self, parent=None):
         parent = parent or self.root.grab_current() or self.root

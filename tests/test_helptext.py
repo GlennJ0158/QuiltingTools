@@ -101,6 +101,23 @@ class HelpTextTests(unittest.TestCase):
         self.assertEqual(self.db.help_pair("Quilt Backs", "Button:Print Plan")[1],
                          "Custom printing instructions.")
 
+    def test_help_editor_help_migrates_defaults_without_overwriting_custom_text(self):
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? "
+                "WHERE TableName='Screen Help' AND FieldName='HelpContent'",
+                ("Detailed help for the selected screen or control.",
+                 "Read-only Full Text from the selected HelpText record. Close this window to resume your work."),
+            )
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='Custom screen help' "
+                "WHERE TableName='Screen Help' AND FieldName='ScreenHelp'")
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair("Screen Help", "HelpContent"),
+                         default_help()["Screen Help", "HelpContent"])
+        self.assertEqual(self.db.help_pair("Screen Help", "ScreenHelp")[1], "Custom screen help")
+
     def test_block_sketch_help_updates_previous_defaults_without_replacing_custom_text(self):
         old = (
             "Arrange each part instance.",

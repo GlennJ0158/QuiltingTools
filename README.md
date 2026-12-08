@@ -48,6 +48,10 @@ or discarding edits. Closing help restores the underlying dialog's input grab.
 Hover over an entry, button or list column for a tooltip; press **F1** for full
 help, or right-click a button for its full help. For list columns, F1 uses the
 last column under the pointer (initially ID).
+In a help window, choose **Edit** to change its Hover Text and Full Text, then
+**Save**. Canceling or closing with unsaved help edits asks for confirmation;
+the underlying work is unaffected. System notices may also be added to displayed
+help and are not part of the editable text.
 Operating-system file pickers and confirmation/error prompts remain standard
 modal dialogs; dismiss them before using application navigation.
 
