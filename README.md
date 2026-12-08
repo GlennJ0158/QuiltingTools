@@ -102,13 +102,13 @@ message also removes its saved-set memberships; deleting a set keeps its message
 List restrictions persist during navigation, but reset on restart; sets and sorts
 persist in SQLite.
 
-**Print** saves an HTML report at a **new filename** and opens the default browser's
+**Print** saves an HTML report and opens the default browser's
 print dialog. The report contains exactly the listed messages, including all
 three text fields, in their current sort order, regardless of highlights. It
 excludes unsaved entry edits and changes not yet refreshed into the list. An empty
 list prints headings only. Use browser printing to select a printer or save to PDF.
 If the browser cannot open, the report remains available to open and print manually.
-Existing files are never overwritten.
+An existing print file can be replaced after confirmation in the save dialog.
 
 **Scope:** this is an editable troubleshooting reference, not a rewrite of runtime
 error handling. The existing `ErrorText` table still supplies actual error dialogs;
@@ -172,7 +172,8 @@ exceed the available space or overlap: verify fit and allocations before cutting
   Print Labels creates Avery 8660 sheets with a prominent rectangle ID and
   12-point name, pattern (Type), color, length and width. Dimensions round up to
   1/16 inch without a rounding marker; long text may be clipped. Print labels
-  at actual size (100%) on Avery 8660 stock.
+  at actual size (100%) on Avery 8660 stock. Print files can replace existing
+  files after confirmation in the save dialog.
 
 ### Quilt backs
 
@@ -292,7 +293,8 @@ degrees, and optional mirror. Its reported cut bounding dimensions come from an
 outward seam offset, not independently enlarged triangle sides. Curves and
 offsets are approximated as polygons (64 segments per quarter-circle); printed
 outlines are visual guides, not cutting templates. Print Sketch saves an HTML
-report at a new filename and opens the browser print dialog.
+report and opens the browser print dialog. Confirm in the save dialog to replace
+an existing file.
 To compare saved layouts side by side, highlight multiple block rows (Ctrl-click
 or Shift-click) and choose **Sketch**. Scroll to see additional blocks; close the
 comparison and select one block to edit its placements.

@@ -728,7 +728,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
 
     def print_fabric_list(self):
         destination = filedialog.asksaveasfilename(
-            parent=self.root, title="Save Fabric Inventory Print List (new file only)",
+            parent=self.root, title="Save Fabric Inventory Print List", confirmoverwrite=True,
             defaultextension=".html", initialfile="FabricInventory.html",
             filetypes=(("HTML report", "*.html"),),
         )
@@ -764,7 +764,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
             "</body></html>"
         )
         path = Path(destination).resolve()
-        with path.open("x", encoding="utf-8") as output:
+        with path.open("w", encoding="utf-8") as output:
             output.write(report)
         if not webbrowser.open(path.as_uri()):
             raise FieldError("Database", "Print",
@@ -772,7 +772,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
 
     def print_fabric_labels(self):
         destination = filedialog.asksaveasfilename(
-            parent=self.root, title="Save Avery 8660 Fabric Labels (new file only)",
+            parent=self.root, title="Save Avery 8660 Fabric Labels", confirmoverwrite=True,
             defaultextension=".html", initialfile="FabricLabels.html",
             filetypes=(("HTML report", "*.html"),),
         )
@@ -825,7 +825,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
             "window.print();});</script></body></html>"
         )
         path = Path(destination).resolve()
-        with path.open("x", encoding="utf-8") as output:
+        with path.open("w", encoding="utf-8") as output:
             output.write(report)
         if not webbrowser.open(path.as_uri()):
             raise FieldError("Database", "Print",
@@ -2135,7 +2135,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
             quilt_width = measurement(values["QuiltWidth"], "QuiltWidth")
             quilt_length = measurement(values["QuiltLength"], "QuiltLength")
         destination = filedialog.asksaveasfilename(
-            parent=self.root, title="Save Quilt Back Plan (new file only)",
+            parent=self.root, title="Save Quilt Back Plan", confirmoverwrite=True,
             defaultextension=".html", initialfile="QuiltBackPlan.html",
             filetypes=(("HTML plan", "*.html"),),
         )
@@ -2167,7 +2167,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
             '<script>window.addEventListener("load",()=>window.print());</script></body></html>'
         )
         path = Path(destination).resolve()
-        with path.open("x", encoding="utf-8") as output:
+        with path.open("w", encoding="utf-8") as output:
             output.write(report)
         if not webbrowser.open(path.as_uri()):
             raise FieldError("Database", "Print", detail=f"No browser opened. Open {path} manually and choose Print.")
@@ -2278,7 +2278,8 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
 
     def print_errors(self):
         destination = filedialog.asksaveasfilename(
-            parent=self.root, title="Save Error Message Print Report (new file only)", defaultextension=".html",
+            parent=self.root, title="Save Error Message Print Report", confirmoverwrite=True,
+            defaultextension=".html",
             initialfile="ErrorMessages.html", filetypes=(("HTML report", "*.html"),),
         )
         if not destination:
@@ -2301,7 +2302,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
             '<script>window.addEventListener("load",()=>window.print());</script></body></html>'
         )
         path = Path(destination).resolve()
-        with path.open("x", encoding="utf-8") as output:
+        with path.open("w", encoding="utf-8") as output:
             output.write(report)
         if not webbrowser.open(path.as_uri()):
             raise FieldError("Database", "Print",

@@ -808,9 +808,11 @@ class BlockUITests(unittest.TestCase):
         self.click(self.app.block_page, "Sketch")
         window = self.app.dialogs[-1]
         path = Path(self.temp.name) / "sketch.html"
-        with patch("quilting.block_ui.filedialog.asksaveasfilename", return_value=str(path)), \
+        path.write_text("Old sketch")
+        with patch("quilting.block_ui.filedialog.asksaveasfilename", return_value=str(path)) as save, \
                 patch("quilting.block_ui.webbrowser.open", return_value=True) as browser:
             self.click(window, "Print Sketch")
+        self.assertTrue(save.call_args.kwargs["confirmoverwrite"])
         browser.assert_called_once_with(path.as_uri())
         report = path.read_text()
         self.assertIn("&lt;Block&gt;", report)
@@ -936,9 +938,11 @@ class BlockUITests(unittest.TestCase):
         self.assertIn("All required parts allocated", self.app.quilt_text.get("1.0", "end"))
         self.assertIn(f"<Fabric & name> ({source_id})", self.app.quilt_text.get("1.0", "end"))
         path = Path(self.temp.name) / "quilt.html"
-        with patch("quilting.quilt_ui.filedialog.asksaveasfilename", return_value=str(path)), \
+        path.write_text("Old quilt plan")
+        with patch("quilting.quilt_ui.filedialog.asksaveasfilename", return_value=str(path)) as save, \
                 patch("quilting.quilt_ui.webbrowser.open", return_value=True):
             self.click(self.app.quilt_page, "Print Quilt Plan")
+        self.assertTrue(save.call_args.kwargs["confirmoverwrite"])
         report = path.read_text()
         self.assertIn("<polygon", report)
         self.assertIn("part instance 1", report)

@@ -81,6 +81,26 @@ class HelpTextTests(unittest.TestCase):
         self.assertEqual(self.db.help_pair("QuiltBlock", "Button:Create"),
                          default_help()["QuiltBlock", "Button:Create"])
 
+    def test_print_help_updates_old_defaults_and_preserves_custom_text(self):
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? "
+                "WHERE TableName='Block Sketch' AND FieldName='Button:Print Sketch'",
+                ("Print this block sketch.",
+                 "Save an HTML report at a new filename; the report includes finished shapes and bounding cut dimensions."),
+            )
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? "
+                "WHERE TableName='Quilt Backs' AND FieldName='Button:Print Plan'",
+                ("Print the sketch and assembly legend.", "Custom printing instructions."),
+            )
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair("Block Sketch", "Button:Print Sketch"),
+                         default_help()["Block Sketch", "Button:Print Sketch"])
+        self.assertEqual(self.db.help_pair("Quilt Backs", "Button:Print Plan")[1],
+                         "Custom printing instructions.")
+
     def test_block_sketch_help_updates_previous_defaults_without_replacing_custom_text(self):
         old = (
             "Arrange each part instance.",

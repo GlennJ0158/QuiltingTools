@@ -165,9 +165,11 @@ class ScreenTests(unittest.TestCase):
         self.root.update()
 
         list_path = Path(self.temp.name) / "fabric-list.html"
-        with patch("quilting.ui.filedialog.asksaveasfilename", return_value=str(list_path)), \
+        list_path.write_text("Old list")
+        with patch("quilting.ui.filedialog.asksaveasfilename", return_value=str(list_path)) as save, \
                 patch("quilting.ui.webbrowser.open", return_value=True) as browser:
             self.click(self.app.inventory_page, "Print List")
+        self.assertTrue(save.call_args.kwargs["confirmoverwrite"])
         browser.assert_called_once_with(list_path.as_uri())
         report = list_path.read_text(encoding="utf-8")
         cells = ReportCells()
@@ -188,9 +190,11 @@ class ScreenTests(unittest.TestCase):
         self.assertNotIn(str(third), cells.cells)
 
         label_path = Path(self.temp.name) / "fabric-labels.html"
-        with patch("quilting.ui.filedialog.asksaveasfilename", return_value=str(label_path)), \
+        label_path.write_text("Old labels")
+        with patch("quilting.ui.filedialog.asksaveasfilename", return_value=str(label_path)) as save, \
                 patch("quilting.ui.webbrowser.open", return_value=True):
             self.click(self.app.inventory_page, "Print Labels")
+        self.assertTrue(save.call_args.kwargs["confirmoverwrite"])
         labels = label_path.read_text(encoding="utf-8")
         self.assertIn("width:8.5in;height:11in;padding:.5in .1875in", labels)
         self.assertIn("grid-template-columns:repeat(3,2.625in)", labels)
@@ -1727,10 +1731,12 @@ class ScreenTests(unittest.TestCase):
         self.app.error_selected_ids = []
         self.app.refresh_errors()
         path = Path(self.temp.name) / "empty.html"
+        path.write_text("Original file")
         with patch("quilting.ui.filedialog.asksaveasfilename", return_value=""), \
                 patch("quilting.ui.webbrowser.open") as browser:
             self.app.print_errors()
             browser.assert_not_called()
+        self.assertEqual(path.read_text(), "Original file")
         with patch("quilting.ui.filedialog.asksaveasfilename", return_value=str(path)), \
                 patch("quilting.ui.webbrowser.open", return_value=False):
             self.click(self.app.error_page, "Print")
@@ -1741,11 +1747,12 @@ class ScreenTests(unittest.TestCase):
         parsed.feed(report)
         self.assertEqual(parsed.cells, [])
         self.assertIn("<th>Error Text</th>", report)
-        with patch("quilting.ui.filedialog.asksaveasfilename", return_value=str(path)), \
+        path.write_text("Replace this report")
+        with patch("quilting.ui.filedialog.asksaveasfilename", return_value=str(path)) as save, \
                 patch("quilting.ui.webbrowser.open") as browser:
-            with self.assertRaises(FileExistsError):
-                self.app.print_errors()
-            browser.assert_not_called()
+            self.app.print_errors()
+            browser.assert_called_once_with(path.as_uri())
+        self.assertTrue(save.call_args.kwargs["confirmoverwrite"])
         self.assertEqual(path.read_text(), report)
 
 
@@ -1946,9 +1953,11 @@ class ScreenTests(unittest.TestCase):
         self.assertTrue(all(self.db.get_piece(piece_id)["Status"] == "Available"
                             for piece_id in source_ids))
         report_path = Path(self.temp.name) / "back.html"
-        with patch("quilting.ui.filedialog.asksaveasfilename", return_value=str(report_path)), \
+        report_path.write_text("Old back plan")
+        with patch("quilting.ui.filedialog.asksaveasfilename", return_value=str(report_path)) as save, \
                 patch("quilting.ui.webbrowser.open", return_value=True):
             self.app.print_back_plan()
+        self.assertTrue(save.call_args.kwargs["confirmoverwrite"])
         report = report_path.read_text(encoding="utf-8")
         self.assertIn("<svg", report)
         self.assertIn("Inventory fabric", report)

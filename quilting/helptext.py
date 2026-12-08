@@ -503,8 +503,8 @@ BUTTON_HELP = {
                     "then apply the same name to share fabric; leave blank to remove their groups."),
     "Approve": ("Approve a complete layout.", "Approval requires all instances and no gaps, overlap or overflow."),
     "Save Placement": ("Save the selected placement.", "Persist the part instance position and orientation."),
-    "Print Sketch": ("Print this block sketch.", "Save an HTML report at a new filename; "
-                     "the report includes finished shapes and bounding cut dimensions."),
+    "Print Sketch": ("Print this block sketch.", "Save an HTML report; confirm before replacing an "
+                     "existing file. The report includes finished shapes and bounding cut dimensions."),
     "ErrorMessage": ("Open error-message maintenance.", "Switch to the searchable troubleshooting reference."),
     "Delete": ("Delete the highlighted reference message.", "Highlight exactly one message. After "
                "confirmation, delete its reference entry and saved-set memberships, not runtime ErrorText."),
@@ -574,8 +574,9 @@ BUTTON_HELP = {
                      "and revision. Retired sources and new reusable remnants are committed atomically."),
     "Mark Assembled": ("Mark a cut back as assembled.", "This records the operator's completion status; "
                        "it does not change inventory."),
-    "Print Plan": ("Print the sketch and assembly legend.", "Save an HTML plan to a new filename; "
-                   "the report includes target dimensions, seam allowance, panel cut sizes, colors and grain."),
+    "Print Plan": ("Print the sketch and assembly legend.", "Save an HTML plan; confirm before replacing "
+                   "an existing file. The report includes target dimensions, seam allowance, panel cut sizes, "
+                   "colors and grain."),
     "Use Named Selection": ("Choose a saved Fabric selection.", "Apply a saved Fabric selection "
                             "or return to the current Fabric working list without changing it."),
     "Apply": ("Validate and apply this dialog's settings.", "Apply the current criteria or sort "

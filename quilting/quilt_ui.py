@@ -550,7 +550,7 @@ class QuiltScreenMixin:
             raise FieldError("OneRecord", "QuiltPlan")
         plan = self.db.get_quilt_plan(self.quilt_plan_id)
         destination = filedialog.asksaveasfilename(
-            parent=self.root, title="Save Quilt Cutting Plan (new file only)", defaultextension=".html",
+            parent=self.root, title="Save Quilt Cutting Plan", confirmoverwrite=True, defaultextension=".html",
             initialfile="QuiltPlan.html", filetypes=(("HTML report", "*.html"),))
         if not destination:
             return
@@ -583,7 +583,7 @@ class QuiltScreenMixin:
                   + "".join(diagrams) +
                   '<script>window.addEventListener("load",()=>window.print());</script></body></html>')
         path = Path(destination).resolve()
-        with path.open("x", encoding="utf-8") as output:
+        with path.open("w", encoding="utf-8") as output:
             output.write(report)
         if not webbrowser.open(path.as_uri()):
             raise FieldError("Database", "Print", detail=f"Open {path} manually and print.")

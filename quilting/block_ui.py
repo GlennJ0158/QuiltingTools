@@ -932,7 +932,7 @@ class BlockScreenMixin:
 
         def print_sketch():
             path = filedialog.asksaveasfilename(
-                parent=window, title="Save Block Sketch (new file only)", defaultextension=".html",
+                parent=window, title="Save Block Sketch", confirmoverwrite=True, defaultextension=".html",
                 initialfile="QuiltBlock.html", filetypes=(("HTML report", "*.html"),))
             if not path:
                 return
@@ -990,7 +990,7 @@ class BlockScreenMixin:
                       '<h2>Cutting outlines (not to scale)</h2>' + "".join(cutting_outlines) +
                       '<script>window.addEventListener("load",()=>window.print());</script></body></html>')
             destination = Path(path).resolve()
-            with destination.open("x", encoding="utf-8") as output:
+            with destination.open("w", encoding="utf-8") as output:
                 output.write(report)
             if not webbrowser.open(destination.as_uri()):
                 raise FieldError("Database", "Print", detail=f"Open {destination} manually and print.")

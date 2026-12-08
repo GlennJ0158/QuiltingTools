@@ -450,6 +450,7 @@ class Database:
                 self._update_block_sketch_help()
                 self._update_back_maintenance_help()
                 self._update_back_remnant_help()
+                self._update_print_replacement_help()
                 self._update_conflict_reference()
         except (sqlite3.Error, OSError, FieldError):
             self.connection.close()
@@ -1026,6 +1027,26 @@ class Database:
                 "UPDATE HelpText SET HoverText = ?, FullText = ? WHERE TableName = 'Quilt Backs' "
                 "AND FieldName = ? AND HoverText = ? AND FullText = ?",
                 (*defaults["Quilt Backs", field], field, *pair),
+            )
+
+    def _update_print_replacement_help(self):
+        previous = {
+            ("Block Sketch", "Button:Print Sketch"): (
+                "Print this block sketch.",
+                "Save an HTML report at a new filename; the report includes finished shapes and bounding cut dimensions.",
+            ),
+            ("Quilt Backs", "Button:Print Plan"): (
+                "Print the sketch and assembly legend.",
+                "Save an HTML plan to a new filename; the report includes target dimensions, seam allowance, "
+                "panel cut sizes, colors and grain.",
+            ),
+        }
+        defaults = default_help()
+        for (screen, field), pair in previous.items():
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText = ?, FullText = ? WHERE TableName = ? "
+                "AND FieldName = ? AND HoverText = ? AND FullText = ?",
+                (*defaults[screen, field], screen, field, *pair),
             )
 
     def _upgrade_quilt_help(self):
