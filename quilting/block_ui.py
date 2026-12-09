@@ -737,6 +737,38 @@ class BlockScreenMixin:
         revision = self.block_revision if regular_block else self.db.get_block(block_id)["Revision"]
         window = self.dialog("Block Sketch", "Block Sketch")
         window.geometry(f"{min(1000, window.winfo_screenwidth())}x{min(850, window.winfo_screenheight())}")
+        window.nav.title.configure(text="Block Sketch")
+        legend = ttk.Label(window, text="Labels: part ID / instance number", padding=(8, 0))
+        legend.pack(anchor="w")
+        normal_geometry = None
+
+        def maximize():
+            nonlocal normal_geometry
+            if normal_geometry is not None:
+                return
+            if window.position_after_id is not None:
+                window.after_cancel(window.position_after_id)
+                window.position_after_id = None
+            window.update_idletasks()
+            normal_geometry = window.geometry()
+            if window.tk.call("tk", "windowingsystem") == "win32":
+                window.state("zoomed")
+            else:
+                width = max(520, window.winfo_screenwidth() - 16)
+                height = max(200, window.winfo_screenheight() - 48)
+                window.geometry(f"{width}x{height}+0+0")
+
+        def restore():
+            nonlocal normal_geometry
+            if normal_geometry is None:
+                return
+            if window.tk.call("tk", "windowingsystem") == "win32":
+                window.state("normal")
+            window.geometry(normal_geometry)
+            normal_geometry = None
+
+        self.button(window.nav.buttons["Screen Help"].master, "Full Screen", maximize)
+        self.button(window.nav.buttons["Screen Help"].master, "Partial Screen", restore)
 
         def keep_on_screen():
             window.position_after_id = None
@@ -751,9 +783,7 @@ class BlockScreenMixin:
         scale = float(Decimal(block["Scale"]) / 100)
         width = block["FinishedWidth"] / UNITS_PER_INCH * scale
         length = block["FinishedLength"] / UNITS_PER_INCH * scale
-        ttk.Label(window, text="Labels: part ID / instance number", padding=(8, 4)).pack(anchor="w")
         selectors = ttk.Frame(window, padding=(8, 2))
-        selectors.pack(fill="x")
         selector_canvas = tk.Canvas(selectors, height=32, highlightthickness=0)
         self.attach_help(selector_canvas, "BlockSketch")
         selector_scroll = ttk.Scrollbar(selectors, orient="horizontal", command=selector_canvas.xview)
@@ -779,16 +809,24 @@ class BlockScreenMixin:
             Field("GridSize", "choice", choices=("Auto", *grid_choices), default="Auto", width=8),
             Field("SnapSize", "choice", choices=grid_choices, default="1/8", width=8)),
             database=self.db, dropdown_scope="Block Sketch")
-        grid_form.pack(fill="x", before=selectors)
+        grid_form.pack(fill="x")
         grid_legend = ttk.Label(window, padding=(8, 2))
-        grid_legend.pack(anchor="w", before=selectors)
-        status = ttk.Label(window)
-        dimensions = ttk.Label(window, text="Select a placement to see cut dimensions.")
+        grid_legend.pack(anchor="w")
+        messages = ttk.Frame(window)
+        status = ttk.Label(messages)
+        dimensions = ttk.Label(messages, text="Select a placement to see cut dimensions.")
+        messages.columnconfigure(0, weight=1, uniform="message")
+        messages.columnconfigure(1, weight=1, uniform="message")
+        status.grid(row=0, column=0, sticky="nw", padx=8)
+        dimensions.grid(row=0, column=1, sticky="nw", padx=8)
+        messages.bind("<Configure>", lambda event: (
+            status.configure(wraplength=max(1, event.width // 2 - 16)),
+            dimensions.configure(wraplength=max(1, event.width // 2 - 16))))
         actions = ttk.Frame(window, padding=4)
         actions.pack(side="bottom", fill="x")
-        dimensions.pack(side="bottom", anchor="w")
-        status.pack(side="bottom", anchor="w")
         form.pack(side="bottom", fill="x")
+        selectors.pack(side="bottom", fill="x")
+        messages.pack(side="bottom", fill="x")
         canvas.pack(fill="both", expand=True)
         last_placement = ""
         parts = {p["ID"]: dict(p) for p in self.db.block_parts(block_id)}

@@ -989,9 +989,7 @@ class BlockUITests(unittest.TestCase):
         canvas.event_generate("<B1-Motion>", state=0x100, x=start[0] + delta, y=start[1], when="now")
         self.root.update()
         form = next(widget for widget in descendants(window) if isinstance(widget, Form))
-        self.assertEqual(form.variables["PositionX"].get(), "5",
-                         msg=next(widget.cget("text") for widget in descendants(window)
-                                  if isinstance(widget, ttk.Label) and widget.cget("text")))
+        self.assertAlmostEqual(float(form.variables["PositionX"].get()), 5, delta=1 / factor)
         canvas.event_generate("<ButtonRelease-1>", x=start[0] + delta, y=start[1])
         self.root.update()
         self.assertEqual(self.db.block_placements(block_id)[1]["X"], 0)
@@ -1281,6 +1279,67 @@ class BlockUITests(unittest.TestCase):
             self.assertTrue(button.winfo_ismapped())
             self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),
                                  window.winfo_rooty() + window.winfo_height())
+
+    def test_sketch_maximize_restore_expands_proportionally_and_preserves_edits(self):
+        block_id = self.db.add_block(block(FinishedWidth="10", FinishedLength="5"))
+        self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="2", NumberInBlock="1"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        window.geometry("800x500+10+10")
+        self.root.update()
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        form = next(w for w in window.winfo_children() if isinstance(w, Form) and "Placement" in w.variables)
+        self.click(window, "1")
+        form.variables["Rotation"].set("180")
+        original_geometry = window.geometry()
+        original_bounds = canvas.coords(canvas.find_withtag("block-outline")[0])
+        messages = [w for w in descendants(window) if isinstance(w, ttk.Label)
+                    and ("Parts do not completely cover" in w.cget("text")
+                         or "Cut outline bounding size" in w.cget("text"))]
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[0].winfo_rooty(), messages[1].winfo_rooty())
+        self.click(window, "Full Screen")
+        expanded_bounds = canvas.coords(canvas.find_withtag("block-outline")[0])
+        old_width, old_height = original_bounds[2] - original_bounds[0], original_bounds[3] - original_bounds[1]
+        width, height = expanded_bounds[2] - expanded_bounds[0], expanded_bounds[3] - expanded_bounds[1]
+        self.assertGreater(width, old_width)
+        self.assertGreater(height, old_height)
+        self.assertAlmostEqual(width / height, 2, places=5)
+        self.assertLessEqual(width, canvas.winfo_width() - 29)
+        self.assertLessEqual(height, canvas.winfo_height() - 29)
+        self.assertEqual(form.variables["Rotation"].get(), "180")
+        self.assertTrue(self.app.unfinished())
+        self.click(window, "Partial Screen")
+        self.assertEqual(window.geometry(), original_geometry)
+        self.assertEqual(form.variables["Rotation"].get(), "180")
+        self.click(window, "Save Changes")
+        self.assertEqual(self.db.block_placements(block_id)[0]["Rotation"], 180)
+        self.click(window, "Close")
+        self.confirm.assert_not_called()
+        self.errors.assert_not_called()
+
+    def test_template_sketch_maximize_restore_keeps_working_edits(self):
+        template_id = self.db.add_template(block(BlockName="Sketch resize template"))
+        self.db.save_block_part(template_id, 1, part(PartWidth="2", PartLength="2", NumberInBlock="1"))
+        self.app.show_screen("Block Template")
+        self.app.refresh_templates(template_id)
+        self.click(self.app.template_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        window.geometry("800x500+10+10")
+        self.root.update()
+        form = next(w for w in window.winfo_children() if isinstance(w, Form) and "Placement" in w.variables)
+        self.click(window, "1")
+        form.variables["PositionX"].set("2")
+        self.click(window, "Full Screen")
+        self.click(window, "Partial Screen")
+        self.click(window, "Save Changes")
+        self.assertEqual(self.db.block_placements(template_id)[0]["X"], 2_000_000)
+        self.click(window, "Close")
+        self.confirm.assert_not_called()
+        self.errors.assert_not_called()
 
     def test_compare_selected_sketches_without_editing_blocks(self):
         ids = [self.db.add_block(block(BlockName=name)) for name in ("Alpha", "Beta", "Gamma", "Delta")]

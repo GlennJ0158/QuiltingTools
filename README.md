@@ -350,6 +350,8 @@ the base layout; each must fit inside the block and be completely supported by
 the base pieces below it. An applique part cannot support another applique.
 
 The shared **Sketch** editor provides one numbered selector per instance.
+Use **Full Screen** to enlarge the sketch proportionally and **Partial Screen**
+to restore the previous window size. Neither changes staged placement edits.
 Select by button or by clicking the part, then drag to preview a move. Release
 snaps eligible base pieces to the grid and nearby edges. Move or edit multiple
 instances before choosing **Save Changes** to commit all changes together.

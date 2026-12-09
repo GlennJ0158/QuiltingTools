@@ -534,6 +534,10 @@ BUTTON_HELP = {
                     "then apply the same name to share fabric; leave blank to remove their groups."),
     "Approve": ("Approve a complete layout.", "Approval requires all instances and no gaps, overlap or overflow."),
     "Save Changes": ("Save all sketch changes.", "Persist all staged positions, orientations and applique changes together."),
+    "Full Screen": ("Expand the sketch window.", "Maximize the sketch window and enlarge the drawing "
+                    "without changing its proportions or placement data."),
+    "Partial Screen": ("Restore the sketch window.", "Return the sketch window to its previous size "
+                       "and position without changing staged edits."),
     "Print Sketch": ("Print this block sketch.", "Save an HTML report of the current working sketch, including "
                      "staged edits; confirm before replacing an existing file. The report includes finished "
                      "shapes and bounding cut dimensions."),
@@ -728,7 +732,7 @@ SCREEN_BUTTONS = {
                    "New Version", "Parts", "Sketch", "Fabric Rules", "Approve",
                    "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh"),
     "Block Parts": ("Add", "Update", "Delete", "Clear", "Fabric Rules", "Close"),
-    "Block Sketch": ("Save Changes", "Print Sketch", "Close"),
+    "Block Sketch": ("Full Screen", "Partial Screen", "Save Changes", "Print Sketch", "Close"),
     "Fabric Rules": ("Apply Group", "Save Selection and Return", "Cancel"),
     "Compare Block Sketches": ("Close",),
     "QuiltBlock Filter": ("Apply", "Clear Fields", "Cancel"),
