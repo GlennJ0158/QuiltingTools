@@ -14,7 +14,7 @@ from quilting.helptext import DROPDOWN_COLUMNS, NAVIGATION
 from quilting.model import (
     ADD_ITEM, FABRIC_FIELDS, FILTER_FIELDS, LIST_COLUMNS, NUMERIC_COLUMNS, FieldError, validate_fields,
 )
-from quilting.ui import Application, Form, RecordList, display_back_measurement, display_timestamp
+from quilting.ui import Application, Form, RecordList, configure_button_style, display_back_measurement, display_timestamp
 from tests.test_inventory import fabric
 from tests.test_errors import error_values
 
@@ -85,6 +85,38 @@ class ScreenTests(unittest.TestCase):
         self.app.add()
         self.root.update()
         return self.app.piece_id
+
+    def test_button_colors_follow_existing_enabled_state(self):
+        style = ttk.Style(self.root)
+        button = self.app.update_button
+        self.assertTrue(button.instate(["disabled"]))
+        self.assertEqual(style.lookup("TButton", "background", button.state()), "#f5c6c6")
+        self.assertEqual(str(style.lookup("TButton", "relief", button.state())), "flat")
+
+        piece_id = self.add_piece()
+        self.app.load_piece(piece_id)
+        self.assertFalse(button.instate(["disabled"]))
+        self.assertEqual(style.lookup("TButton", "background", button.state()), "#c8e6c9")
+        self.app.clear_details()
+        self.assertEqual(style.lookup("TButton", "background", button.state()), "#f5c6c6")
+
+        direct_button = ttk.Button(self.root, text="1")
+        self.assertEqual(style.lookup("TButton", "background", direct_button.state()), "#c8e6c9")
+        direct_button.state(["disabled", "active", "pressed"])
+        self.assertEqual(style.lookup("TButton", "background", direct_button.state()), "#f5c6c6")
+
+    def test_button_style_works_with_available_themes_without_switching_them(self):
+        style = ttk.Style(self.root)
+        for theme in style.theme_names():
+            with self.subTest(theme=theme):
+                style.theme_use(theme)
+                configure_button_style(style)
+                configure_button_style(style)
+                self.assertEqual(style.theme_use(), theme)
+                self.assertEqual(style.layout("TButton")[0][0], "QuiltingButton.border")
+                self.assertEqual(style.lookup("TButton", "background", ("disabled", "active")), "#f5c6c6")
+                self.assertEqual(style.lookup("TButton", "background", ("active",)), "#b4dcb8")
+                self.assertEqual(style.lookup("TButton", "background", ("pressed",)), "#93c999")
 
     def test_quilt_buttons_support_right_click_and_fields_support_f1(self):
         self.app.show_screen("Quilt")

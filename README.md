@@ -39,6 +39,9 @@ the screen-navigation buttons. They open at the top-left of the first list on
 the current screen (or the screen's top-left when it has no list). Close or
 cancel a dialog, or use its save-and-return action, before choosing another
 application screen. Switching screens resets unsaved entry forms.
+Application buttons are light green when enabled and light red when disabled;
+some enabled actions still check the current selection or fields when clicked.
+Operating-system dialogs and browser print controls use their own appearance.
 Saved inventory,
 dropdown choices, help edits and selection sets are never undone by navigation.
 Fabric list filters, saved selections and sort order are retained.

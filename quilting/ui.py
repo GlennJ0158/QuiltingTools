@@ -97,6 +97,30 @@ def nonnegative_measurement(value, field):
     return measurement(text, field)
 
 
+def configure_button_style(style):
+    # Native button elements can ignore background colors; use only clam's
+    # button elements so the rest of the current theme remains unchanged.
+    for element in ("border", "focus", "padding", "label"):
+        name = f"QuiltingButton.{element}"
+        if name not in style.element_names():
+            style.element_create(name, "from", "clam", f"Button.{element}")
+    style.layout("TButton", [
+        ("QuiltingButton.border", {"sticky": "nswe", "border": "1", "children": [
+            ("QuiltingButton.focus", {"sticky": "nswe", "children": [
+                ("QuiltingButton.padding", {"sticky": "nswe", "children": [
+                    ("QuiltingButton.label", {"sticky": "nswe"}),
+                ]}),
+            ]}),
+        ]}),
+    ])
+    style.configure("TButton", background="#c8e6c9", foreground="#172b17",
+                    focuscolor="#172b17", focusthickness=1, padding=(3, 2))
+    style.map("TButton",
+              background=[("disabled", "#f5c6c6"), ("pressed", "#93c999"), ("active", "#b4dcb8")],
+              foreground=[("disabled", "#663a3a"), ("!disabled", "#172b17")],
+              relief=[("disabled", "flat"), ("pressed", "!disabled", "sunken"), ("!disabled", "raised")])
+
+
 class Form(ttk.Frame):
     """All editable controls are declared and read through one verified registry."""
 
@@ -390,6 +414,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         root.report_callback_exception = self.callback_error
         root.protocol("WM_DELETE_WINDOW", self.command(self.close))
         style = ttk.Style(root)
+        configure_button_style(style)
         style.configure("Entry.TFrame", background="#c3dafd")
         style.configure("Entry.TLabel", background="#c3dafd")
         self.nav = self.navigation(root)
