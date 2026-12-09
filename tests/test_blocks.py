@@ -137,6 +137,18 @@ class BlockTests(unittest.TestCase):
         target = self.db.get_block(self.db.add_block(block()))
         self.assertIsNotNone(align_placement(target, [base], [placement], placement, 0, 0, SKETCH_GRID_STEP, 0))
 
+    def test_new_unplaced_instances_are_staged_to_the_right_without_moving_existing_ones(self):
+        block_id = self.db.add_block(block())
+        part_id = self.db.save_block_part(block_id, 1, part(NumberInBlock="1"))
+        self.db.save_block_part(block_id, 2, part(NumberInBlock="3"), part_id, unplaced=True)
+
+        placements = self.db.block_placements(block_id)
+        self.assertEqual([(placement["X"], placement["Y"]) for placement in placements], [
+            (0, 0),
+            (10_250_000, 0),
+            (10_250_000, 10_250_000),
+        ])
+
     def test_triangle_validation_messages_identify_the_problem(self):
         for shape, sides, expected in (
                 ("Isosceles Triangle", ("1", "11", "1"), "cannot be built"),

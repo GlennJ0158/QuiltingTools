@@ -208,6 +208,7 @@ def placed_shape(part, placement, scale=1):
 
 
 SKETCH_GRID_STEP = UNITS_PER_INCH // 8
+SKETCH_TRAY_GAP = UNITS_PER_INCH // 4
 
 
 def automatic_grid_step(parts):

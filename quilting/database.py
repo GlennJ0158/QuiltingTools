@@ -11,8 +11,8 @@ from pathlib import Path
 from shapely import affinity
 
 from .backs import MAX_PANELS, MINIMUM_PART, PALETTE
-from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, fit_linear_polygon, parse_block, parse_part,
-                     placed_shape, validate_layout)
+from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, SKETCH_TRAY_GAP, fit_linear_polygon, parse_block,
+                     parse_part, placed_shape, validate_layout)
 from .block_templates import BLOCK_TEMPLATES, build_block_template
 from .block_exchange import encode_template, validate_exchange
 from .quilt_planner import plan_quilt
@@ -28,8 +28,8 @@ from .errors import (
 )
 from .model import (
     ADD_ITEM, DEFAULT_SORT, DROPDOWN_FIELDS, FABRIC_FIELDS, FABRIC_NAMES, FILTER_FIELDS, MESSAGES,
-    MAX_INCHES, SORT_FIELDS, Field, FieldError, caption, display_measurement, measurement, modified_date_boundary,
-    normalize_sort, validate_fields,
+    MAX_INCHES, SORT_FIELDS, UNITS_PER_INCH, Field, FieldError, caption, display_measurement, measurement,
+    modified_date_boundary, normalize_sort, validate_fields,
 )
 
 APPLICATION_ID = 0x5155494C
@@ -979,9 +979,22 @@ class Database:
         settings_help = (" Grid Size defaults to Auto, using rounded bounding-box dimensions with a 1/8-inch floor. "
                          "Snap Size is independent and defaults to 1/8 inch. All four block edges are snap targets. "
                          "Settings last for this sketch session.")
+        previous_default = (
+            hover,
+            "Choose a part instance, enter its unscaled base position, rotation and mirror setting, or "
+            "select an instance with its numbered button and drag it. Release previews alignment. Switch "
+            "instances to stage multiple changes, then Save Changes commits them together. Print Sketch "
+            "includes staged edits. Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact "
+            "shape dimensions are retained. The grid scales with the block. Grid Size defaults to Auto, "
+            "using rounded bounding-box dimensions with a 1/8-inch floor. Snap Size is independent and "
+            "defaults to 1/8 inch. All four block edges are snap targets. Settings last for this sketch "
+            "session. Base parts cannot overlap and must cover the block. Applique parts are layered above "
+            "base parts and must be fully supported. Invalid drops are rejected.",
+        )
         previous_settings = (hover, full.replace(settings_help, ""))
         recent_screen = (hover, previous_settings[1].replace(new_grid, prior_grid))
-        for field, old_pair in (("ScreenHelp", old_screen), ("ScreenHelp", recent_screen),
+        for field, old_pair in (("ScreenHelp", old_screen), ("ScreenHelp", previous_default),
+                                ("ScreenHelp", recent_screen),
                                 ("ScreenHelp", previous_settings),
                                 ("Button:Print Sketch", old_print)):
             self.connection.execute(
@@ -2064,7 +2077,7 @@ class Database:
                     "WHERE old.BlockPartID=?", (result.lastrowid, part["ID"]))
         return new_id
 
-    def save_block_part(self, block_id, revision, values, part_id=None):
+    def save_block_part(self, block_id, revision, values, part_id=None, *, unplaced=False):
         clean = parse_part(values, {
             name: self.dropdown_items("Block Parts", name) for name in ("Shape", "PartColor")
         })
@@ -2088,10 +2101,37 @@ class Database:
             self.connection.execute(
                 "DELETE FROM BlockPartPlacement WHERE BlockPartID=? AND Instance>?",
                 (part_id, clean["NumberInBlock"]))
-            self.connection.executemany(
-                "INSERT OR IGNORE INTO BlockPartPlacement "
-                "(BlockPartID, Instance, X, Y, Rotation, Mirrored) VALUES (?, ?, 0, 0, 0, 0)",
-                ((part_id, number) for number in range(1, clean["NumberInBlock"] + 1)))
+            if unplaced:
+                block_width = self.connection.execute(
+                    "SELECT FinishedWidth FROM QuiltBlock WHERE ID=?", (block_id,)).fetchone()[0]
+                parts = {part["ID"]: part for part in self.block_parts(block_id)}
+                placements = self.block_placements(block_id)
+                next_y = 0
+                for placement in placements:
+                    if placement["X"] < block_width + SKETCH_TRAY_GAP:
+                        continue
+                    geometry = placed_shape(parts[placement["BlockPartID"]], placement)
+                    next_y = max(next_y, round(geometry.bounds[3] * UNITS_PER_INCH))
+                if next_y:
+                    next_y += SKETCH_TRAY_GAP
+                new_geometry = placed_shape(
+                    clean, {"X": 0, "Y": 0, "Rotation": 0, "Mirrored": False})
+                new_height = max(1, round((new_geometry.bounds[3] - new_geometry.bounds[1]) * UNITS_PER_INCH))
+                existing_instances = {placement["Instance"] for placement in placements
+                                      if placement["BlockPartID"] == part_id}
+                for instance in range(1, clean["NumberInBlock"] + 1):
+                    if instance in existing_instances:
+                        continue
+                    self.connection.execute(
+                        "INSERT OR IGNORE INTO BlockPartPlacement "
+                        "(BlockPartID, Instance, X, Y, Rotation, Mirrored) VALUES (?, ?, ?, ?, 0, 0)",
+                        (part_id, instance, block_width + SKETCH_TRAY_GAP, next_y))
+                    next_y += new_height + SKETCH_TRAY_GAP
+            else:
+                self.connection.executemany(
+                    "INSERT OR IGNORE INTO BlockPartPlacement "
+                    "(BlockPartID, Instance, X, Y, Rotation, Mirrored) VALUES (?, ?, 0, 0, 0, 0)",
+                    ((part_id, number) for number in range(1, clean["NumberInBlock"] + 1)))
             self._touch_block(block_id)
         return part_id
 
