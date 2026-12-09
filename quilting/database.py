@@ -973,6 +973,17 @@ class Database:
         old_print = ("Print this block sketch.", "Save an HTML report; confirm before replacing an "
                      "existing file. The report includes finished shapes and bounding cut dimensions.")
         hover, full = defaults["Block Sketch", "ScreenHelp"]
+        prior_full = full.replace(
+            "New instances appear as compact icons in the tray until positioned. "
+            "Return to Tray lifts a selected part so it can be rotated before placing it again; "
+            "Revert Part restores its saved placement when it does not conflict with staged changes. ",
+            "New instances appear in the tray to the right until positioned. ",
+        ).replace("using rounded bounding-box dimensions with a 1/4-inch floor.",
+                  "using rounded bounding-box dimensions with a 1/8-inch floor.")
+        old_grid_help = ("Choose the grid spacing.", "Auto uses the finest increment needed by unrotated "
+                         "bounding-box dimensions rounded to eighths, from 1 inch down to 1/8 inch. Choose a "
+                         "manual spacing to override it. The legend also shows the spacing of visible lines "
+                         "when the display is thinned. This does not change part dimensions or snap spacing.")
         prior_grid = ("The grid uses the common increment of base-piece dimensions and scales to the block.")
         new_grid = ("Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact shape "
                     "dimensions are retained. The grid scales with the block.")
@@ -991,10 +1002,14 @@ class Database:
             "session. Base parts cannot overlap and must cover the block. Applique parts are layered above "
             "base parts and must be fully supported. Invalid drops are rejected.",
         )
-        previous_settings = (hover, full.replace(settings_help, ""))
+        previous_settings = (hover, previous_default[1].replace(settings_help, ""))
         recent_screen = (hover, previous_settings[1].replace(new_grid, prior_grid))
-        for field, old_pair in (("ScreenHelp", old_screen), ("ScreenHelp", previous_default),
-                                ("ScreenHelp", recent_screen),
+        prior_settings = (hover, prior_full.replace(settings_help, ""))
+        prior_grid_screen = (hover, prior_settings[1].replace(new_grid, prior_grid))
+        for field, old_pair in (("ScreenHelp", old_screen), ("ScreenHelp", (hover, prior_full)),
+                                ("ScreenHelp", previous_default), ("GridSize", old_grid_help),
+                                ("ScreenHelp", recent_screen), ("ScreenHelp", prior_settings),
+                                ("ScreenHelp", prior_grid_screen),
                                 ("ScreenHelp", previous_settings),
                                 ("Button:Print Sketch", old_print)):
             self.connection.execute(

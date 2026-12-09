@@ -369,22 +369,26 @@ The shared **Sketch** editor provides one numbered selector per instance.
 Use **Full Screen** to enlarge the sketch proportionally and **Partial Screen**
 to restore the previous window size. Neither changes staged placement edits.
 The instance selector, placement controls, status and actions are in a right
-sidebar. Newly added instances start in a tray to the right of the block; drag
-them onto the block to position them. Select by button or by clicking the part,
-then drag to preview a move. Release
-snaps eligible base pieces to the grid and nearby edges. Move or edit multiple
+sidebar. Newly added instances appear as compact, scrollable tray icons to the
+right of the block; their icons are not to scale, including in printed sketches.
+Drag an icon onto the block to preview its true-sized shape. To rotate a placed
+part before moving it, select it, choose **Return to Tray**, set its rotation,
+then drag it to its new position.
+**Revert Part** restores its saved placement if it does not conflict with staged
+changes. Select by button or by clicking the part, then drag to preview a move.
+Release snaps eligible base pieces to the grid and nearby edges. Move or edit multiple
 instances before choosing **Save Changes** to commit all changes together.
 Invalid entries must be corrected before changing instances. Closing with
 unsaved changes asks for confirmation. Incomplete layouts can be saved as drafts;
 approval still requires a complete valid layout. **Grid Size** defaults to **Auto**:
 unrotated bounding-box dimensions, rounded only for this decision to eighths,
-determine a 1-, 1/2-, 1/4-, or 1/8-inch grid. **Snap Size** independently defaults
+determine a 1-, 1/2-, or 1/4-inch grid. **Snap Size** independently defaults
 to 1/8 inch. Both have manual choices and last for the current sketch session;
 the legend shows the active sizes and the actual spacing of visible lines.
 Dimensions are unscaled and the grid scales with the block. All four block edges
 are exact snap targets. Whole-inch lines are emphasized in both directions;
-intermediate grid lines may be thinned without changing snap precision. Positions
-snap by the bounding-box origin or to a nearby part edge, including diagonal
+intermediate grid lines may be thinned to 1/2 or 1 inch without changing snap
+precision. Positions snap by the bounding-box origin or to a nearby part edge, including diagonal
 edges; edge joins can fall between grid lines. Shapes retain their full stored
 dimensions and may be rotated without requiring every corner to fall on the
 grid. Drops outside the block,

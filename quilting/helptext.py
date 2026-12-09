@@ -106,13 +106,15 @@ SCREEN_HELP = {
                     "triangles require three equal sides; bounding-box height is calculated from width."),
     "Block Sketch": ("Arrange each part instance.", "Choose a part instance, enter its unscaled base "
                      "position, rotation and mirror setting, or select an instance with its numbered "
-                     "button and drag it. New instances appear in the tray to the right until positioned. "
+                     "button and drag it. New instances appear as compact icons in the tray until positioned. "
+                     "Return to Tray lifts a selected part so it can be rotated before placing it again; "
+                     "Revert Part restores its saved placement when it does not conflict with staged changes. "
                      "Use the right sidebar for instance selection, placement controls, status and actions. "
                      "Release previews alignment. Switch instances to stage multiple "
                      "changes, then Save Changes commits them together. Print Sketch includes staged edits. "
                      "Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact shape "
                      "dimensions are retained. The grid scales with the block. Grid Size defaults to Auto, "
-                     "using rounded bounding-box dimensions with a 1/8-inch floor. Snap Size is independent "
+                     "using rounded bounding-box dimensions with a 1/4-inch floor. Snap Size is independent "
                      "and defaults to 1/8 inch. All four block edges are snap targets. Settings last for this sketch session. "
                      "Base parts cannot overlap and must cover the block. Applique parts are layered above "
                      "base parts and must be fully supported. Invalid drops are rejected."),
@@ -391,9 +393,9 @@ FIELD_HELP = {
     "PositionY": ("Enter its vertical position.", "Unscaled distance from the top edge in inches."),
     "Rotation": ("Rotate the selected instance.", "Enter a whole number of degrees from 0 to 359."),
     "GridSize": ("Choose the grid spacing.", "Auto uses the finest increment needed by unrotated "
-                 "bounding-box dimensions rounded to eighths, from 1 inch down to 1/8 inch. Choose a "
-                 "manual spacing to override it. The legend also shows the spacing of visible lines "
-                 "when the display is thinned. This does not change part dimensions or snap spacing."),
+                 "bounding-box dimensions rounded to eighths, from 1 inch down to 1/4 inch. Choose a "
+                 "manual spacing of 1, 1/2 or 1/4 inch. Visible lines may be thinned to the next coarser "
+                 "choice; the legend shows their spacing. This does not change part dimensions or snap spacing."),
     "SnapSize": ("Choose the placement snap interval.", "Choose 1, 1/2, 1/4 or 1/8 inch independently "
                  "of the visible grid. Nearby part edges and all four block edges use exact geometry "
                  "and may snap between grid lines. Settings last for the current sketch session."),
@@ -543,6 +545,10 @@ BUTTON_HELP = {
                     "then apply the same name to share fabric; leave blank to remove their groups."),
     "Approve": ("Approve a complete layout.", "Approval requires all instances and no gaps, overlap or overflow."),
     "Save Changes": ("Save all sketch changes.", "Persist all staged positions, orientations and applique changes together."),
+    "Return to Tray": ("Lift the selected part into the tray.", "Move the selected instance to the tray "
+                       "so it can be rotated before placing it. Save Changes persists the staged move."),
+    "Revert Part": ("Restore the selected part's saved placement.", "Discard staged changes for the selected "
+                    "instance if its saved position does not conflict with other staged changes."),
     "Full Screen": ("Expand the sketch window.", "Maximize the sketch window and enlarge the drawing "
                     "without changing its proportions or placement data."),
     "Partial Screen": ("Restore the sketch window.", "Return the sketch window to its previous size "
@@ -744,7 +750,8 @@ SCREEN_BUTTONS = {
                    "New Version", "Parts", "Sketch", "Fabric Rules", "Approve",
                    "Select Highlighted", "Filter", "Set Selection", "Reset Selection", "Sort", "Refresh"),
     "Block Parts": ("Add", "Update", "Delete", "Clear", "Fabric Rules", "Close"),
-    "Block Sketch": ("Full Screen", "Partial Screen", "Save Changes", "Print Sketch", "Close"),
+    "Block Sketch": ("Full Screen", "Partial Screen", "Return to Tray", "Revert Part",
+                     "Save Changes", "Print Sketch", "Close"),
     "Fabric Rules": ("Apply Group", "Save Selection and Return", "Cancel"),
     "Compare Block Sketches": ("Close",),
     "QuiltBlock Filter": ("Apply", "Clear Fields", "Cancel"),

@@ -7,7 +7,7 @@ from tkinter import ttk
 from tkinter import font as tkfont
 from unittest.mock import patch
 
-from quilting.block_ui import display_part_measurement
+from quilting.block_ui import display_part_measurement, visible_grid_step
 from quilting.database import Database
 from quilting.model import measurement
 from quilting.ui import Application, Form, RecordList
@@ -26,6 +26,12 @@ class PartMeasurementTests(unittest.TestCase):
                                 (1000000, "1"), (1000001, "1 1/8")):
             with self.subTest(value=value):
                 self.assertEqual(display_part_measurement(value), expected)
+
+    def test_visible_grid_step_uses_only_even_inch_divisions(self):
+        for pixels_per_inch, expected in ((100, 250_000), (40, 500_000), (20, 1_000_000),
+                                          (3, 1_000_000)):
+            with self.subTest(pixels_per_inch=pixels_per_inch):
+                self.assertEqual(visible_grid_step(250_000, 1, pixels_per_inch), expected)
 
 
 @unittest.skipUnless(os.environ.get("DISPLAY") or os.name == "nt", "GUI tests require a display")
@@ -137,8 +143,8 @@ class BlockUITests(unittest.TestCase):
                 self.app.open_block_sketch(block_id)
                 sketch = self.app.dialogs[-1]
                 canvas = next(w for w in descendants(sketch) if isinstance(w, tk.Canvas)
-                              and w.find_withtag("placement"))
-                self.assertTrue(canvas.find_withtag("placement"))
+                              and w.find_withtag("tray-icon"))
+                self.assertTrue(canvas.find_withtag("tray-icon"))
                 self.click(sketch, "1")
                 placement_form = next(w for w in descendants(sketch)
                                       if isinstance(w, Form) and "Rotation" in w.variables)
@@ -177,8 +183,8 @@ class BlockUITests(unittest.TestCase):
         self.click(window, "Close")
         self.click(self.app.block_page, "Sketch")
         sketch = self.app.dialogs[-1]
-        canvas = next(w for w in descendants(sketch) if isinstance(w, tk.Canvas) and w.find_withtag("placement"))
-        self.assertTrue(any(canvas.type(item) == "polygon" for item in canvas.find_withtag("placement")))
+        canvas = next(w for w in descendants(sketch) if isinstance(w, tk.Canvas) and w.find_withtag("tray-icon"))
+        self.assertTrue(any(canvas.type(item) == "polygon" for item in canvas.find_withtag("tray-icon")))
         self.errors.assert_not_called()
 
     def test_changing_dimension_mode_clears_sizes_and_rejects_wrong_circle_height(self):
@@ -1243,6 +1249,16 @@ class BlockUITests(unittest.TestCase):
         settings = next(w for w in window.winfo_children() if isinstance(w, Form) and "GridSize" in w.variables)
         self.assertEqual(settings.values(), {"GridSize": "Auto", "SnapSize": "1/8"})
 
+    def test_auto_grid_never_uses_eighth_inch_visible_lines(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="2 1/8", NumberInBlock="1"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        legend = next(w for w in window.winfo_children() if isinstance(w, ttk.Label) and "Grid:" in w.cget("text"))
+        self.assertIn("Grid: 1/4 in;", legend.cget("text"))
+        self.assertIn("Snap: 1/8 in", legend.cget("text"))
+
     def test_grid_legend_tracks_actual_line_spacing_when_sketch_resizes(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(NumberInBlock="1"))
@@ -1253,7 +1269,8 @@ class BlockUITests(unittest.TestCase):
         settings = next(w for w in window.winfo_children() if isinstance(w, Form) and "GridSize" in w.variables)
         legend = next(w for w in window.winfo_children() if isinstance(w, ttk.Label) and "Grid:" in w.cget("text"))
         canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("grid"))
-        settings.variables["GridSize"].set("1/8")
+        self.assertEqual(tuple(settings.widgets["GridSize"].cget("values")), ("Auto", "1", "1/2", "1/4"))
+        settings.variables["GridSize"].set("1/4")
         spacings = []
         for geometry in ("700x500", "1100x900"):
             window.geometry(geometry)
@@ -1266,7 +1283,8 @@ class BlockUITests(unittest.TestCase):
             factor = min((max(canvas.winfo_width(), 100) - 30) / 10,
                          (max(canvas.winfo_height(), 100) - 30) / 10)
             self.assertAlmostEqual(lines[1][0] - lines[0][0], spacing * factor)
-            self.assertIn("Grid: 1/8 in;", text)
+            self.assertIn(spacing, (0.25, 0.5, 1))
+            self.assertIn("Grid: 1/4 in;", text)
             self.assertIn("Snap: 1/8 in", text)
             spacings.append(spacing)
         self.assertGreater(spacings[0], spacings[1])
@@ -1315,10 +1333,11 @@ class BlockUITests(unittest.TestCase):
         outline = canvas.coords(canvas.find_withtag("block-outline")[0])
         placements = self.db.block_placements(block_id)
         first = placements[0]
-        polygon = next(item for item in canvas.find_withtag(f"placement-{first['ID']}")
-                       if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
-        self.assertGreater(canvas.bbox(polygon)[0], outline[2])
-        self.assertTrue(canvas.find_withtag("tray-divider"))
+        tray = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("tray-icon"))
+        polygon = next(item for item in tray.find_withtag(f"placement-{first['ID']}")
+                       if tray.type(item) == "polygon")
+        self.assertGreater(tray.winfo_rootx(), canvas.winfo_rootx() + outline[2])
+        self.assertLessEqual(tray.bbox(polygon)[2] - tray.bbox(polygon)[0], 46)
         path = Path(self.temp.name) / "tray.html"
         with patch("quilting.block_ui.filedialog.asksaveasfilename", return_value=str(path)), \
                 patch("quilting.block_ui.webbrowser.open", return_value=True):
@@ -1326,9 +1345,7 @@ class BlockUITests(unittest.TestCase):
         self.assertIn('stroke-dasharray="4,4"', path.read_text())
         self.assertIn("Parts extend outside the block.", path.read_text())
 
-        sidebar = next(w for w in canvas.master.winfo_children() if isinstance(w, ttk.Frame))
         form = next(w for w in descendants(window) if isinstance(w, Form) and "Placement" in w.variables)
-        self.assertIs(form.master, sidebar)
         self.assertGreater(form.winfo_rootx(), canvas.winfo_rootx())
         for label in ("Save Changes", "Print Sketch", "Close"):
             button = next(w for w in descendants(window)
@@ -1336,18 +1353,106 @@ class BlockUITests(unittest.TestCase):
             self.assertGreater(button.winfo_rootx(), canvas.winfo_rootx())
 
         self.click(window, "1")
-        polygon = next(item for item in canvas.find_withtag(f"placement-{first['ID']}")
-                       if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
-        left, top, right, bottom = canvas.bbox(polygon)
+        polygon = next(item for item in tray.find_withtag(f"placement-{first['ID']}")
+                       if tray.type(item) == "polygon")
+        left, top, right, bottom = tray.bbox(polygon)
         target_x = round(outline[0] + (outline[2] - outline[0]) / 4)
         target_y = round(outline[1] + (outline[3] - outline[1]) / 2)
         start_x, start_y = (left + right) // 2, (top + bottom) // 2
-        canvas.event_generate("<ButtonPress-1>", x=start_x, y=start_y, when="now")
-        canvas.event_generate("<B1-Motion>", state=0x100, x=target_x, y=target_y, when="now")
-        canvas.event_generate("<ButtonRelease-1>", x=target_x, y=target_y, when="now")
+        tray.event_generate("<ButtonPress-1>", x=start_x, y=start_y, when="now")
+        x = canvas.winfo_rootx() + target_x - tray.winfo_rootx()
+        y = canvas.winfo_rooty() + target_y - tray.winfo_rooty()
+        tray.event_generate("<B1-Motion>", state=0x100, x=x, y=y, when="now")
+        preview = next(item for item in canvas.find_withtag(f"placement-{first['ID']}")
+                       if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
+        coords = canvas.coords(preview)
+        self.assertAlmostEqual(max(coords[0::2]) - min(coords[0::2]), (outline[2] - outline[0]) / 2)
+        self.assertAlmostEqual(max(coords[1::2]) - min(coords[1::2]), outline[3] - outline[1])
+        tray.event_generate("<ButtonRelease-1>", x=x, y=y, when="now")
         self.root.update()
         self.click(window, "Save Changes")
         self.assertLess(self.db.block_placements(block_id)[0]["X"], 10_000_000)
+        self.errors.assert_not_called()
+
+    def test_lift_rotate_revert_and_place_without_rotating_into_other_parts(self):
+        block_id = self.db.add_block(block(FinishedWidth="4", FinishedLength="4"))
+        self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="4", NumberInBlock="1"))
+        self.db.save_block_part(block_id, 2, part(PartName="Other", PartWidth="2", PartLength="2",
+                                                  NumberInBlock="1"))
+        initial = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 3, initial[1]["ID"], 2_000_000, 0, 0, False)
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        form = next(w for w in descendants(window) if isinstance(w, Form) and "Placement" in w.variables)
+        self.click(window, "1")
+        self.click(window, "Return to Tray")
+        self.assertEqual(self.db.block_placements(block_id)[0]["X"], 0)
+        self.click(window, "Revert Part")
+        self.assertTrue(canvas.find_withtag(f"placement-{initial[0]['ID']}"))
+        self.click(window, "Return to Tray")
+        form.variables["Rotation"].set("90")
+        tray = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("tray-icon"))
+        icon = next(item for item in tray.find_withtag(f"placement-{initial[0]['ID']}")
+                    if tray.type(item) == "polygon")
+        left, top, right, bottom = tray.bbox(icon)
+        tray.event_generate("<ButtonPress-1>", x=(left + right) // 2, y=(top + bottom) // 2, when="now")
+        tray.event_generate("<B1-Motion>", state=0x100, x=200, y=20, when="now")
+        tray.event_generate("<ButtonRelease-1>", x=200, y=20, when="now")
+        self.assertEqual(form.variables["Rotation"].get(), "90")
+        self.assertTrue(tray.find_withtag(f"placement-{initial[0]['ID']}"))
+        icon = next(item for item in tray.find_withtag(f"placement-{initial[0]['ID']}")
+                    if tray.type(item) == "polygon")
+        left, top, right, bottom = tray.bbox(icon)
+        tray.event_generate("<ButtonPress-1>", x=(left + right) // 2, y=(top + bottom) // 2, when="now")
+        bounds = canvas.coords(canvas.find_withtag("block-outline")[0])
+        target_x = round((bounds[0] + bounds[2]) / 2)
+        target_y = round(bounds[1] + (bounds[3] - bounds[1]) * 3 / 4)
+        x = canvas.winfo_rootx() + target_x - tray.winfo_rootx()
+        y = canvas.winfo_rooty() + target_y - tray.winfo_rooty()
+        tray.event_generate("<B1-Motion>", state=0x100, x=x, y=y, when="now")
+        tray.event_generate("<ButtonRelease-1>", x=x, y=y, when="now")
+        self.root.update()
+        self.assertEqual(self.db.block_placements(block_id)[0]["Rotation"], 0)
+        self.click(window, "Save Changes")
+        placed = self.db.block_placements(block_id)[0]
+        self.assertEqual((placed["X"], placed["Y"], placed["Rotation"]), (0, 2_000_000, 90))
+        self.errors.assert_not_called()
+
+    def test_many_tray_icons_scroll_without_shrinking_the_grid_and_rotation_persists(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="5", PartLength="10", NumberInBlock="40"),
+                                unplaced=True)
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        tray = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("tray-icon"))
+        bounds = canvas.coords(canvas.find_withtag("block-outline")[0])
+        self.assertAlmostEqual(bounds[2] - bounds[0],
+                               min(canvas.winfo_width() - 30, canvas.winfo_height() - 30))
+        self.assertGreater(float(tray.cget("scrollregion").split()[-1]), tray.winfo_height())
+        path = Path(self.temp.name) / "many-tray-parts.html"
+        with patch("quilting.block_ui.filedialog.asksaveasfilename", return_value=str(path)), \
+                patch("quilting.block_ui.webbrowser.open", return_value=True):
+            self.click(window, "Print Sketch")
+        self.assertIn('width="500.0" height="500.0" fill="none" stroke="#444"', path.read_text())
+        self.click(window, "1")
+        form = next(w for w in descendants(window) if isinstance(w, Form) and "Placement" in w.variables)
+        form.variables["Rotation"].set("90")
+        self.click(window, "Save Changes")
+        self.assertEqual(self.db.block_placements(block_id)[0]["Rotation"], 90)
+        self.click(window, "Close")
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        self.click(window, "1")
+        form = next(w for w in descendants(window) if isinstance(w, Form) and "Placement" in w.variables)
+        self.assertEqual(form.variables["Rotation"].get(), "90")
         self.errors.assert_not_called()
 
     def test_dragging_equilateral_snaps_to_eighth_inch(self):
@@ -1480,6 +1585,12 @@ class BlockUITests(unittest.TestCase):
             self.assertTrue(button.winfo_ismapped())
             self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),
                                  window.winfo_rooty() + window.winfo_height())
+        form = next(w for w in descendants(window) if isinstance(w, Form) and "Placement" in w.variables)
+        sidebar_canvas = form.master.master
+        sidebar_canvas.yview_moveto(1)
+        self.root.update()
+        self.assertLess(form.widgets["Rotation"].winfo_rooty(),
+                        sidebar_canvas.winfo_rooty() + sidebar_canvas.winfo_height())
 
     def test_sketch_maximize_restore_expands_proportionally_and_preserves_edits(self):
         block_id = self.db.add_block(block(FinishedWidth="10", FinishedLength="5"))

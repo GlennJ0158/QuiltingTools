@@ -12,6 +12,16 @@ from quilting.model import FieldError
 from tests.test_inventory import assert_legacy_rows_preserved, downgrade_color_value_schema, downgrade_dropdown_schema, fabric
 
 
+def previous_sketch_help(full):
+    return full.replace(
+        "New instances appear as compact icons in the tray until positioned. "
+        "Return to Tray lifts a selected part so it can be rotated before placing it again; "
+        "Revert Part restores its saved placement when it does not conflict with staged changes. ",
+        "New instances appear in the tray to the right until positioned. ",
+    ).replace("using rounded bounding-box dimensions with a 1/4-inch floor.",
+              "using rounded bounding-box dimensions with a 1/8-inch floor.")
+
+
 class HelpTextTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -183,7 +193,7 @@ class HelpTextTests(unittest.TestCase):
     def test_grid_help_migrates_previous_defaults_but_preserves_custom_help(self):
         key = ("Block Sketch", "ScreenHelp")
         hover, full = default_help()[key]
-        old = full.replace(
+        old = previous_sketch_help(full).replace(
             "Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact shape dimensions are retained. "
             "The grid scales with the block.",
             "The grid uses the common increment of base-piece dimensions and scales to the block.")
@@ -205,10 +215,27 @@ class HelpTextTests(unittest.TestCase):
         self.db = Database(self.path)
         self.assertEqual(self.db.help_pair(*key)[1], "Custom grid help")
 
+    def test_compact_tray_help_updates_previous_defaults_and_keeps_custom_grid_help(self):
+        screen = ("Block Sketch", "ScreenHelp")
+        grid = ("Block Sketch", "GridSize")
+        hover, full = default_help()[screen]
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                (hover, previous_sketch_help(full), *screen))
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='Custom grid help' WHERE TableName=? AND FieldName=?", grid)
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*screen), (hover, full))
+        self.assertEqual(self.db.help_pair(*grid)[1], "Custom grid help")
+        self.assertEqual(self.db.help_pair("Block Sketch", "Button:Return to Tray"),
+                         default_help()["Block Sketch", "Button:Return to Tray"])
+
     def test_grid_settings_help_migrates_prior_fixed_grid_help(self):
         key = ("Block Sketch", "ScreenHelp")
         hover, full = default_help()[key]
-        old = full.replace(
+        old = previous_sketch_help(full).replace(
             " Grid Size defaults to Auto, using rounded bounding-box dimensions with a 1/8-inch floor. "
             "Snap Size is independent and defaults to 1/8 inch. All four block edges are snap targets. "
             "Settings last for this sketch session.", "")
