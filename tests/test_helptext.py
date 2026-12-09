@@ -187,6 +187,10 @@ class HelpTextTests(unittest.TestCase):
             "Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact shape dimensions are retained. "
             "The grid scales with the block.",
             "The grid uses the common increment of base-piece dimensions and scales to the block.")
+        old = old.replace(
+            " Grid Size defaults to Auto, using rounded bounding-box dimensions with a 1/8-inch floor. "
+            "Snap Size is independent and defaults to 1/8 inch. All four block edges are snap targets. "
+            "Settings last for this sketch session.", "")
         with self.db.connection:
             self.db.connection.execute(
                 "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
@@ -200,6 +204,21 @@ class HelpTextTests(unittest.TestCase):
         self.db.close()
         self.db = Database(self.path)
         self.assertEqual(self.db.help_pair(*key)[1], "Custom grid help")
+
+    def test_grid_settings_help_migrates_prior_fixed_grid_help(self):
+        key = ("Block Sketch", "ScreenHelp")
+        hover, full = default_help()[key]
+        old = full.replace(
+            " Grid Size defaults to Auto, using rounded bounding-box dimensions with a 1/8-inch floor. "
+            "Snap Size is independent and defaults to 1/8 inch. All four block edges are snap targets. "
+            "Settings last for this sketch session.", "")
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                (hover, old, *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key), (hover, full))
 
     def test_bounding_box_help_updates_previous_parts_help_and_preserves_custom_text(self):
         key = ("Block Parts", "ScreenHelp")

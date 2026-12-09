@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from quilting.blocks import (
-    SKETCH_GRID_STEP, align_placement, cutting_shape, finished_shape, parse_part, part_bounding_box,
+    SKETCH_GRID_STEP, align_placement, automatic_grid_step, cutting_shape, finished_shape, parse_part, part_bounding_box,
     part_from_bounding_box, placed_shape, validate_layout,
 )
 from quilting.block_templates import BLOCK_TEMPLATES
@@ -336,6 +336,31 @@ class BlockTests(unittest.TestCase):
         self.assertEqual((aligned["X"], aligned["Y"]), (1_250_000, 1_000_000))
         shape = placed_shape(parts[0], aligned)
         self.assertAlmostEqual(shape.area, 2.06, places=6)
+
+    def test_auto_grid_uses_bounding_boxes_with_eighth_floor(self):
+        for width, expected in (("4", 1_000_000), ("4.5", 500_000), ("4.25", 250_000),
+                                ("4.125", 125_000), ("4.03", 1_000_000), ("4.19", 250_000)):
+            self.assertEqual(automatic_grid_step([parse_part(part(PartWidth=width))]), expected)
+        triangle = parse_part(part(Shape="Right Triangle", PartWidth="", PartLength="",
+                                   SideA="1", SideB="1", SideC="1.414214"))
+        self.assertEqual(automatic_grid_step([triangle]), 1_000_000)
+        triangle = parse_part(part(Shape="Equilateral Triangle", PartWidth="", PartLength="",
+                                   SideA="4", SideB="4", SideC="4"))
+        self.assertEqual(automatic_grid_step([triangle]), 500_000)
+
+    def test_all_block_edges_snap_off_grid_without_changing_shape(self):
+        target = self.db.get_block(self.db.add_block(block(FinishedWidth="10.03", FinishedLength="10.03")))
+        p = {**parse_part(part(PartWidth="2", PartLength="2", NumberInBlock="1")), "ID": 1}
+        moving = {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 0, "Y": 0,
+                  "Rotation": 0, "Mirrored": False}
+        for x, y, expected in ((.03, 3.02, (0, 3_000_000)), (3.02, .03, (3_000_000, 0)),
+                                (8, 3.02, (8_030_000, 3_000_000)),
+                                (3.02, 8, (3_000_000, 8_030_000)), (8, 8, (8_030_000, 8_030_000))):
+            result = align_placement(target, [p], [moving], moving, round(x * 1e6), round(y * 1e6),
+                                     SKETCH_GRID_STEP, .1)
+            self.assertEqual((result["X"], result["Y"]), expected)
+        result = align_placement(target, [p], [moving], moving, 8_000_000, 3_400_000, 1_000_000, .1)
+        self.assertEqual((result["X"], result["Y"]), (8_030_000, 3_000_000))
 
     def test_equilateral_snaps_to_eighth_and_exact_off_grid_edge(self):
         block_id = self.db.add_block(block())

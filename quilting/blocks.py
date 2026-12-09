@@ -189,6 +189,16 @@ def placed_shape(part, placement, scale=1):
 SKETCH_GRID_STEP = UNITS_PER_INCH // 8
 
 
+def automatic_grid_step(parts):
+    step = UNITS_PER_INCH
+    for part in parts:
+        left, bottom, right, top = finished_shape(part).bounds
+        for dimension in (right - left, top - bottom):
+            rounded = max(1, round(dimension * 8)) * SKETCH_GRID_STEP
+            step = math.gcd(step, rounded)
+    return max(SKETCH_GRID_STEP, step)
+
+
 def placement_fits(block, parts, placements, placement):
     """Check a placement's geometry without changing its saved coordinates."""
     lookup = {part["ID"]: part for part in parts}
@@ -221,6 +231,7 @@ def align_placement(block, parts, placements, placement, x, y, grid_step, tolera
     base_y = ((proposed["Y"] + step // 2) // step) * step
     moving = placed_shape(part, proposed, scale)
     edge_candidates = set()
+    corner_candidates = set()
 
     def add_offset(dx, dy):
         if math.hypot(dx, dy) <= max(0, tolerance) + 1e-12:
@@ -235,6 +246,22 @@ def align_placement(block, parts, placements, placement, x, y, grid_step, tolera
         if shape == "Semicircle":
             return [max(edges, key=lambda edge: math.dist(*edge))]
         return edges
+
+    left, bottom, right, top = moving.bounds
+    x_offsets = [value for value in (-left, block["FinishedWidth"] * factor - right)
+                 if abs(value) <= max(0, tolerance) + 1e-12]
+    y_offsets = [value for value in (-bottom, block["FinishedLength"] * factor - top)
+                 if abs(value) <= max(0, tolerance) + 1e-12]
+    for dx in x_offsets:
+        edge_candidates.add((round(proposed["X"] + dx / factor), base_y))
+    for dy in y_offsets:
+        edge_candidates.add((base_x, round(proposed["Y"] + dy / factor)))
+    for dx in x_offsets:
+        for dy in y_offsets:
+            add_offset(dx, dy)
+            if math.hypot(dx, dy) <= max(0, tolerance) + 1e-12:
+                corner_candidates.add((round(proposed["X"] + dx / factor),
+                                       round(proposed["Y"] + dy / factor)))
 
     for other in others:
         other_part = lookup[other["BlockPartID"]]
@@ -283,7 +310,8 @@ def align_placement(block, parts, placements, placement, x, y, grid_step, tolera
                 offset = (c[0] - a[0]) * nx + (c[1] - a[1]) * ny
                 add_offset(offset * nx, offset * ny)
 
-    candidates = sorted(edge_candidates, key=lambda item: ((item[0] - x) ** 2 + (item[1] - y) ** 2,
+    candidates = sorted(edge_candidates, key=lambda item: (item not in corner_candidates,
+                                                           (item[0] - x) ** 2 + (item[1] - y) ** 2,
                                                            item[0], item[1]))
     candidates.append((base_x, base_y))
     for cx, cy in candidates:

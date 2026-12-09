@@ -355,8 +355,12 @@ snaps eligible base pieces to the grid and nearby edges. Move or edit multiple
 instances before choosing **Save Changes** to commit all changes together.
 Invalid entries must be corrected before changing instances. Closing with
 unsaved changes asks for confirmation. Incomplete layouts can be saved as drafts;
-approval still requires a complete valid layout. The placement grid is 1/8 inch
-in unscaled dimensions and scales with the block. Visible grid lines may be
+approval still requires a complete valid layout. **Grid Size** defaults to **Auto**:
+unrotated bounding-box dimensions, rounded only for this decision to eighths,
+determine a 1-, 1/2-, 1/4-, or 1/8-inch grid. **Snap Size** independently defaults
+to 1/8 inch. Both have manual choices and last for the current sketch session;
+the legend shows the active sizes. Dimensions are unscaled and the grid scales
+with the block. All four block edges are exact snap targets. Visible grid lines may be
 thinned without changing snap precision. Positions snap by the bounding-box
 origin or to a nearby part edge, including diagonal edges; edge joins can fall
 between grid lines. Shapes retain their full stored dimensions and may be rotated
@@ -366,6 +370,7 @@ part is dropped over another without a nearby
 aligned edge, the editor can change its shared Applique setting; declining
 tries the nearest valid open position instead. Applique changes and drag
 positions remain drafts until Save Changes is selected.
+Rotation accepts whole degrees from 0 through 359; use 270 instead of -90.
 
 Width and length may scale independently for straight-sided parts when every
 transformed piece is still a supported square, rectangle, right triangle or

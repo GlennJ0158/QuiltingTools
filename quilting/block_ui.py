@@ -10,8 +10,8 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 from .blocks import (
-    BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_GRID_STEP,
-    align_placement, cutting_shape, equilateral_height, finished_shape, part_bounding_box,
+    BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS,
+    align_placement, automatic_grid_step, cutting_shape, equilateral_height, finished_shape, part_bounding_box,
     part_from_bounding_box, placed_shape, placement_fits,
     validate_layout,
 )
@@ -774,6 +774,14 @@ class BlockScreenMixin:
                   Field("Mirror", "choice", choices=("No", "Yes"), default="No"))
         form = Form(window, fields, columns=3, database=self.db, dropdown_scope="Block Sketch")
         self.watch_dialog(window, form)
+        grid_choices = ("1", "1/2", "1/4", "1/8")
+        grid_form = Form(window, (
+            Field("GridSize", "choice", choices=("Auto", *grid_choices), default="Auto", width=8),
+            Field("SnapSize", "choice", choices=grid_choices, default="1/8", width=8)),
+            database=self.db, dropdown_scope="Block Sketch")
+        grid_form.pack(fill="x", before=selectors)
+        grid_legend = ttk.Label(window, padding=(8, 2))
+        grid_legend.pack(anchor="w", before=selectors)
         status = ttk.Label(window)
         dimensions = ttk.Label(window, text="Select a placement to see cut dimensions.")
         actions = ttk.Frame(window, padding=4)
@@ -810,7 +818,14 @@ class BlockScreenMixin:
             form.widgets["Placement"].configure(values=tuple(choices))
             selected_id = next((p["ID"] for p in displayed
                                 if choices.get(form.variables["Placement"].get(), {}).get("ID") == p["ID"]), None)
-            draw_block_sketch(canvas, block, parts, displayed, selected_id, SKETCH_GRID_STEP)
+            grid_value = grid_form.variables["GridSize"].get()
+            grid_step = (automatic_grid_step(list(parts.values())) if grid_value == "Auto"
+                         else measurement(grid_value, "GridSize"))
+            snap_step = measurement(grid_form.variables["SnapSize"].get(), "SnapSize")
+            grid_legend.configure(text=f"Grid: {display_measurement(grid_step)} in; "
+                                  f"Snap: {display_measurement(snap_step)} in (unscaled). "
+                                  "Part and block edges may snap between grid lines.")
+            draw_block_sketch(canvas, block, parts, displayed, selected_id, grid_step)
             for number, p in enumerate(displayed, 1):
                 button = selector_buttons.get(p["ID"])
                 if button is None:
@@ -898,7 +913,7 @@ class BlockScreenMixin:
                          (max(canvas.winfo_height(), 100) - 30) / length)
             aligned = align_placement(
                 block, list(parts.values()), list(placements.values()), candidate, x, y,
-                SKETCH_GRID_STEP, 10 / factor)
+                measurement(grid_form.variables["SnapSize"].get(), "SnapSize"), 10 / factor)
             if aligned is None or not preserves_staged(aligned, parts):
                 status.configure(text="Edit rejected: the placement must fit and align without invalidating staged changes.")
                 return False
@@ -1018,7 +1033,7 @@ class BlockScreenMixin:
             factor = min((max(canvas.winfo_width(), 100) - 30) / width,
                          (max(canvas.winfo_height(), 100) - 30) / length)
             tolerance = 10 / factor
-            step = SKETCH_GRID_STEP
+            step = measurement(grid_form.variables["SnapSize"].get(), "SnapSize")
             result = align_placement(block, list(parts.values()), current_placements, moving,
                                      moving["X"], moving["Y"], step, tolerance)
             candidate_parts = parts
@@ -1127,6 +1142,8 @@ class BlockScreenMixin:
                 raise FieldError("Database", "Print", detail=f"Open {destination} manually and print.")
 
         form.widgets["Placement"].bind("<<ComboboxSelected>>", self.command(load))
+        for variable in grid_form.variables.values():
+            variable.trace_add("write", lambda *_: draw())
         canvas.bind("<Configure>", lambda _: draw())
         canvas.bind("<ButtonPress-1>", lambda event: self.command(lambda: start_drag(event))())
         canvas.bind("<B1-Motion>", move_drag)

@@ -107,7 +107,9 @@ SCREEN_HELP = {
                      "button and drag it. Release previews alignment. Switch instances to stage multiple "
                      "changes, then Save Changes commits them together. Print Sketch includes staged edits. "
                      "Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact shape "
-                     "dimensions are retained. The grid scales with the block. "
+                     "dimensions are retained. The grid scales with the block. Grid Size defaults to Auto, "
+                     "using rounded bounding-box dimensions with a 1/8-inch floor. Snap Size is independent "
+                     "and defaults to 1/8 inch. All four block edges are snap targets. Settings last for this sketch session. "
                      "Base parts cannot overlap and must cover the block. Applique parts are layered above "
                      "base parts and must be fully supported. Invalid drops are rejected."),
     "Fabric Rules": ("Set fabric selection rules for this block.", "Choose Legacy, Distinct, or Grouped. "
@@ -384,6 +386,12 @@ FIELD_HELP = {
     "PositionX": ("Enter its horizontal position.", "Unscaled distance from the left edge in inches."),
     "PositionY": ("Enter its vertical position.", "Unscaled distance from the top edge in inches."),
     "Rotation": ("Rotate the selected instance.", "Enter a whole number of degrees from 0 to 359."),
+    "GridSize": ("Choose the visible grid spacing.", "Auto uses the finest increment needed by unrotated "
+                 "bounding-box dimensions rounded to eighths, from 1 inch down to 1/8 inch. Choose a "
+                 "manual spacing to override it. This does not change part dimensions or snap spacing."),
+    "SnapSize": ("Choose the placement snap interval.", "Choose 1, 1/2, 1/4 or 1/8 inch independently "
+                 "of the visible grid. Nearby part edges and all four block edges use exact geometry "
+                 "and may snap between grid lines. Settings last for the current sketch session."),
     "Mirror": ("Mirror the selected instance.", "Mirror horizontally before rotation."),
     "BlockSketch": ("Finished-size block sketch.", "Position each instance using the placement controls."),
     "DimensionEntry": ("Choose how to enter part dimensions.", "Side Dimensions edits the existing sizes. "
@@ -635,7 +643,7 @@ SCREEN_FIELDS = {
     "QuiltBlock": (*BLOCK_FIELDS, Field("TemplateName")),
     "Block Parts": (*PART_ENTRY_FIELDS, Field("PartDimensionPreview")),
     "Block Sketch": (Field("BlockSketch"), Field("Placement"), Field("PositionX"), Field("PositionY"),
-                     Field("Rotation"), Field("Mirror")),
+                     Field("Rotation"), Field("Mirror"), Field("GridSize"), Field("SnapSize")),
     "Fabric Rules": (Field("FabricRule"), Field("FabricGroup")),
     "Compare Block Sketches": (Field("BlockSketch"),),
     "QuiltBlock Filter": BLOCK_FILTER_FIELDS,

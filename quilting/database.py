@@ -965,8 +965,13 @@ class Database:
         prior_grid = ("The grid uses the common increment of base-piece dimensions and scales to the block.")
         new_grid = ("Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact shape "
                     "dimensions are retained. The grid scales with the block.")
-        recent_screen = (hover, full.replace(new_grid, prior_grid))
+        settings_help = (" Grid Size defaults to Auto, using rounded bounding-box dimensions with a 1/8-inch floor. "
+                         "Snap Size is independent and defaults to 1/8 inch. All four block edges are snap targets. "
+                         "Settings last for this sketch session.")
+        previous_settings = (hover, full.replace(settings_help, ""))
+        recent_screen = (hover, previous_settings[1].replace(new_grid, prior_grid))
         for field, old_pair in (("ScreenHelp", old_screen), ("ScreenHelp", recent_screen),
+                                ("ScreenHelp", previous_settings),
                                 ("Button:Print Sketch", old_print)):
             self.connection.execute(
                 "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Block Sketch' "
@@ -1655,6 +1660,10 @@ class Database:
             return f"{caption(error.field)}: {message}\n\n{resolution}\n\nError ID: {row['ErrorTextID']}"
         if error.key == "Database" and error.field == "Quilt" and error.details.get("reason") == "planning":
             return f"Quilt: {error.details['detail']}\n\nError ID: {row['ErrorTextID']}"
+        if error.key == "Choice" and error.field == "Rotation":
+            return ("Rotation must be a whole number between 0 and 359 degrees.\n\n"
+                    "Use 270 instead of -90.\n\n"
+                    f"Error ID: {row['ErrorTextID']}")
         triangle_errors = {
             "triangle_impossible": ("A triangle cannot be built with the given side lengths.",
                                     "Each side must be shorter than the sum of the other two sides."),

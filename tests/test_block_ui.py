@@ -1118,6 +1118,41 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(form.variables["PositionY"].get(), "2.03")
         self.errors.assert_not_called()
 
+    def test_grid_settings_are_independent_session_controls_and_rotation_error_is_clear(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(NumberInBlock="1", PartWidth="2", PartLength="2"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+        form = next(w for w in window.winfo_children() if isinstance(w, Form) and "Placement" in w.variables)
+        settings = next(w for w in window.winfo_children() if isinstance(w, Form) and "GridSize" in w.variables)
+        legend = next(w for w in window.winfo_children() if isinstance(w, ttk.Label) and "Grid:" in w.cget("text"))
+        self.assertIn("Grid: 1 in; Snap: 1/8 in", legend.cget("text"))
+        settings.variables["GridSize"].set("1/2")
+        settings.variables["SnapSize"].set("1/4")
+        self.assertIn("Grid: 1/2 in; Snap: 1/4 in", legend.cget("text"))
+        self.assertFalse(self.app.unfinished())
+        self.click(window, "1")
+        for rotation in ("-90", "360", "2.5", "bad"):
+            form.variables["Rotation"].set(rotation)
+            self.click(window, "Save Changes")
+            self.assertIn("Rotation must be a whole number between 0 and 359", self.errors.call_args.args[1])
+            self.assertNotIn("Choose a value from the list", self.errors.call_args.args[1])
+        form.variables["Rotation"].set("270")
+        form.variables["PositionX"].set("1.14")
+        form.variables["PositionY"].set("1.14")
+        self.click(window, "Save Changes")
+        saved = self.db.block_placements(block_id)[0]
+        self.assertEqual((saved["X"], saved["Y"], saved["Rotation"]), (1_250_000, 1_250_000, 270))
+        self.click(window, "Close")
+        self.confirm.assert_not_called()
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        settings = next(w for w in window.winfo_children() if isinstance(w, Form) and "GridSize" in w.variables)
+        self.assertEqual(settings.values(), {"GridSize": "Auto", "SnapSize": "1/8"})
+
     def test_dragging_equilateral_snaps_to_eighth_inch(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(
