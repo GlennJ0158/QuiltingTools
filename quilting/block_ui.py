@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 from .blocks import (
-    BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS,
+    BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_TRAY_GAP,
     align_placement, automatic_grid_step, cutting_shape, equilateral_height, finished_shape,
     part_from_bounding_box, placed_shape, placement_fits,
     validate_layout,
@@ -59,13 +59,30 @@ def size_part_columns(listing):
         listing.tree.column(name, width=width, minwidth=width, stretch=False)
 
 
-def draw_block_sketch(canvas, block, parts, placements, selected_id=None, grid_step=None):
-    scale = float(Decimal(block["Scale"]) / 100)
+def sketch_extent(block, parts, placements, scale):
     width = block["FinishedWidth"] / UNITS_PER_INCH * scale
     length = block["FinishedLength"] / UNITS_PER_INCH * scale
+    view_width, view_length = width, length
+    for placement in placements:
+        geom = placed_shape(parts[placement["BlockPartID"]], placement, scale)
+        view_width = max(view_width, geom.bounds[2])
+        view_length = max(view_length, geom.bounds[3])
+    return width, length, view_width, view_length
+
+
+def sketch_factor(canvas, block, parts, placements, scale):
+    _, _, view_width, view_length = sketch_extent(block, parts, placements, scale)
+    return min((max(canvas.winfo_width(), 100) - 30) / view_width,
+               (max(canvas.winfo_height(), 100) - 30) / view_length)
+
+
+def draw_block_sketch(canvas, block, parts, placements, selected_id=None, grid_step=None, factor=None):
+    scale = float(Decimal(block["Scale"]) / 100)
+    width, length, view_width, view_length = sketch_extent(block, parts, placements, scale)
     canvas.delete("all")
-    factor = min((max(canvas.winfo_width(), 100) - 30) / width,
-                 (max(canvas.winfo_height(), 100) - 30) / length)
+    if factor is None:
+        factor = min((max(canvas.winfo_width(), 100) - 30) / view_width,
+                     (max(canvas.winfo_height(), 100) - 30) / view_length)
     if grid_step:
         grid_pixels = grid_step / UNITS_PER_INCH * scale * factor
         stride = max(1, math.ceil(14 / grid_pixels))
@@ -89,6 +106,10 @@ def draw_block_sketch(canvas, block, parts, placements, selected_id=None, grid_s
             canvas.create_line(15, 15 + position * factor, 15 + width * factor,
                               15 + position * factor, fill="black", width=2,
                               tags=("grid", "grid-major"))
+    if any(p["X"] >= block["FinishedWidth"] + SKETCH_TRAY_GAP for p in placements):
+        divider_x = 15 + (width + SKETCH_TRAY_GAP / UNITS_PER_INCH * scale / 2) * factor
+        canvas.create_line(divider_x, 15, divider_x, 15 + view_length * factor,
+                           fill="#666666", dash=(4, 4), tags=("tray-divider",))
     canvas.create_rectangle(15, 15, 15 + width * factor, 15 + length * factor,
                             outline="#444444", tags=("block-outline",))
     outlines, labels = [], []
@@ -99,19 +120,21 @@ def draw_block_sketch(canvas, block, parts, placements, selected_id=None, grid_s
         geom = placed_shape(part, placement, scale)
         points = [coord for x, y in geom.exterior.coords for coord in (15 + x * factor, 15 + y * factor)]
         tag = f"placement-{placement['ID']}"
+        tags = ("placement", tag, "unpositioned") if (
+            placement["X"] >= block["FinishedWidth"] + SKETCH_TRAY_GAP) else ("placement", tag)
         canvas.create_polygon(*points, fill=part["PartColor"].lower(), outline="",
-                              tags=("placement", tag))
+                              tags=tags)
         center = geom.representative_point()
         canvas.create_polygon(*points, fill="", outline="#a00000" if placement["ID"] == selected_id else "black",
-                              width=4, tags=("placement", tag))
-        canvas.create_polygon(*points, fill="", outline="white", width=2, tags=("placement", tag))
+                              width=4, tags=tags)
+        canvas.create_polygon(*points, fill="", outline="white", width=2, tags=tags)
         x, y, label = (15 + center.x * factor, 15 + center.y * factor,
                        f"{part['ID']}/{placement['Instance']}")
         text = canvas.create_text(x, y, text=label, fill="black", font=("TkDefaultFont", 11, "bold"),
-                                  tags=("placement", tag))
+                                  tags=tags)
         left, top, right, bottom = canvas.bbox(text)
         badge = canvas.create_rectangle(left - 3, top - 2, right + 3, bottom + 2, fill="#fffde7",
-                                        outline="black", tags=("placement", tag))
+                                        outline="black", tags=tags)
         canvas.tag_lower(badge, text)
     return visible_step if grid_step else None
 
@@ -591,7 +614,7 @@ class BlockScreenMixin:
                 if name not in needed:
                     values[name] = ""
             self.db.save_block_part(block_id, revision, values,
-                                    int(selected[0]) if update else None)
+                                    int(selected[0]) if update else None, unplaced=True)
             revision_changed(revision + 1)
             refresh()
 
@@ -808,26 +831,39 @@ class BlockScreenMixin:
         scale = float(Decimal(block["Scale"]) / 100)
         width = block["FinishedWidth"] / UNITS_PER_INCH * scale
         length = block["FinishedLength"] / UNITS_PER_INCH * scale
-        selectors = ttk.Frame(window, padding=(8, 2))
-        selector_canvas = tk.Canvas(selectors, height=32, highlightthickness=0)
+        content = ttk.Frame(window)
+        sidebar = ttk.Frame(content, width=340, padding=(8, 4))
+        sidebar.pack(side="right", fill="y")
+        sidebar.pack_propagate(False)
+        tray_help = ttk.Label(
+            sidebar, text="New instances start in the tray to the right of the block. Drag them onto the block.",
+            wraplength=300)
+        tray_help.pack(fill="x", pady=(0, 6))
+        selector_frame = ttk.LabelFrame(sidebar, text="Instances", padding=4)
+        selector_frame.pack(fill="x", pady=(0, 6))
+        selector_canvas = tk.Canvas(selector_frame, width=300, height=108, highlightthickness=0)
         self.attach_help(selector_canvas, "BlockSketch")
-        selector_scroll = ttk.Scrollbar(selectors, orient="horizontal", command=selector_canvas.xview)
-        selector_canvas.configure(xscrollcommand=selector_scroll.set)
-        selector_canvas.pack(fill="x")
-        selector_scroll.pack(fill="x")
+        selector_scroll = ttk.Scrollbar(selector_frame, orient="vertical", command=selector_canvas.yview)
+        selector_canvas.configure(yscrollcommand=selector_scroll.set)
+        selector_canvas.pack(side="left", fill="both", expand=True)
+        selector_scroll.pack(side="right", fill="y")
         selector_strip = ttk.Frame(selector_canvas)
-        selector_canvas.create_window((0, 0), window=selector_strip, anchor="nw")
+        selector_window = selector_canvas.create_window((0, 0), window=selector_strip, anchor="nw")
         selector_strip.bind(
             "<Configure>",
             lambda _: selector_canvas.configure(scrollregion=selector_canvas.bbox("all")),
         )
-        canvas = tk.Canvas(window, width=600, height=450, background="white")
+        selector_canvas.bind(
+            "<Configure>",
+            lambda event: selector_canvas.itemconfigure(selector_window, width=event.width),
+        )
+        canvas = tk.Canvas(content, width=600, height=450, background="white")
         self.attach_help(canvas, "BlockSketch")
         fields = (Field("Placement", "choice"), Field("PositionX", required=True, default="0"),
                   Field("PositionY", required=True, default="0"),
                   Field("Rotation", required=True, default="0"),
                   Field("Mirror", "choice", choices=("No", "Yes"), default="No"))
-        form = Form(window, fields, columns=3, database=self.db, dropdown_scope="Block Sketch")
+        form = Form(sidebar, fields, columns=1, database=self.db, dropdown_scope="Block Sketch")
         self.watch_dialog(window, form)
         grid_choices = ("1", "1/2", "1/4", "1/8")
         grid_form = Form(window, (
@@ -837,22 +873,21 @@ class BlockScreenMixin:
         grid_form.pack(fill="x")
         grid_legend = ttk.Label(window, padding=(8, 2))
         grid_legend.pack(anchor="w")
-        messages = ttk.Frame(window)
+        content.pack(fill="both", expand=True)
+        messages = ttk.Frame(sidebar)
         status = ttk.Label(messages)
         dimensions = ttk.Label(messages, text="Select a placement to see cut dimensions.")
-        messages.columnconfigure(0, weight=1, uniform="message")
-        messages.columnconfigure(1, weight=1, uniform="message")
-        status.grid(row=0, column=0, sticky="nw", padx=8)
-        dimensions.grid(row=0, column=1, sticky="nw", padx=8)
+        messages.columnconfigure(0, weight=1)
+        status.grid(row=0, column=0, sticky="ew", padx=4, pady=2)
+        dimensions.grid(row=1, column=0, sticky="ew", padx=4, pady=2)
         messages.bind("<Configure>", lambda event: (
-            status.configure(wraplength=max(1, event.width // 2 - 16)),
-            dimensions.configure(wraplength=max(1, event.width // 2 - 16))))
-        actions = ttk.Frame(window, padding=4)
+            status.configure(wraplength=max(1, event.width - 16)),
+            dimensions.configure(wraplength=max(1, event.width - 16))))
+        actions = ttk.Frame(sidebar, padding=4)
         actions.pack(side="bottom", fill="x")
-        form.pack(side="bottom", fill="x")
-        selectors.pack(side="bottom", fill="x")
         messages.pack(side="bottom", fill="x")
-        canvas.pack(fill="both", expand=True)
+        form.pack(side="bottom", fill="x", pady=(0, 6))
+        canvas.pack(side="left", fill="both", expand=True)
         last_placement = ""
         parts = {p["ID"]: dict(p) for p in self.db.block_parts(block_id)}
         placements = {p["ID"]: dict(p) for p in self.db.block_placements(block_id)}
@@ -873,6 +908,9 @@ class BlockScreenMixin:
 
         self.dialog_dirty[window] = lambda: bool(changed_placements() or changed_applique() or preview)
 
+        def view_factor():
+            return sketch_factor(canvas, block, parts, placements.values(), scale)
+
         def draw():
             displayed = [preview if preview is not None and p["ID"] == preview["ID"] else p
                          for p in placements.values()]
@@ -885,7 +923,7 @@ class BlockScreenMixin:
             grid_step = (automatic_grid_step(list(parts.values())) if grid_value == "Auto"
                          else measurement(grid_value, "GridSize"))
             snap_step = measurement(grid_form.variables["SnapSize"].get(), "SnapSize")
-            visible_step = draw_block_sketch(canvas, block, parts, displayed, selected_id, grid_step)
+            visible_step = draw_block_sketch(canvas, block, parts, displayed, selected_id, grid_step, view_factor())
             grid_legend.configure(text=f"Grid: {display_measurement(grid_step)} in; "
                                   f"Visible lines: {display_measurement(visible_step)} in; "
                                   f"Snap: {display_measurement(snap_step)} in (unscaled). "
@@ -897,7 +935,7 @@ class BlockScreenMixin:
                                         command=self.command(lambda placement_id=p["ID"]: choose_instance(placement_id)))
                     selector_buttons[p["ID"]] = button
                     self.attach_help(button, "BlockSketch")
-                    button.pack(side="left", padx=2)
+                button.grid(row=(number - 1) // 6, column=(number - 1) % 6, padx=2, pady=2)
                 button.configure(text=str(number))
             issues = validate_layout(block, list(parts.values()), displayed)
             status.configure(text="; ".join(issues) if issues else "Layout is valid.")
@@ -973,8 +1011,7 @@ class BlockScreenMixin:
             y = nonnegative_measurement(values["PositionY"], "PositionY")
             candidate = {**p, "X": x, "Y": y, "Rotation": rotation,
                          "Mirrored": values["Mirror"] == "Yes"}
-            factor = min((max(canvas.winfo_width(), 100) - 30) / width,
-                         (max(canvas.winfo_height(), 100) - 30) / length)
+            factor = view_factor()
             aligned = align_placement(
                 block, list(parts.values()), list(placements.values()), candidate, x, y,
                 measurement(grid_form.variables["SnapSize"].get(), "SnapSize"), 10 / factor)
@@ -1040,8 +1077,7 @@ class BlockScreenMixin:
             nonlocal preview
             if drag_start is None or drag_origin is None:
                 return
-            factor = min((max(canvas.winfo_width(), 100) - 30) / width,
-                         (max(canvas.winfo_height(), 100) - 30) / length)
+            factor = view_factor()
             units_per_pixel = UNITS_PER_INCH / (factor * scale)
             preview = {
                 **drag_origin,
@@ -1094,8 +1130,7 @@ class BlockScreenMixin:
                 return
             moving = preview or origin
             current_placements = list(placements.values())
-            factor = min((max(canvas.winfo_width(), 100) - 30) / width,
-                         (max(canvas.winfo_height(), 100) - 30) / length)
+            factor = view_factor()
             tolerance = 10 / factor
             step = measurement(grid_form.variables["SnapSize"].get(), "SnapSize")
             result = align_placement(block, list(parts.values()), current_placements, moving,
@@ -1150,7 +1185,8 @@ class BlockScreenMixin:
                 return
             current = block
             issues = validate_layout(current, list(parts.values()), list(placements.values()))
-            factor = min(700 / width, 500 / length)
+            _, _, view_width, view_length = sketch_extent(current, parts, placements.values(), scale)
+            factor = min(700 / view_width, 500 / view_length)
             svg, outlines, labels = [], [], []
             lines = []
             cutting_outlines = []
@@ -1180,6 +1216,10 @@ class BlockScreenMixin:
             for points in outlines:
                 svg.append(f'<polygon points="{points}" fill="none" stroke="black" stroke-width="4"/>')
                 svg.append(f'<polygon points="{points}" fill="none" stroke="white" stroke-width="2"/>')
+            if any(p["X"] >= current["FinishedWidth"] + SKETCH_TRAY_GAP for p in placements.values()):
+                divider_x = width + SKETCH_TRAY_GAP / UNITS_PER_INCH * scale / 2
+                svg.append(f'<line x1="{divider_x * factor}" y1="0" x2="{divider_x * factor}" '
+                           f'y2="{view_length * factor}" stroke="#666" stroke-dasharray="4,4"/>')
             for x, y, label in labels:
                 badge_width = max(34, len(label) * 9 + 8)
                 svg.append(f'<rect x="{x - badge_width / 2:.4f}" y="{y - 10:.4f}" '
@@ -1194,8 +1234,8 @@ class BlockScreenMixin:
                       '<p>Labels: part ID / instance number</p>'
                       '<p>~ marks cut dimensions rounded up to 1/16 in.</p>'
                       '<button onclick="window.print()">Print</button>'
-                      f'<svg xmlns="http://www.w3.org/2000/svg" width="{width * factor}" '
-                      f'height="{length * factor}">{"".join(svg)}</svg>'
+                      f'<svg xmlns="http://www.w3.org/2000/svg" width="{view_width * factor}" '
+                      f'height="{view_length * factor}">{"".join(svg)}</svg>'
                       f'<pre>{escape(chr(10).join(lines))}</pre>'
                       '<h2>Cutting outlines (not to scale)</h2>' + "".join(cutting_outlines) +
                       '<script>window.addEventListener("load",()=>window.print());</script></body></html>')

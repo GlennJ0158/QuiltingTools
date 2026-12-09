@@ -106,7 +106,9 @@ SCREEN_HELP = {
                     "triangles require three equal sides; bounding-box height is calculated from width."),
     "Block Sketch": ("Arrange each part instance.", "Choose a part instance, enter its unscaled base "
                      "position, rotation and mirror setting, or select an instance with its numbered "
-                     "button and drag it. Release previews alignment. Switch instances to stage multiple "
+                     "button and drag it. New instances appear in the tray to the right until positioned. "
+                     "Use the right sidebar for instance selection, placement controls, status and actions. "
+                     "Release previews alignment. Switch instances to stage multiple "
                      "changes, then Save Changes commits them together. Print Sketch includes staged edits. "
                      "Positions snap to a 1/8-inch unscaled grid or nearby part edges; exact shape "
                      "dimensions are retained. The grid scales with the block. Grid Size defaults to Auto, "

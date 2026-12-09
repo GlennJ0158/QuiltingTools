@@ -140,8 +140,10 @@ class BlockUITests(unittest.TestCase):
                               and w.find_withtag("placement"))
                 self.assertTrue(canvas.find_withtag("placement"))
                 self.click(sketch, "1")
-                placement_form = next(w for w in sketch.winfo_children()
+                placement_form = next(w for w in descendants(sketch)
                                       if isinstance(w, Form) and "Rotation" in w.variables)
+                placement_form.variables["PositionX"].set("0")
+                placement_form.variables["PositionY"].set("0")
                 placement_form.variables["Mirror"].set("Yes")
                 self.click(sketch, "Save Changes")
                 self.assertTrue(self.db.block_placements(block_id)[0]["Mirrored"])
@@ -250,17 +252,23 @@ class BlockUITests(unittest.TestCase):
         form.assign(part_entry())
         self.click(window, "Add")
         self.click(window, "Close")
+        self.assertTrue(all(placement["X"] > 10_000_000 for placement in self.db.block_placements(block_id)))
         self.click(self.app.block_page, "Sketch")
         window = self.app.dialogs[-1]
         for widget in descendants(window):
             if isinstance(widget, (ttk.Button, ttk.Entry, tk.Canvas)):
                 self.assertTrue(all(self.db.help_pair(*widget.help_key())), str(widget))
-        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form = next(child for child in descendants(window) if isinstance(child, Form)
+                    and "Placement" in child.variables)
         choice = form.widgets["Placement"].cget("values")[1]
         form.variables["Placement"].set(choice)
         form.widgets["Placement"].event_generate("<<ComboboxSelected>>")
         self.root.update()
         form.variables["PositionX"].set("5")
+        form.variables["PositionY"].set("0")
+        self.click(window, "1")
+        form.variables["PositionX"].set("0")
+        form.variables["PositionY"].set("0")
         self.click(window, "Save Changes")
         self.click(window, "Close")
         self.click(self.app.block_page, "Approve")
@@ -381,10 +389,15 @@ class BlockUITests(unittest.TestCase):
         self.click(parts_window, "Close")
         self.click(self.app.template_page, "Sketch")
         sketch = self.app.dialogs[-1]
-        form = next(child for child in sketch.winfo_children() if isinstance(child, Form))
+        form = next(child for child in descendants(sketch) if isinstance(child, Form)
+                    and "Placement" in child.variables)
         form.variables["Placement"].set(form.widgets["Placement"].cget("values")[1])
         form.widgets["Placement"].event_generate("<<ComboboxSelected>>")
         form.variables["PositionX"].set("5")
+        form.variables["PositionY"].set("0")
+        self.click(sketch, "1")
+        form.variables["PositionX"].set("0")
+        form.variables["PositionY"].set("0")
         self.click(sketch, "Save Changes")
         self.click(sketch, "Close")
         self.click(self.app.template_page, "Parts")
@@ -1078,7 +1091,8 @@ class BlockUITests(unittest.TestCase):
         self.app.refresh_blocks(block_id)
         self.click(self.app.block_page, "Sketch")
         window = self.app.dialogs[-1]
-        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form = next(child for child in descendants(window) if isinstance(child, Form)
+                    and "Placement" in child.variables)
         self.click(window, "1")
         form.variables["PositionX"].set("5")
         self.click(window, "2")
@@ -1112,7 +1126,8 @@ class BlockUITests(unittest.TestCase):
         self.app.refresh_blocks(block_id)
         self.click(self.app.block_page, "Sketch")
         window = self.app.dialogs[-1]
-        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form = next(child for child in descendants(window) if isinstance(child, Form)
+                    and "Placement" in child.variables)
         self.click(window, "1")
         form.variables["PositionX"].set("invalid")
         self.click(window, "2")
@@ -1170,7 +1185,8 @@ class BlockUITests(unittest.TestCase):
         self.app.refresh_blocks(block_id)
         self.click(self.app.block_page, "Sketch")
         window = self.app.dialogs[-1]
-        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form = next(child for child in descendants(window) if isinstance(child, Form)
+                    and "Placement" in child.variables)
         self.click(window, "2")
         form.variables["PositionY"].set("2.06")
         self.click(window, "3")
@@ -1184,7 +1200,8 @@ class BlockUITests(unittest.TestCase):
         self.assertFalse(self.confirm.called)
         self.click(self.app.block_page, "Sketch")
         window = self.app.dialogs[-1]
-        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form = next(child for child in descendants(window) if isinstance(child, Form)
+                    and "Placement" in child.variables)
         self.click(window, "2")
         self.assertEqual(form.variables["PositionY"].get(), "2.03")
         self.errors.assert_not_called()
@@ -1197,7 +1214,7 @@ class BlockUITests(unittest.TestCase):
         window = self.app.dialogs[-1]
         window.deiconify()
         self.root.update()
-        form = next(w for w in window.winfo_children() if isinstance(w, Form) and "Placement" in w.variables)
+        form = next(w for w in descendants(window) if isinstance(w, Form) and "Placement" in w.variables)
         settings = next(w for w in window.winfo_children() if isinstance(w, Form) and "GridSize" in w.variables)
         legend = next(w for w in window.winfo_children() if isinstance(w, ttk.Label) and "Grid:" in w.cget("text"))
         self.assertIn("Grid: 1 in;", legend.cget("text"))
@@ -1285,6 +1302,54 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(tuple(button.cget("text") for button in buttons),
                          ("Full Screen", "Partial Screen", "Screen Help"))
 
+    def test_sketch_shows_new_instances_in_right_tray_with_controls_in_sidebar(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(NumberInBlock="2"), unplaced=True)
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        outline = canvas.coords(canvas.find_withtag("block-outline")[0])
+        placements = self.db.block_placements(block_id)
+        first = placements[0]
+        polygon = next(item for item in canvas.find_withtag(f"placement-{first['ID']}")
+                       if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
+        self.assertGreater(canvas.bbox(polygon)[0], outline[2])
+        self.assertTrue(canvas.find_withtag("tray-divider"))
+        path = Path(self.temp.name) / "tray.html"
+        with patch("quilting.block_ui.filedialog.asksaveasfilename", return_value=str(path)), \
+                patch("quilting.block_ui.webbrowser.open", return_value=True):
+            self.click(window, "Print Sketch")
+        self.assertIn('stroke-dasharray="4,4"', path.read_text())
+        self.assertIn("Parts extend outside the block.", path.read_text())
+
+        sidebar = next(w for w in canvas.master.winfo_children() if isinstance(w, ttk.Frame))
+        form = next(w for w in descendants(window) if isinstance(w, Form) and "Placement" in w.variables)
+        self.assertIs(form.master, sidebar)
+        self.assertGreater(form.winfo_rootx(), canvas.winfo_rootx())
+        for label in ("Save Changes", "Print Sketch", "Close"):
+            button = next(w for w in descendants(window)
+                          if isinstance(w, ttk.Button) and w.cget("text") == label)
+            self.assertGreater(button.winfo_rootx(), canvas.winfo_rootx())
+
+        self.click(window, "1")
+        polygon = next(item for item in canvas.find_withtag(f"placement-{first['ID']}")
+                       if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
+        left, top, right, bottom = canvas.bbox(polygon)
+        target_x = round(outline[0] + (outline[2] - outline[0]) / 4)
+        target_y = round(outline[1] + (outline[3] - outline[1]) / 2)
+        start_x, start_y = (left + right) // 2, (top + bottom) // 2
+        canvas.event_generate("<ButtonPress-1>", x=start_x, y=start_y, when="now")
+        canvas.event_generate("<B1-Motion>", state=0x100, x=target_x, y=target_y, when="now")
+        canvas.event_generate("<ButtonRelease-1>", x=target_x, y=target_y, when="now")
+        self.root.update()
+        self.click(window, "Save Changes")
+        self.assertLess(self.db.block_placements(block_id)[0]["X"], 10_000_000)
+        self.errors.assert_not_called()
+
     def test_dragging_equilateral_snaps_to_eighth_inch(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(
@@ -1339,7 +1404,8 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(self.confirm.call_count, 1)
         self.assertFalse(self.db.block_parts(block_id)[1]["Applique"])
         self.click(window, "3")
-        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form = next(child for child in descendants(window) if isinstance(child, Form)
+                    and "Placement" in child.variables)
         form.variables["PositionX"].set("4")
         form.variables["PositionY"].set("2")
         self.click(window, "Save Changes")
@@ -1357,7 +1423,8 @@ class BlockUITests(unittest.TestCase):
         self.app.refresh_blocks(block_id)
         self.click(self.app.block_page, "Sketch")
         window = self.app.dialogs[-1]
-        form = next(child for child in window.winfo_children() if isinstance(child, Form))
+        form = next(child for child in descendants(window) if isinstance(child, Form)
+                    and "Placement" in child.variables)
         self.click(window, "1")
         form.variables["PositionX"].set("5")
         self.click(window, "2")
@@ -1424,7 +1491,7 @@ class BlockUITests(unittest.TestCase):
         window.geometry("800x500+10+10")
         self.root.update()
         canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
-        form = next(w for w in window.winfo_children() if isinstance(w, Form) and "Placement" in w.variables)
+        form = next(w for w in descendants(window) if isinstance(w, Form) and "Placement" in w.variables)
         self.click(window, "1")
         form.variables["Rotation"].set("180")
         original_geometry = window.geometry()
@@ -1433,7 +1500,8 @@ class BlockUITests(unittest.TestCase):
                     and ("Parts do not completely cover" in w.cget("text")
                          or "Cut outline bounding size" in w.cget("text"))]
         self.assertEqual(len(messages), 2)
-        self.assertEqual(messages[0].winfo_rooty(), messages[1].winfo_rooty())
+        self.assertEqual(messages[0].winfo_rootx(), messages[1].winfo_rootx())
+        self.assertLess(messages[0].winfo_rooty(), messages[1].winfo_rooty())
         self.click(window, "Full Screen")
         expanded_bounds = canvas.coords(canvas.find_withtag("block-outline")[0])
         old_width, old_height = original_bounds[2] - original_bounds[0], original_bounds[3] - original_bounds[1]
@@ -1464,7 +1532,7 @@ class BlockUITests(unittest.TestCase):
         window.deiconify()
         window.geometry("800x500+10+10")
         self.root.update()
-        form = next(w for w in window.winfo_children() if isinstance(w, Form) and "Placement" in w.variables)
+        form = next(w for w in descendants(window) if isinstance(w, Form) and "Placement" in w.variables)
         self.click(window, "1")
         form.variables["PositionX"].set("2")
         self.click(window, "Full Screen")
