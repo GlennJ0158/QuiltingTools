@@ -113,11 +113,12 @@ def configure_button_style(style):
             ]}),
         ]}),
     ])
-    style.configure("TButton", background="#c8e6c9", foreground="#172b17",
+    style.configure("TButton", background="#9fd9a6", foreground="#172b17",
                     focuscolor="#172b17", focusthickness=1, padding=(3, 2))
     style.map("TButton",
-              background=[("disabled", "#f5c6c6"), ("pressed", "#93c999"), ("active", "#b4dcb8")],
-              foreground=[("disabled", "#663a3a"), ("!disabled", "#172b17")],
+              background=[("disabled", "#f2a4ad"), ("pressed", "!disabled", "#78be82"),
+                          ("active", "!disabled", "#8dce95"), ("!disabled", "#9fd9a6")],
+              foreground=[("disabled", "#542028"), ("!disabled", "#172b17")],
               relief=[("disabled", "flat"), ("pressed", "!disabled", "sunken"), ("!disabled", "raised")])
 
 

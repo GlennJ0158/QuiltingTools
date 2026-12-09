@@ -91,20 +91,20 @@ class ScreenTests(unittest.TestCase):
         style = ttk.Style(self.root)
         button = self.app.update_button
         self.assertTrue(button.instate(["disabled"]))
-        self.assertEqual(style.lookup("TButton", "background", button.state()), "#f5c6c6")
+        self.assertEqual(style.lookup("TButton", "background", button.state()), "#f2a4ad")
         self.assertEqual(str(style.lookup("TButton", "relief", button.state())), "flat")
 
         piece_id = self.add_piece()
         self.app.load_piece(piece_id)
         self.assertFalse(button.instate(["disabled"]))
-        self.assertEqual(style.lookup("TButton", "background", button.state()), "#c8e6c9")
+        self.assertEqual(style.lookup("TButton", "background", button.state()), "#9fd9a6")
         self.app.clear_details()
-        self.assertEqual(style.lookup("TButton", "background", button.state()), "#f5c6c6")
+        self.assertEqual(style.lookup("TButton", "background", button.state()), "#f2a4ad")
 
         direct_button = ttk.Button(self.root, text="1")
-        self.assertEqual(style.lookup("TButton", "background", direct_button.state()), "#c8e6c9")
+        self.assertEqual(style.lookup("TButton", "background", direct_button.state()), "#9fd9a6")
         direct_button.state(["disabled", "active", "pressed"])
-        self.assertEqual(style.lookup("TButton", "background", direct_button.state()), "#f5c6c6")
+        self.assertEqual(style.lookup("TButton", "background", direct_button.state()), "#f2a4ad")
 
     def test_button_style_works_with_available_themes_without_switching_them(self):
         style = ttk.Style(self.root)
@@ -115,9 +115,11 @@ class ScreenTests(unittest.TestCase):
                 configure_button_style(style)
                 self.assertEqual(style.theme_use(), theme)
                 self.assertEqual(style.layout("TButton")[0][0], "QuiltingButton.border")
-                self.assertEqual(style.lookup("TButton", "background", ("disabled", "active")), "#f5c6c6")
-                self.assertEqual(style.lookup("TButton", "background", ("active",)), "#b4dcb8")
-                self.assertEqual(style.lookup("TButton", "background", ("pressed",)), "#93c999")
+                self.assertEqual(style.lookup("TButton", "background", ()), "#9fd9a6")
+                self.assertEqual(style.lookup("TButton", "background", ("focus",)), "#9fd9a6")
+                self.assertEqual(style.lookup("TButton", "background", ("disabled", "active", "pressed")), "#f2a4ad")
+                self.assertEqual(style.lookup("TButton", "background", ("active",)), "#8dce95")
+                self.assertEqual(style.lookup("TButton", "background", ("pressed",)), "#78be82")
 
     def test_quilt_buttons_support_right_click_and_fields_support_f1(self):
         self.app.show_screen("Quilt")

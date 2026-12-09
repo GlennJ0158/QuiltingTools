@@ -39,7 +39,9 @@ the screen-navigation buttons. They open at the top-left of the first list on
 the current screen (or the screen's top-left when it has no list). Close or
 cancel a dialog, or use its save-and-return action, before choosing another
 application screen. Switching screens resets unsaved entry forms.
-Application buttons are light green when enabled and light red when disabled;
+Application buttons remain green when enabled and pink when disabled, even
+when not hovered; hover and press use darker shades of green. Button states
+update automatically;
 some enabled actions still check the current selection or fields when clicked.
 Operating-system dialogs and browser print controls use their own appearance.
 Saved inventory,
