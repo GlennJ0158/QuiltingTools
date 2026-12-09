@@ -1254,6 +1254,37 @@ class BlockUITests(unittest.TestCase):
             spacings.append(spacing)
         self.assertGreater(spacings[0], spacings[1])
 
+    def test_sketch_emphasizes_nominal_inch_grid_lines_and_orders_screen_buttons(self):
+        scale = 0.8
+        block_id = self.db.add_block(block(Scale="80"))
+        self.db.save_block_part(block_id, 1, part(NumberInBlock="1"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("grid-major"))
+        major_lines = canvas.find_withtag("grid-major")
+        vertical = [item for item in major_lines if canvas.coords(item)[0] == canvas.coords(item)[2]]
+        horizontal = [item for item in major_lines if canvas.coords(item)[1] == canvas.coords(item)[3]]
+        factor = min((max(canvas.winfo_width(), 100) - 30) / 8,
+                     (max(canvas.winfo_height(), 100) - 30) / 8)
+        self.assertEqual(len(vertical), 11)
+        self.assertEqual(len(horizontal), 11)
+        for inch, item in enumerate(vertical):
+            self.assertAlmostEqual(canvas.coords(item)[0], 15 + inch * scale * factor)
+            self.assertEqual(canvas.itemcget(item, "fill"), "black")
+            self.assertEqual(float(canvas.itemcget(item, "width")), 2)
+        for inch, item in enumerate(horizontal):
+            self.assertAlmostEqual(canvas.coords(item)[1], 15 + inch * scale * factor)
+            self.assertEqual(canvas.itemcget(item, "fill"), "black")
+            self.assertEqual(float(canvas.itemcget(item, "width")), 2)
+
+        buttons = window.nav.buttons["Screen Help"].master.pack_slaves()
+        self.assertEqual(tuple(button.cget("text") for button in buttons),
+                         ("Full Screen", "Partial Screen", "Screen Help"))
+
     def test_dragging_equilateral_snaps_to_eighth_inch(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(

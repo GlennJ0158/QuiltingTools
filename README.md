@@ -379,11 +379,12 @@ determine a 1-, 1/2-, 1/4-, or 1/8-inch grid. **Snap Size** independently defaul
 to 1/8 inch. Both have manual choices and last for the current sketch session;
 the legend shows the active sizes and the actual spacing of visible lines.
 Dimensions are unscaled and the grid scales with the block. All four block edges
-are exact snap targets. Visible grid lines may be thinned without changing snap
-precision. Positions snap by the bounding-box
-origin or to a nearby part edge, including diagonal edges; edge joins can fall
-between grid lines. Shapes retain their full stored dimensions and may be rotated
-without requiring every corner to fall on the grid. Drops outside the block,
+are exact snap targets. Whole-inch lines are emphasized in both directions;
+intermediate grid lines may be thinned without changing snap precision. Positions
+snap by the bounding-box origin or to a nearby part edge, including diagonal
+edges; edge joins can fall between grid lines. Shapes retain their full stored
+dimensions and may be rotated without requiring every corner to fall on the
+grid. Drops outside the block,
 overlapping base pieces, or unsupported applique are rejected. If a non-applique
 part is dropped over another without a nearby
 aligned edge, the editor can change its shared Applique setting; declining
