@@ -398,7 +398,7 @@ class BlockScreenMixin:
         form = Form(window, PART_ENTRY_FIELDS, columns=3, style="Entry.TFrame",
                     database=self.db, dropdown_scope="Block Parts")
         form.labels["MinimumColorValue"].configure(text="Min Color Val")
-        form.labels["MaximumColorValue"].configure(text="Max Color Val")
+        form.labels["MaximumColorValue"].configure(text="Max Color Value")
         form.labels["BoundingWidth"].configure(text="Bounding Width (in)")
         form.labels["BoundingHeight"].configure(text="Bounding Height (in)")
 

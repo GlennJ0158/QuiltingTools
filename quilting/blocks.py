@@ -33,9 +33,13 @@ PART_FIELDS = (
     Field("Applique", "choice", choices=("No", "Yes"), default="No", width=6),
 )
 PART_ENTRY_FIELDS = (
-    *PART_FIELDS,
+    *(next(field for field in PART_FIELDS if field.name == name) for name in (
+        "PartName", "Shape", "NumberInBlock", "PartColor", "MinimumColorValue", "MaximumColorValue")),
     Field("DimensionEntry", "choice", choices=("Side Dimensions", "Bounding Box"), default="Side Dimensions"),
+    *(next(field for field in PART_FIELDS if field.name == name) for name in ("PartWidth", "PartLength")),
     Field("BoundingWidth", width=8), Field("BoundingHeight", width=8),
+    *(next(field for field in PART_FIELDS if field.name == name) for name in (
+        "Diameter", "SideA", "SideB", "SideC", "Applique")),
 )
 BLOCK_COLUMNS = ("ID", "BlockName", "FinishedWidth", "FinishedLength", "Scale", "Status", "Revision")
 BLOCK_FILTER_FIELDS = (Field("BlockName"), Field("Status", "choice", choices=("", "Draft", "Approved")))

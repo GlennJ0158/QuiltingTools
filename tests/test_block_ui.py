@@ -65,6 +65,19 @@ class BlockUITests(unittest.TestCase):
                 self.click(page, "Parts")
                 window = self.app.dialogs[-1]
                 form = next(w for w in window.winfo_children() if isinstance(w, Form))
+                rows = (("PartName", "Shape", "NumberInBlock"),
+                        ("PartColor", "MinimumColorValue", "MaximumColorValue"),
+                        ("DimensionEntry", "PartWidth", "PartLength"),
+                        ("BoundingWidth", "BoundingHeight", "Diameter"),
+                        ("SideA", "SideB", "SideC"),
+                        ("Applique",))
+                for row_index, names in enumerate(rows):
+                    for column_index, name in enumerate(names):
+                        with self.subTest(screen=screen, field=name):
+                            label = form.labels[name].grid_info()
+                            widget = form.widgets[name].grid_info()
+                            self.assertEqual((label["row"], label["column"]), (row_index, column_index * 2))
+                            self.assertEqual((widget["row"], widget["column"]), (row_index, column_index * 2 + 1))
                 form.assign(part_entry(Shape="Right Triangle", PartWidth="", PartLength=""))
                 form.variables["DimensionEntry"].set("Bounding Box")
                 form.variables["BoundingWidth"].set("4")
@@ -504,7 +517,7 @@ class BlockUITests(unittest.TestCase):
         window = self.app.dialogs[-1]
         form = next(child for child in window.winfo_children() if isinstance(child, Form))
         self.assertEqual(form.labels["MinimumColorValue"].cget("text"), "Min Color Val")
-        self.assertEqual(form.labels["MaximumColorValue"].cget("text"), "Max Color Val")
+        self.assertEqual(form.labels["MaximumColorValue"].cget("text"), "Max Color Value")
         minimum = form.labels["MinimumColorValue"].grid_info()
         maximum = form.labels["MaximumColorValue"].grid_info()
         self.assertEqual(minimum["row"], maximum["row"])
