@@ -5,7 +5,8 @@ from contextlib import closing
 from pathlib import Path
 
 from quilting.blocks import (
-    SKETCH_GRID_STEP, align_placement, automatic_grid_step, cutting_shape, finished_shape, parse_part, part_bounding_box,
+    SKETCH_GRID_STEP, align_placement, automatic_grid_step, cutting_shape, finished_shape, fit_linear_polygon,
+    parse_part, part_bounding_box,
     part_from_bounding_box, placed_shape, validate_layout,
 )
 from quilting.block_templates import BLOCK_TEMPLATES
@@ -22,7 +23,8 @@ def block(**overrides):
 def part(**overrides):
     return {"PartName": "Panel", "Shape": "Rectangle", "PartColor": "Red", "NumberInBlock": "2",
             "PartWidth": "5", "PartLength": "10", "SideA": "", "SideB": "", "SideC": "",
-            "Diameter": "", "MinimumColorValue": "", "MaximumColorValue": "", "Applique": "No", **overrides}
+            "Diameter": "", "MinimumColorValue": "", "MaximumColorValue": "", "Applique": "No",
+            "SlantOffset": "", **overrides}
 
 
 class BlockTests(unittest.TestCase):
@@ -34,6 +36,56 @@ class BlockTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
         self.temp.cleanup()
+
+    def test_parallelogram_dimensions_geometry_validation_and_mirroring(self):
+        source = part(Shape="Parallelogram", NumberInBlock="1",
+                      PartWidth="3", PartLength="2", SlantOffset="1")
+        parsed = parse_part(source)
+        self.assertEqual(part_bounding_box(parsed), ("4", "2"))
+        self.assertAlmostEqual(finished_shape(parsed).area, 6)
+        self.assertGreater(cutting_shape(parsed, 1, 250_000).area, 6)
+        boxed = parse_part(part_from_bounding_box({**source, "BoundingWidth": "4", "BoundingHeight": "2"}))
+        self.assertEqual(boxed, parsed)
+        placement = {"X": 0, "Y": 0, "Rotation": 0, "Mirrored": False}
+        normal = placed_shape(parsed, placement)
+        mirrored = placed_shape(parsed, {**placement, "Mirrored": True})
+        self.assertEqual(normal.bounds, mirrored.bounds)
+        self.assertGreater(normal.symmetric_difference(mirrored).area, 0)
+        for mode, value in (("side", "0"), ("side", "00.00"), ("box", "0")):
+            with self.subTest(mode=mode, value=value), self.assertRaises(FieldError) as error:
+                if mode == "side":
+                    parse_part({**source, "SlantOffset": value})
+                else:
+                    part_from_bounding_box({**source, "BoundingWidth": "4", "BoundingHeight": "2",
+                                            "SlantOffset": value})
+            self.assertIn("Square or Rectangle", self.db.error_message(error.exception))
+        with self.assertRaises(FieldError) as error:
+            part_from_bounding_box({**source, "BoundingWidth": "1", "BoundingHeight": "2"})
+        self.assertIn("less than Bounding Width", self.db.error_message(error.exception))
+        for rotation in (0, 45, 90, 270):
+            for mirror in (False, True):
+                position = {"X": 4_000_000, "Y": 4_000_000, "Rotation": rotation, "Mirrored": mirror}
+                shape = placed_shape(parsed, position)
+                recovered, recovered_position = fit_linear_polygon(shape, parsed, position)
+                self.assertEqual(recovered["Shape"], "Parallelogram")
+                self.assertLess(shape.symmetric_difference(placed_shape(recovered, recovered_position)).area, 1e-5)
+
+    def test_version_20_upgrade_preserves_parts_and_adds_parallelogram(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        original = self.db.block_parts(block_id)
+        with self.db.connection:
+            self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
+            self.db.connection.execute("DELETE FROM Dropdown WHERE TableName='Block Parts' "
+                                       "AND FieldName='Shape' AND ListItem='Parallelogram'")
+            self.db.connection.execute("PRAGMA user_version=20")
+        self.db.close()
+        with self.assertRaises(UpgradeRequired):
+            Database(self.path)
+        self.db = Database(self.path, upgrade=True)
+        self.assertTrue(self.db.upgrade_backup.exists())
+        self.assertEqual(self.db.block_parts(block_id), original)
+        self.assertIn("Parallelogram", self.db.dropdown_choices("Shape", "Block Parts"))
 
     def test_bounding_box_calculates_dimensions_and_retains_precision(self):
         cases = (
@@ -231,6 +283,7 @@ class BlockTests(unittest.TestCase):
             connection.execute("DROP TABLE TemplateSetMember")
             connection.execute("DROP TABLE TemplateSet")
             connection.execute("DROP TABLE BlockTemplate")
+            connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
             connection.execute("PRAGMA user_version=17")
             connection.commit()
@@ -247,6 +300,7 @@ class BlockTests(unittest.TestCase):
         self.db.close()
         connection = sqlite3.connect(self.path)
         try:
+            connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
             connection.execute("PRAGMA user_version=19")
             connection.commit()
@@ -470,6 +524,7 @@ class BlockTests(unittest.TestCase):
         with self.db.connection:
             self.db.connection.execute("DROP TABLE PlacementFabricGroup")
             self.db.connection.execute("DROP TABLE BlockFabricRule")
+            self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
             self.db.connection.execute("PRAGMA user_version=16")
         self.db.close()

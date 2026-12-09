@@ -71,7 +71,7 @@ class BlockUITests(unittest.TestCase):
                         ("DimensionEntry", "PartWidth", "PartLength"),
                         ("BoundingWidth", "BoundingHeight", "Diameter"),
                         ("SideA", "SideB", "SideC"),
-                        ("Applique",))
+                        ("Applique", "SlantOffset"))
                 for row_index, names in enumerate(rows):
                     for column_index, name in enumerate(names):
                         with self.subTest(screen=screen, field=name):
@@ -100,6 +100,52 @@ class BlockUITests(unittest.TestCase):
                 self.assertEqual(self.db.block_parts(block_id)[0]["SideC"], saved["SideC"])
                 self.assertEqual([dict(p) for p in self.db.block_placements(block_id)], before)
                 self.click(window, "Close")
+        self.errors.assert_not_called()
+
+    def test_parallelogram_entry_in_both_part_editors(self):
+        for screen in ("QuiltBlock", "Block Template"):
+            with self.subTest(screen=screen):
+                self.app.show_screen(screen)
+                block_id = (self.db.add_block(block()) if screen == "QuiltBlock"
+                            else self.db.add_template(block(BlockName="Slant template")))
+                self.app.open_parts(block_id)
+                window = self.app.dialogs[-1]
+                form = next(w for w in window.winfo_children() if isinstance(w, Form))
+                form.assign(part_entry(Shape="Parallelogram", NumberInBlock="1",
+                                       PartWidth="3", PartLength="2", SlantOffset="0"))
+                self.click(window, "Add")
+                self.assertIn("Square or Rectangle", self.errors.call_args.args[1])
+                self.errors.reset_mock()
+                form.variables["SlantOffset"].set("1")
+                self.click(window, "Add")
+                saved = self.db.block_parts(block_id)[0]
+                self.assertEqual((saved["PartWidth"], saved["PartLength"], saved["SlantOffset"]),
+                                 (3_000_000, 2_000_000, 1_000_000))
+                listing = next(w for w in window.winfo_children() if isinstance(w, RecordList))
+                listing.tree.selection_set(str(saved["ID"]))
+                self.root.update()
+                self.assertEqual(form.variables["SlantOffset"].get(), "1")
+                form.variables["DimensionEntry"].set("Bounding Box")
+                form.variables["BoundingWidth"].set("4")
+                form.variables["BoundingHeight"].set("2")
+                form.variables["SlantOffset"].set("1")
+                self.assertEqual(form.variables["PartWidth"].get(), "3")
+                self.assertEqual(form.variables["PartLength"].get(), "2")
+                self.click(window, "Update")
+                self.assertEqual(self.db.block_parts(block_id)[0]["SlantOffset"], 1_000_000)
+                self.click(window, "Close")
+                self.app.open_block_sketch(block_id)
+                sketch = self.app.dialogs[-1]
+                canvas = next(w for w in descendants(sketch) if isinstance(w, tk.Canvas)
+                              and w.find_withtag("placement"))
+                self.assertTrue(canvas.find_withtag("placement"))
+                self.click(sketch, "1")
+                placement_form = next(w for w in sketch.winfo_children()
+                                      if isinstance(w, Form) and "Rotation" in w.variables)
+                placement_form.variables["Mirror"].set("Yes")
+                self.click(sketch, "Save Changes")
+                self.assertTrue(self.db.block_placements(block_id)[0]["Mirrored"])
+                self.click(sketch, "Close")
         self.errors.assert_not_called()
 
     def test_equilateral_part_entry_and_impossible_triangle_message(self):
@@ -577,7 +623,7 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(listing.tree.heading("MinimumColorValue")["text"], "Min Col Val")
         self.assertEqual(listing.tree.heading("MaximumColorValue")["text"], "Max Col Val")
         numeric = {"ID", "MinimumColorValue", "MaximumColorValue", "SideA", "SideB", "SideC",
-                   "Diameter", "PartWidth", "PartLength", "NumberInBlock"}
+                   "Diameter", "PartWidth", "PartLength", "SlantOffset", "NumberInBlock"}
         for column in listing.columns:
             expected = "e" if column in numeric else "w"
             self.assertEqual(listing.tree.heading(column)["anchor"], expected)

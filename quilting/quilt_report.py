@@ -20,7 +20,8 @@ def cutting_list_description(plan, mode):
     def add(item, count, source=None):
         block, part = parts[item["part_id"]]
         scale = Decimal(block["Scale"]) / 100
-        fields = (("PartWidth", "PartLength") if part["Shape"] in ("Rectangle", "Square")
+        fields = (("PartWidth", "PartLength", "SlantOffset") if part["Shape"] == "Parallelogram"
+                  else ("PartWidth", "PartLength") if part["Shape"] in ("Rectangle", "Square")
                   else ("SideA", "SideB", "SideC") if "Triangle" in part["Shape"]
                   else ("Diameter",))
         dimensions = tuple(Decimal(part[field]) * scale for field in fields)
@@ -62,7 +63,10 @@ def cutting_list_description(plan, mode):
     def append_group(group):
         part, item = group["part"], group["item"]
         labels = {"PartWidth": "width", "PartLength": "length",
-                  "SideA": "a", "SideB": "b", "SideC": "c", "Diameter": "diameter"}
+                  "SideA": "a", "SideB": "b", "SideC": "c", "Diameter": "diameter",
+                  "SlantOffset": "slant offset"}
+        if part["Shape"] == "Parallelogram":
+            labels.update(PartWidth="base", PartLength="height")
         finished = ", ".join(f"{labels[field]} {_measurement(value)}"
                              for field, value in zip(group["fields"], group["dimensions"]))
         name = f"{part['PartName']} (part ID {part['ID']}): " if mode == "By Block" else ""

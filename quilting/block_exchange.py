@@ -9,12 +9,12 @@ from .model import FieldError, display_measurement, measurement
 
 
 FORMAT = "QuiltingTools Block"
-VERSION = 2
+VERSION = 3
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_PLACEMENTS = 10000
 BLOCK_NAMES = tuple(field.name for field in BLOCK_FIELDS)
 PART_NAMES = tuple(field.name for field in PART_FIELDS)
-DIMENSIONS = ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")
+DIMENSIONS = ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter", "SlantOffset")
 
 
 def _invalid(detail):
@@ -58,7 +58,7 @@ def decode_exchange(content, choices=None):
 
 def validate_exchange(document, choices=None):
     _object(document, ("format", "version", "units", "block", "rule", "parts"), "Exchange file")
-    if document["format"] != FORMAT or type(document["version"]) is not int or document["version"] != VERSION:
+    if document["format"] != FORMAT or type(document["version"]) is not int or document["version"] not in (2, VERSION):
         _invalid("Unsupported block exchange format or version.")
     if document["units"] != "inch" or document["rule"] not in ("Legacy", "Distinct", "Grouped"):
         _invalid("The file must use inches and a supported fabric rule.")
@@ -71,7 +71,10 @@ def validate_exchange(document, choices=None):
     parts, placements, groups = [], [], {}
     for index, item in enumerate(document["parts"], 1):
         _object(item, ("values", "placements"), f"Part {index}")
-        values = _object(item["values"], PART_NAMES, f"Part {index} values")
+        names = tuple(name for name in PART_NAMES if name != "SlantOffset") if document["version"] == 2 else PART_NAMES
+        values = _object(item["values"], names, f"Part {index} values")
+        if document["version"] == 2:
+            values = {**values, "SlantOffset": ""}
         if any(not isinstance(value, str) for value in values.values()):
             _invalid(f"Part {index} fields must be text values.")
         part = parse_part(values, choices)

@@ -218,9 +218,13 @@ class TemplateScreenMixin:
             listing.column(column, width=80, anchor="w")
         for placement in parsed["placements"]:
             part = parts[placement["BlockPartID"]]
-            sizes = " / ".join(display_measurement(part[name]) for name in
-                               ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")
-                               if part[name] is not None)
+            if part["Shape"] == "Parallelogram":
+                sizes = "base / height / offset: " + " / ".join(
+                    display_measurement(part[name]) for name in ("PartWidth", "PartLength", "SlantOffset"))
+            else:
+                sizes = " / ".join(display_measurement(part[name]) for name in
+                                   ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")
+                                   if part[name] is not None)
             listing.insert("", "end", values=(f"{part['ID']}/{placement['Instance']}",
                            part["PartName"], part["Shape"], part["PartColor"],
                            part["MinimumColorValue"] or "", part["MaximumColorValue"] or "", sizes,

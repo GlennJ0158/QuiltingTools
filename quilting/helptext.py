@@ -97,6 +97,8 @@ SCREEN_HELP = {
                     "finished dimensions, color, applique setting and number per block. Applique parts "
                     "are layered above and must be fully supported by base parts. Triangle a is the horizontal base; "
                     "b and c meet its left and right ends. Circles and semicircles use diameter. "
+                    "Parallelograms use base width, perpendicular height and a positive horizontal slant offset; "
+                    "use Square or Rectangle for zero offset. Mirror reverses the slant. "
                     "The list rounds sizes up to 1/8 inch for display only. Fabric Rules edits "
                     "the block's placement grouping. Optional Bounding Box entry calculates triangle "
                     "sides or diameter from finished, unscaled width and height before rotation, without "
@@ -399,6 +401,9 @@ FIELD_HELP = {
                        "Bounding Box calculates sizes from finished, unscaled width and height before "
                        "rotation and without seam allowance. Changing modes clears all sizing fields. "
                        "Saved parts reopen in Side Dimensions mode."),
+    "SlantOffset": ("Enter the parallelogram's horizontal slant offset.", "Use a positive horizontal "
+                    "offset from one base to the other. Zero requires a Square or Rectangle. In Bounding "
+                    "Box mode the offset must be less than the bounding width; base width is the difference."),
     "BoundingWidth": ("Finished bounding-box width in inches.", "Triangle width is the horizontal base. "
                       "Circle width is its diameter; semicircle width is its straight edge. Enter a "
                       "positive decimal or fraction. Calculated sides retain millionth-inch precision."),
@@ -702,12 +707,13 @@ SCREEN_FIELDS = {
 SCREEN_COLUMNS = {
     "Block Template": tuple(dict.fromkeys((*BLOCK_COLUMNS, "PartName", "Shape", "PartColor",
                                             "MinimumColorValue", "MaximumColorValue", "Applique", "SideA", "SideB",
-                                            "SideC", "Diameter", "PartWidth", "PartLength", "NumberInBlock"))),
+                                            "SideC", "Diameter", "PartWidth", "PartLength", "SlantOffset",
+                                            "NumberInBlock"))),
     "Eligible Fabrics": ("ID", "FabricName", "Color", "ColorValue", "UsableWidth", "UsableLength",
                          "Assigned", "Eligibility"),
     "QuiltBlock": BLOCK_COLUMNS,
     "Block Parts": ("ID", "PartName", "Shape", "PartColor", "MinimumColorValue", "MaximumColorValue",
-                    "Applique", "SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength",
+                    "Applique", "SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength", "SlantOffset",
                     "NumberInBlock"),
     "ErrorMessage": ERROR_COLUMNS,
     "Fabric": LIST_COLUMNS,

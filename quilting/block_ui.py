@@ -32,7 +32,7 @@ def display_part_measurement(value):
     return display_fractional_measurement(((value + eighth - 1) // eighth) * eighth)
 
 
-PART_MEASUREMENTS = ("SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength")
+PART_MEASUREMENTS = ("SideA", "SideB", "SideC", "Diameter", "PartWidth", "PartLength", "SlantOffset")
 PART_LIST_COLUMNS = ("ID", "PartName", "Shape", "PartColor", "MinimumColorValue", "MaximumColorValue",
                      "Applique", *PART_MEASUREMENTS, "NumberInBlock")
 PART_NUMERIC_COLUMNS = frozenset(("ID", "MinimumColorValue", "MaximumColorValue",
@@ -432,11 +432,15 @@ class BlockScreenMixin:
                     previous_mode = mode
                     values = form.values()
                 bounding = mode == "Bounding Box"
-                needed = (("PartWidth", "PartLength") if shape in ("Rectangle", "Square") else
+                needed = (("PartWidth", "PartLength", "SlantOffset") if shape == "Parallelogram" else
+                          ("PartWidth", "PartLength") if shape in ("Rectangle", "Square") else
                           ("SideA", "SideB", "SideC") if "Triangle" in shape else
                           ("Diameter",) if shape in ("Circle", "Semicircle") else ())
+                form.labels["PartWidth"].configure(text="Base Width" if shape == "Parallelogram" else "Part Width")
+                form.labels["PartLength"].configure(text="Height" if shape == "Parallelogram" else "Part Length")
                 for name in PART_MEASUREMENTS:
-                    form.widgets[name].configure(state="readonly" if bounding and name in needed else
+                    form.widgets[name].configure(state="normal" if shape == "Parallelogram" and name == "SlantOffset" else
+                                                 "readonly" if bounding and name in needed else
                                                  "normal" if not bounding and name in needed else "disabled")
                 for name in ("BoundingWidth", "BoundingHeight"):
                     form.widgets[name].configure(
@@ -456,7 +460,8 @@ class BlockScreenMixin:
                             values = form.values()
                         values = part_from_bounding_box(values)
                         for name in PART_MEASUREMENTS:
-                            form.variables[name].set(values[name])
+                            if name != "SlantOffset" or shape != "Parallelogram":
+                                form.variables[name].set(values[name])
                     part = {**values, **{name: measurement(values[name], name) for name in needed}}
                     geometry = finished_shape(part)
                     if geometry.is_empty or not geometry.is_valid or geometry.area <= 0:
@@ -475,7 +480,8 @@ class BlockScreenMixin:
                     previous_mode = mode
                     if bounding:
                         for name in PART_MEASUREMENTS:
-                            form.variables[name].set("")
+                            if name != "SlantOffset" or shape != "Parallelogram":
+                                form.variables[name].set("")
                         if shape == "Equilateral Triangle":
                             form.variables["BoundingHeight"].set("")
                     dimension_status.configure(text=f"Enter valid dimensions. {caption(error.field)}: "
@@ -543,7 +549,7 @@ class BlockScreenMixin:
                 return
             row = next(row for row in self.db.block_parts(block_id) if row["ID"] == int(selected[0]))
             values = {field.name: row[field.name] for field in PART_FIELDS}
-            for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter"):
+            for name in PART_MEASUREMENTS:
                 values[name] = display_measurement(values[name]) if values[name] is not None else ""
             values["NumberInBlock"] = str(values["NumberInBlock"])
             values["Applique"] = "Yes" if values["Applique"] else "No"
@@ -568,7 +574,8 @@ class BlockScreenMixin:
             elif values["DimensionEntry"] != "Side Dimensions":
                 raise FieldError("Choice", "DimensionEntry")
             values = {field.name: values[field.name] for field in PART_FIELDS}
-            needed = (("PartWidth", "PartLength") if values["Shape"] in ("Rectangle", "Square") else
+            needed = (("PartWidth", "PartLength", "SlantOffset") if values["Shape"] == "Parallelogram" else
+                      ("PartWidth", "PartLength") if values["Shape"] in ("Rectangle", "Square") else
                       ("SideA", "SideB", "SideC") if "Triangle" in values["Shape"] else ("Diameter",))
             for name in PART_MEASUREMENTS:
                 if name not in needed:

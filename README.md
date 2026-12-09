@@ -19,7 +19,7 @@ python QuiltingTools.py --database "/path/to/QuiltingInventory.db"
 
 The default database is `QuiltingTools/QuiltingInventory.db` in your home directory.
 Fabric and Setup show the actual database path. A new database is initialized
-automatically. Schema version 20 is the current development baseline. Upgrade
+automatically. Schema version 21 is the current development baseline. Upgrade
 code for older versions remains in place for now; the application is not yet
 deployed. Upgrades add optional fabric color values and block-part ranges and
 later database features; declining leaves the database unchanged. Close all
@@ -284,7 +284,7 @@ limits are unchanged. Approved blocks cannot be edited; select one and choose
 copy unsaved edits elsewhere, choose **Refresh**, confirm discarding them, select
 the block again, and re-enter the edits before choosing **Update**. Selecting the
 already-highlighted row does not reload it.
-Add part definitions through **Parts**: rectangle, square, right triangle,
+Add part definitions through **Parts**: rectangle, square, parallelogram, right triangle,
 isosceles triangle, equilateral triangle, circle or semicircle. Enter finished measurements and a
 count per block. Squares require equal sides. For triangles, side `a` is the
 horizontal base and `b` and `c` connect its left and right ends to the third
@@ -294,6 +294,11 @@ isosceles triangles require at least two equal sides and equilateral triangles
 require all three sides equal. Each side must be shorter than the sum of the others.
 Circles and semicircles use a diameter; the semicircle occupies the upper half
 of its diameter's circle. Choose a controlled sketch color.
+For a parallelogram enter its base width, perpendicular height, and positive
+horizontal **Slant Offset** between the two bases. Zero offset requires Square or
+Rectangle. The standard sketch shifts the second base to the right; use Mirror
+to reverse the slant. For example, base 3, height 2 and offset 1 have a 4 by 2
+inch bounding box.
 The Parts list shows all dimensions, color-value limits and Count; sizes are
 rounded up to the nearest 1/8 inch for display only. Editing and calculations use
 the actual stored values. Diameter is editable only for circles and semicircles.
@@ -309,6 +314,9 @@ millionth of an inch. Circle width is its diameter; height can be blank
 or equal to width. Semicircles require height equal to half the width. Squares
 require equal dimensions. Calculated sizes are read-only in this mode and retain
 millionth-inch precision, independent of list display rounding.
+For a parallelogram, enter bounding width, bounding height and slant offset;
+the base width is bounding width minus offset, so the offset must be smaller
+than the bounding width.
 **Side Dimensions** remains the default and supports existing side-based designs.
 Saved parts reopen in this mode. Changing modes clears all sizing fields; saving
 in Bounding Box mode uses the standard shape orientation shown in the preview.
@@ -382,21 +390,22 @@ positions remain drafts until Save Changes is selected.
 Rotation accepts whole degrees from 0 through 359; use 270 instead of -90.
 
 Width and length may scale independently for straight-sided parts when every
-transformed piece is still a supported square, rectangle, right triangle or
+transformed piece is still a supported square, rectangle, parallelogram, right triangle or
 isosceles triangle with a whole-degree rotation. A square may become a rectangle.
-For example, a rotated square can become a rhombus, which cannot currently be
-represented; such a resize is rejected without creating a block. Templates
+Some transformed shapes cannot be represented at a whole-degree rotation; such a
+resize is rejected without creating a block. Templates
 containing circles or semicircles require a single proportional scale factor;
 ovals and curved-piece editing are not supported. Each placement's fabric group
 is preserved, even if differently transformed instances require separate part
 definitions.
 
 **Export Block** saves a complete, valid selected template to a new `.qtblock`
-file; existing files are never replaced. The version 2 UTF-8 JSON exchange
+file; existing files are never replaced. The version 3 UTF-8 JSON exchange
 format uses inches and carries the name, description, dimensions, scale, seam
 allowance, part definitions including the Applique setting, placements, colors,
 value limits, rule mode and fabric groups; database IDs and inventory are not included. **Import Block**
-accepts this format or an assembled SVG of up to 5 MiB. It shows a sketch and
+accepts version 2 and 3 files or an assembled SVG of up to 5 MiB. Older releases
+cannot open version 3 files. Import shows a sketch and
 the dimensions, parts, colors, placements, and groups for review before
 creating an independent draft. Choose a unique template name; colors must exist
 in the destination's active Block Parts color list. Use Parts, Sketch and Fabric

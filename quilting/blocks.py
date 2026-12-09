@@ -11,7 +11,7 @@ from shapely.ops import nearest_points, unary_union
 
 from .model import COLOR_VALUES, Field, FieldError, UNITS_PER_INCH, display_measurement, measurement, validate_fields
 
-SHAPES = ("Rectangle", "Square", "Right Triangle", "Isosceles Triangle", "Equilateral Triangle",
+SHAPES = ("Rectangle", "Square", "Parallelogram", "Right Triangle", "Isosceles Triangle", "Equilateral Triangle",
           "Circle", "Semicircle")
 COLORS = ("Red", "Yellow", "Blue", "Green", "Orange", "Purple", "Black", "White", "Gray")
 BLOCK_FIELDS = (
@@ -31,6 +31,7 @@ PART_FIELDS = (
     Field("MinimumColorValue", "choice", choices=("", *COLOR_VALUES), width=4),
     Field("MaximumColorValue", "choice", choices=("", *COLOR_VALUES), width=4),
     Field("Applique", "choice", choices=("No", "Yes"), default="No", width=6),
+    Field("SlantOffset", width=8),
 )
 PART_ENTRY_FIELDS = (
     *(next(field for field in PART_FIELDS if field.name == name) for name in (
@@ -39,7 +40,7 @@ PART_ENTRY_FIELDS = (
     *(next(field for field in PART_FIELDS if field.name == name) for name in ("PartWidth", "PartLength")),
     Field("BoundingWidth", width=8), Field("BoundingHeight", width=8),
     *(next(field for field in PART_FIELDS if field.name == name) for name in (
-        "Diameter", "SideA", "SideB", "SideC", "Applique")),
+        "Diameter", "SideA", "SideB", "SideC", "Applique", "SlantOffset")),
 )
 BLOCK_COLUMNS = ("ID", "BlockName", "FinishedWidth", "FinishedLength", "Scale", "Status", "Revision")
 BLOCK_FILTER_FIELDS = (Field("BlockName"), Field("Status", "choice", choices=("", "Draft", "Approved")))
@@ -64,7 +65,7 @@ def parse_block(values):
 
 
 def parse_part(values, choices=None):
-    values = {**values, "Applique": values.get("Applique", "No")}
+    values = {"SlantOffset": "", **values, "Applique": values.get("Applique", "No")}
     clean = validate_fields(PART_FIELDS, values, choices)
     if not clean["Applique"]:
         clean["Applique"] = "No"
@@ -86,10 +87,13 @@ def parse_part(values, choices=None):
         raise FieldError("Choice", "NumberInBlock") from error
     clean["NumberInBlock"] = count
     shape = clean["Shape"]
-    required = (("PartWidth", "PartLength") if shape in ("Rectangle", "Square")
+    required = (("PartWidth", "PartLength", "SlantOffset") if shape == "Parallelogram"
+                else ("PartWidth", "PartLength") if shape in ("Rectangle", "Square")
                 else ("SideA", "SideB", "SideC") if "Triangle" in shape else ("Diameter",))
-    for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter"):
+    for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter", "SlantOffset"):
         if name in required:
+            if name == "SlantOffset" and re.fullmatch(r"0+(?:\.0{1,6})?", clean[name]):
+                raise FieldError("Choice", name, reason="parallelogram_zero_offset")
             clean[name] = measurement(clean[name], name)
         elif clean[name]:
             raise FieldError("Choice", name)
@@ -131,11 +135,21 @@ def part_from_bounding_box(values):
     height = (expected_height if expected_height is not None and not height_text.strip() else
               width if shape == "Circle" and not height_text.strip() else
               measurement(height_text, "BoundingHeight"))
-    dimensions = {name: "" for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")}
+    dimensions = {name: "" for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter",
+                                         "SlantOffset")}
     if shape in ("Rectangle", "Square"):
         if shape == "Square" and width != height:
             raise FieldError("Choice", "BoundingHeight")
         dimensions.update(PartWidth=display_measurement(width), PartLength=display_measurement(height))
+    elif shape == "Parallelogram":
+        offset_text = values.get("SlantOffset", "")
+        if re.fullmatch(r"0+(?:\.0{1,6})?", offset_text.strip()):
+            raise FieldError("Choice", "SlantOffset", reason="parallelogram_zero_offset")
+        offset = measurement(offset_text, "SlantOffset")
+        if offset >= width:
+            raise FieldError("Choice", "SlantOffset", reason="parallelogram_box_offset")
+        dimensions.update(PartWidth=display_measurement(width - offset),
+                          PartLength=display_measurement(height), SlantOffset=display_measurement(offset))
     elif shape == "Right Triangle":
         dimensions.update(SideA=display_measurement(width), SideB=display_measurement(height),
                           SideC=display_measurement(round(math.hypot(width, height))))
@@ -167,6 +181,9 @@ def finished_shape(part, scale=1):
     unit = scale / UNITS_PER_INCH
     if shape in ("Rectangle", "Square"):
         return box(0, 0, part["PartWidth"] * unit, part["PartLength"] * unit)
+    if shape == "Parallelogram":
+        base, height, offset = (part[name] * unit for name in ("PartWidth", "PartLength", "SlantOffset"))
+        return Polygon(((0, 0), (base, 0), (base + offset, height), (offset, height)))
     if "Triangle" in shape:
         a, b, c = (part[name] * unit for name in ("SideA", "SideB", "SideC"))
         x = (a * a + b * b - c * c) / (2 * a)
@@ -357,11 +374,24 @@ def fit_linear_polygon(polygon, values, reference=None):
                          ("PartName", "PartColor", "MinimumColorValue", "MaximumColorValue")})
             data["NumberInBlock"] = "1"
             if len(points) == 4:
-                # The second edge must be adjacent; candidate comparison rejects diagonals and parallelograms.
+                # Candidate comparison rejects diagonals and unsupported quadrilaterals.
                 b = round(math.dist(second, ordered[2]) * UNITS_PER_INCH)
                 data.update(Shape="Square" if a == b else "Rectangle",
                             PartWidth=display_measurement(a), PartLength=display_measurement(b))
-                shapes = (data["Shape"],)
+                rectangle = dict(data)
+                dx, dy = ordered[2][0] - second[0], ordered[2][1] - second[1]
+                angle = math.radians(rotation)
+                local_x = dx * math.cos(angle) + dy * math.sin(angle)
+                local_y = -dx * math.sin(angle) + dy * math.cos(angle)
+                if mirrored:
+                    local_x = -local_x
+                offset, height = round(local_x * UNITS_PER_INCH), round(local_y * UNITS_PER_INCH)
+                parallelogram = None
+                if offset > 0 and height > 0:
+                    parallelogram = {**data, "Shape": "Parallelogram",
+                                     "PartLength": display_measurement(height),
+                                     "SlantOffset": display_measurement(offset)}
+                variants = (rectangle, parallelogram) if parallelogram else (rectangle,)
             else:
                 b = round(math.dist(first, ordered[2]) * UNITS_PER_INCH)
                 c = round(math.dist(second, ordered[2]) * UNITS_PER_INCH)
@@ -369,12 +399,13 @@ def fit_linear_polygon(polygon, values, reference=None):
                             SideC=display_measurement(c))
                 original_shape = values.get("Shape")
                 shapes = tuple(dict.fromkeys((original_shape, "Right Triangle", "Isosceles Triangle")))
-            for shape in shapes:
+                variants = tuple({**data, "Shape": shape} for shape in shapes)
+            for variant in variants:
+                shape = variant["Shape"]
                 if shape not in SHAPES:
                     continue
-                data["Shape"] = shape
                 try:
-                    part = parse_part(data, {"PartColor": (data["PartColor"],)})
+                    part = parse_part(variant, {"PartColor": (variant["PartColor"],)})
                 except FieldError:
                     continue
                 placement = {"X": x, "Y": y, "Rotation": rotation, "Mirrored": mirrored}
@@ -386,7 +417,7 @@ def fit_linear_polygon(polygon, values, reference=None):
                                        part, placement))
     if not candidates:
         raise FieldError("Database", "BlockPart", detail=(
-            "The transformed part cannot be represented as a supported rectangle or triangle "
+            "The transformed part cannot be represented as a supported rectangle, parallelogram or triangle "
             "with whole-degree rotation. Use proportional resizing or edit the template."))
     _, part, placement = min(candidates, key=lambda candidate: candidate[0])
     return part, placement

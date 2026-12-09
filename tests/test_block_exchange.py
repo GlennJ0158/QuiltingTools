@@ -35,6 +35,45 @@ class BlockExchangeTests(unittest.TestCase):
         self.assertEqual(result["block"], {**source["block"], "BlockName": "Flying Geese copy"})
         self.assertEqual(self.db.get_template(imported)["Status"], "Draft")
 
+    def test_version_two_import_without_offset_remains_supported(self):
+        source = copy.deepcopy(self.document)
+        source["version"] = 2
+        for item in source["parts"]:
+            del item["values"]["SlantOffset"]
+        source["block"]["BlockName"] = "Version two"
+        template_id = self.db.import_template(decode_exchange(json.dumps(source).encode(), self.choices))
+        self.assertTrue(all(part["SlantOffset"] is None for part in self.db.block_parts(template_id)))
+
+    def test_svg_parallelogram_round_trip_resize_and_cutting_plan(self):
+        content = b'''<svg width="10in" height="10in" viewBox="0 0 10 10">
+          <polygon points="0,0 6,0 10,10 4,10" fill="red"/>
+          <polygon points="6,0 10,0 10,10" fill="white"/>
+          <polygon points="0,0 4,10 0,10" fill="blue"/>
+        </svg>'''
+        template = self.db.import_template(import_svg(content, "parallelogram.svg", self.choices))
+        exported = self.db.template_exchange(template)
+        exported["block"]["BlockName"] = "Parallelogram copy"
+        imported = self.db.import_template(decode_exchange(json.dumps(exported).encode(), self.choices))
+        for width, height, expected in (("20", "20", (12_000_000, 20_000_000, 8_000_000)),
+                                        ("20", "10", (12_000_000, 10_000_000, 8_000_000))):
+            block_id = self.db.create_block_from_saved_template(imported, block(FinishedWidth=width, FinishedLength=height))
+            parallelogram = next(p for p in self.db.block_parts(block_id) if p["Shape"] == "Parallelogram")
+            self.assertEqual(tuple(parallelogram[n] for n in ("PartWidth", "PartLength", "SlantOffset")), expected)
+        copied = self.db.copy_block(block_id)
+        self.assertEqual(next(p for p in self.db.block_parts(copied) if p["Shape"] == "Parallelogram")["SlantOffset"],
+                         8_000_000)
+        self.db.approve_block(block_id, 1)
+        quilt = self.db.add_quilt("Parallelogram")
+        self.db.set_quilt_use(quilt, 1, block_id, 1)
+        from tests.test_inventory import fabric
+        self.db.save_piece(fabric(Color="Red", UsableWidth="100", UsableLength="100"))
+        self.db.add_quilt_mapping(quilt, 2, "Red", "Red")
+        plan = self.db.get_quilt_plan(self.db.create_quilt_plan(quilt, 3))
+        from quilting.quilt_report import cutting_list_description
+        report = cutting_list_description(plan, "Entire Quilt")
+        self.assertIn("Parallelogram", report)
+        self.assertIn("base 12, height 10, slant offset 8", report)
+
     def test_equilateral_applique_template_round_trip_and_resize(self):
         template_id = self.db.add_template(block(BlockName="Equilateral design"))
         self.db.save_block_part(template_id, 1, part(PartWidth="10", NumberInBlock="1"))

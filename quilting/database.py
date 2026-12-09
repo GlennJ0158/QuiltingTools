@@ -33,7 +33,7 @@ from .model import (
 )
 
 APPLICATION_ID = 0x5155494C
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 
 class MissingHelp(FieldError):
@@ -74,7 +74,8 @@ CREATE TABLE BlockPart (
     MaximumColorValue INTEGER CHECK((MaximumColorValue IS NULL AND MinimumColorValue IS NULL) OR
         (typeof(MaximumColorValue) = 'integer' AND MaximumColorValue BETWEEN 1 AND 10
          AND MinimumColorValue IS NOT NULL AND MinimumColorValue <= MaximumColorValue)),
-    Applique INTEGER NOT NULL DEFAULT 0 CHECK(Applique IN (0, 1))
+    Applique INTEGER NOT NULL DEFAULT 0 CHECK(Applique IN (0, 1)),
+    SlantOffset INTEGER CHECK(SlantOffset IS NULL OR SlantOffset > 0)
 );
 CREATE TABLE BlockPartPlacement (
     ID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -358,7 +359,7 @@ TABLE_COLUMNS = {
                    "Scale", "SeamAllowance", "Status", "Revision", "DateCreated", "DateModified"),
     "BlockPart": ("ID", "QuiltBlockID", "PartName", "Shape", "PartColor", "NumberInBlock",
                   "PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter",
-                  "MinimumColorValue", "MaximumColorValue", "Applique"),
+                  "MinimumColorValue", "MaximumColorValue", "Applique", "SlantOffset"),
     "BlockPartPlacement": ("ID", "BlockPartID", "Instance", "X", "Y", "Rotation", "Mirrored"),
     "BlockFabricRule": ("QuiltBlockID", "Mode"),
     "PlacementFabricGroup": ("PlacementID", "GroupName"),
@@ -448,6 +449,10 @@ class Database:
                     "INSERT OR IGNORE INTO Dropdown "
                     "(TableName, FieldName, ListItem, Def, Use, UserModified) "
                     "VALUES ('Block Parts', 'Shape', 'Equilateral Triangle', 0, 1, 0)")
+                self.connection.execute(
+                    "INSERT OR IGNORE INTO Dropdown "
+                    "(TableName, FieldName, ListItem, Def, Use, UserModified) "
+                    "VALUES ('Block Parts', 'Shape', 'Parallelogram', 0, 1, 0)")
                 self._seed_builtin_templates()
                 self._update_fabric_filter_help()
                 self._update_fabric_group_help()
@@ -496,6 +501,8 @@ class Database:
                 continue
             columns = tuple(row[1] for row in connection.execute(f'PRAGMA table_info("{table}")'))
             if version < 15 and table == "FabricPiece":
+                expected = expected[:-1]
+            if version < 21 and table == "BlockPart":
                 expected = expected[:-1]
             if version < 20 and table == "BlockPart":
                 expected = expected[:-1]
@@ -593,6 +600,10 @@ class Database:
                 self.connection.execute(
                     "ALTER TABLE BlockPart ADD COLUMN Applique INTEGER NOT NULL DEFAULT 0 "
                     "CHECK(Applique IN (0, 1))")
+            if 9 <= version < 21:
+                self.connection.execute(
+                    "ALTER TABLE BlockPart ADD COLUMN SlantOffset INTEGER "
+                    "CHECK(SlantOffset IS NULL OR SlantOffset > 0)")
             if 9 <= version < 16:
                 self.connection.execute("""
                     CREATE TABLE QuiltPartFabric (
@@ -1664,6 +1675,14 @@ class Database:
             return ("Rotation must be a whole number between 0 and 359 degrees.\n\n"
                     "Use 270 instead of -90.\n\n"
                     f"Error ID: {row['ErrorTextID']}")
+        if error.key == "Choice" and error.details.get("reason") == "parallelogram_zero_offset":
+            return ("Slant Offset must be positive for a parallelogram.\n\n"
+                    "For zero offset, choose Square or Rectangle instead.\n\n"
+                    f"Error ID: {row['ErrorTextID']}")
+        if error.key == "Choice" and error.details.get("reason") == "parallelogram_box_offset":
+            return ("Slant Offset must be less than Bounding Width.\n\n"
+                    "Enter a positive base width and try again.\n\n"
+                    f"Error ID: {row['ErrorTextID']}")
         triangle_errors = {
             "triangle_impossible": ("A triangle cannot be built with the given side lengths.",
                                     "Each side must be shorter than the sum of the other two sides."),
@@ -1842,7 +1861,7 @@ class Database:
             for part in parsed["parts"]:
                 names = ("PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
                          "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
-                         "Applique")
+                         "Applique", "SlantOffset")
                 part_ids[part["ID"]] = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, " + ", ".join(names) + ") VALUES (" +
                     ", ".join("?" for _ in range(len(names) + 1)) + ")",
@@ -1878,7 +1897,7 @@ class Database:
         source_issues = validate_layout(source, source_parts, source_placements)
         if source_issues:
             raise FieldError("Database", "Block Template", detail=" ".join(source_issues))
-        dimensions = ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter")
+        dimensions = ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter", "SlantOffset")
         planned = []
         for part in source_parts:
             grouped = {}
@@ -1923,10 +1942,10 @@ class Database:
                 new_part = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
                     "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
-                    "MaximumColorValue, Applique) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "MaximumColorValue, Applique, SlantOffset) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (block_id, *(parsed[name] for name in ("PartName", "Shape", "PartColor", "NumberInBlock",
-                                                           *dimensions, "MinimumColorValue", "MaximumColorValue",
-                                                           "Applique")))).lastrowid
+                                                           *dimensions[:-1], "MinimumColorValue", "MaximumColorValue",
+                                                           "Applique", "SlantOffset")))).lastrowid
                 for instance, (placement, group) in enumerate(placements, 1):
                     new_placement = self.connection.execute(
                         "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
@@ -1970,11 +1989,11 @@ class Database:
             part_cursor = self.connection.execute(
                 "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
                 "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
-                "MaximumColorValue, Applique) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "MaximumColorValue, Applique, SlantOffset) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (block_id, *(part[field] for field in (
                     "PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
                     "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
-                    "Applique"))))
+                    "Applique", "SlantOffset"))))
             part_id = part_cursor.lastrowid
             self.connection.executemany(
                 "INSERT INTO BlockPartPlacement "
@@ -2029,11 +2048,11 @@ class Database:
                 result = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
                     "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
-                    "MaximumColorValue, Applique) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "MaximumColorValue, Applique, SlantOffset) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (new_id, *(part[name] for name in (
                         "PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
                         "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
-                        "Applique"))))
+                        "Applique", "SlantOffset"))))
                 self.connection.execute(
                     "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
                     "SELECT ?, Instance, X, Y, Rotation, Mirrored FROM BlockPartPlacement WHERE BlockPartID = ?",
@@ -2055,14 +2074,14 @@ class Database:
                 cursor = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
                     "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
-                    "MaximumColorValue, Applique) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "MaximumColorValue, Applique, SlantOffset) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (block_id, *clean.values()))
                 part_id = cursor.lastrowid
             else:
                 cursor = self.connection.execute(
                     "UPDATE BlockPart SET PartName=?, Shape=?, PartColor=?, NumberInBlock=?, "
                     "PartWidth=?, PartLength=?, SideA=?, SideB=?, SideC=?, Diameter=?, "
-                    "MinimumColorValue=?, MaximumColorValue=?, Applique=? "
+                    "MinimumColorValue=?, MaximumColorValue=?, Applique=?, SlantOffset=? "
                     "WHERE ID=? AND QuiltBlockID=?", (*clean.values(), part_id, block_id))
                 if cursor.rowcount != 1:
                     raise FieldError("MissingRecord", "BlockPart")

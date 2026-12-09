@@ -89,6 +89,7 @@ class QuiltPlanningTests(unittest.TestCase):
         connection = sqlite3.connect(path)
         try:
             connection.execute("DROP TABLE QuiltPlacementFabric")
+            connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
             connection.execute("PRAGMA user_version=18")
             connection.commit()
@@ -268,6 +269,7 @@ class QuiltPlanningTests(unittest.TestCase):
                  "selection. Map inventory colors on the Quilt screen; planning also checks "
                  "those mappings and the size of each piece."))
             self.db.connection.execute("DROP TABLE QuiltPartFabric")
+            self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
             self.db.connection.execute("PRAGMA user_version=15")
         path = self.db.path
