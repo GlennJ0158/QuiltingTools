@@ -79,6 +79,16 @@ def draw_block_sketch(canvas, block, parts, placements, selected_id=None, grid_s
             position = min(length, y * pitch)
             canvas.create_line(15, 15 + position * factor, 15 + width * factor,
                               15 + position * factor, fill="#e7e7e7", tags=("grid",))
+        for inch in range(block["FinishedWidth"] // UNITS_PER_INCH + 1):
+            position = inch * scale
+            canvas.create_line(15 + position * factor, 15, 15 + position * factor,
+                              15 + length * factor, fill="black", width=2,
+                              tags=("grid", "grid-major"))
+        for inch in range(block["FinishedLength"] // UNITS_PER_INCH + 1):
+            position = inch * scale
+            canvas.create_line(15, 15 + position * factor, 15 + width * factor,
+                              15 + position * factor, fill="black", width=2,
+                              tags=("grid", "grid-major"))
     canvas.create_rectangle(15, 15, 15 + width * factor, 15 + length * factor,
                             outline="#444444", tags=("block-outline",))
     outlines, labels = [], []
@@ -779,8 +789,11 @@ class BlockScreenMixin:
             window.geometry(normal_geometry)
             normal_geometry = None
 
-        self.button(window.nav.buttons["Screen Help"].master, "Full Screen", maximize)
-        self.button(window.nav.buttons["Screen Help"].master, "Partial Screen", restore)
+        screen_help = window.nav.buttons["Screen Help"]
+        screen_help.pack_forget()
+        self.button(screen_help.master, "Full Screen", maximize)
+        self.button(screen_help.master, "Partial Screen", restore)
+        screen_help.pack(side="left", padx=(0, 5))
 
         def keep_on_screen():
             window.position_after_id = None
