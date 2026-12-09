@@ -2,12 +2,14 @@
 
 from dataclasses import dataclass
 from html import escape
+from time import monotonic
 
 from .model import FieldError, display_fabric_name, display_fractional_measurement
 
 INCH = 1_000_000
 MINIMUM_PART = 5 * INCH
 MAX_PANELS = 20
+SEARCH_SECONDS = 5
 
 PALETTE = {
     "Red": "#d64b4b",
@@ -61,6 +63,14 @@ class Layout:
     @property
     def seam_count(self):
         return len(self.panels) - 1
+
+
+class LayoutSearchResult(list):
+    """Ranked layouts with an indication that the time limit interrupted the search."""
+
+    def __init__(self, layouts=(), *, timed_out=False):
+        super().__init__(layouts)
+        self.timed_out = timed_out
 
 
 def palette_suggestion(description):
@@ -156,6 +166,15 @@ def _tier(panels, quilt_width, quilt_length):
 def generate_layouts(pieces, quilt_width, quilt_length, margin, seam_allowance,
                      palette_by_piece=None, *, side_margin=None):
     """Rank up to twenty-panel, single-axis straight-cut plans from selected stock rectangles."""
+    deadline = monotonic() + SEARCH_SECONDS
+    timed_out = False
+
+    def expired():
+        nonlocal timed_out
+        if not timed_out and monotonic() >= deadline:
+            timed_out = True
+        return timed_out
+
     if side_margin is None:
         side_margin = margin
     if min(quilt_width, quilt_length) <= 0 or min(margin, side_margin, seam_allowance) < 0:
@@ -167,14 +186,18 @@ def generate_layouts(pieces, quilt_width, quilt_length, margin, seam_allowance,
         key=lambda piece: (piece["UsableWidth"] * piece["UsableLength"], piece["ID"]),
     )
     if not stock:
-        return []
+        return LayoutSearchResult()
     palette_by_piece = palette_by_piece or {}
     candidates = []
     for direction in ("vertical", "horizontal"):
+        if expired():
+            break
         span = target_width if direction == "vertical" else target_length
         full = target_length if direction == "vertical" else target_width
         max_parts = min(MAX_PANELS, span // MINIMUM_PART)
         for count in range(1, max_parts + 1):
+            if expired():
+                break
             base, extra = divmod(span, count)
             finished_spans = [base + (index < extra) for index in range(count)]
             specs = []
@@ -193,29 +216,37 @@ def generate_layouts(pieces, quilt_width, quilt_length, margin, seam_allowance,
                 continue
             narrowest_cut = min(spec[0] for spec in specs)
             shortest_cut = min(spec[1] for spec in specs)
-            capacity = sum(
-                (piece["UsableWidth"] // narrowest_cut)
-                * (piece["UsableLength"] // shortest_cut)
-                for piece in stock
-            )
+            capacity = 0
+            for piece in stock:
+                if expired():
+                    break
+                capacity += (piece["UsableWidth"] // narrowest_cut) * (piece["UsableLength"] // shortest_cut)
+            if timed_out:
+                break
             if capacity < count:
                 continue
             options = []
             for cut_width, cut_length, _, _ in specs:
                 feasible = []
                 for piece in stock:
+                    if expired():
+                        break
                     if _fits(piece, cut_width, cut_length):
                         feasible.append(piece)
+                if timed_out:
+                    break
                 feasible.sort(key=lambda item: (
                     item["UsableWidth"] * item["UsableLength"], item["ID"],
                 ))
                 options.append(feasible[:MAX_PANELS])
+            if timed_out:
+                break
 
             generated = 0
 
             def assign(index, selected, panels, source_states):
                 nonlocal generated
-                if generated >= 30:
+                if generated >= 30 or expired():
                     return
                 if index == count:
                     tier = _tier(panels, quilt_width, quilt_length)
@@ -234,6 +265,8 @@ def generate_layouts(pieces, quilt_width, quilt_length, margin, seam_allowance,
                 panel_x = sum(item[2] for item in specs[:index]) if direction == "vertical" else 0
                 panel_y = sum(item[3] for item in specs[:index]) if direction == "horizontal" else 0
                 for piece in options[index]:
+                    if expired():
+                        break
                     placement = _place_on_source(
                         piece, source_states.get(piece["ID"], (0, 0, 0)),
                         cut_width, cut_length,
@@ -272,7 +305,8 @@ def generate_layouts(pieces, quilt_width, quilt_length, margin, seam_allowance,
         if len(unique) == 100:
             break
     best_tier = max((layout.ratio_tier for layout in unique), default=-1)
-    return [layout for layout in unique if layout.ratio_tier == best_tier]
+    return LayoutSearchResult((layout for layout in unique if layout.ratio_tier == best_tier),
+                              timed_out=timed_out)
 
 
 def ratio_label(tier):

@@ -1744,7 +1744,18 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
                      f"{'grain consistent' if self.back_layouts[0].grain_consistent else 'grain differs'}."
             )
         else:
-            self.back_status.configure(text="No feasible plan from the selected available rectangles.")
+            self.back_status.configure(text=("Search stopped without finding a plan."
+                                             if self.back_layouts.timed_out else
+                                             "No feasible plan from the selected available rectangles."))
+        if self.back_layouts.timed_out:
+            self.back_status.configure(text=self.back_status.cget("text") + " Search stopped; other plans may exist.")
+            messagebox.showwarning(
+                "Quilt Back Search Stopped",
+                "The search stopped after about five seconds. Other plans may exist, and the plans shown "
+                "may not be the best available. Try highlighting fewer relevant fabric rectangles and "
+                "generate plans again.",
+                parent=self.root,
+            )
 
     def on_back_candidate_select(self):
         selected = self.back_candidates.tree.selection()

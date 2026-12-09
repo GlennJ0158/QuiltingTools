@@ -9,6 +9,7 @@ from unittest.mock import patch
 from tkinter import ttk
 from tkinter import font as tkfont
 
+from quilting.backs import LayoutSearchResult, generate_layouts
 from quilting.database import ALL_DROPDOWN_SCOPE, SCHEMA_VERSION, Database
 from quilting.helptext import DROPDOWN_COLUMNS, NAVIGATION
 from quilting.model import (
@@ -586,6 +587,30 @@ class ScreenTests(unittest.TestCase):
         self.app.selected_ids = None
         self.app.refresh_back_stock()
         self.assertEqual(set(self.app.back_stock.tree.get_children()), {str(first), str(second)})
+
+    def test_back_search_timeout_shows_partial_results_or_incomplete_empty_message(self):
+        source_id = self.add_piece(UsableWidth="100", UsableLength="100")
+        self.app.show_screen("Quilt Backs")
+        self.app.back_form.assign({
+            "BackName": "Back", "QuiltWidth": "30", "QuiltLength": "30",
+            "Margin": "0", "SideMargin": "0", "SeamAllowance": "1",
+        })
+        layouts = generate_layouts([self.db.get_piece(source_id)], 30_000_000, 30_000_000, 0, 1_000_000)
+        with patch("quilting.ui.messagebox.showwarning") as warning, \
+                patch("quilting.ui.generate_layouts", return_value=LayoutSearchResult(layouts, timed_out=True)):
+            self.app.generate_back_plans()
+            self.assertTrue(self.app.back_candidates.tree.get_children())
+            self.assertIn("other plans may exist", self.app.back_status.cget("text"))
+            self.assertIn("fewer relevant fabric rectangles", warning.call_args.args[1])
+            self.app.save_back_draft()
+            self.assertTrue(self.db.get_quilt_back(self.app.back_selected_id)["Panels"])
+        with patch("quilting.ui.messagebox.showwarning") as warning, \
+                patch("quilting.ui.generate_layouts", return_value=LayoutSearchResult(timed_out=True)):
+            self.app.generate_back_plans()
+            self.assertFalse(self.app.back_candidates.tree.get_children())
+            self.assertIn("stopped without finding a plan", self.app.back_status.cget("text"))
+            self.assertNotIn("No feasible plan", self.app.back_status.cget("text"))
+            warning.assert_called_once()
 
     def test_back_fabric_selection_is_independent_and_generation_uses_visible_sources(self):
         first = self.add_piece(FabricName="First", UsableWidth="100", UsableLength="100")

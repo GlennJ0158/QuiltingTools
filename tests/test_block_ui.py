@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from quilting.block_ui import display_part_measurement
 from quilting.database import Database
+from quilting.model import measurement
 from quilting.ui import Application, Form, RecordList
 from tests.test_blocks import block, part
 from tests.test_ui import descendants
@@ -132,7 +133,7 @@ class BlockUITests(unittest.TestCase):
         self.assertTrue(any(canvas.type(item) == "polygon" for item in canvas.find_withtag("placement")))
         self.errors.assert_not_called()
 
-    def test_bounding_box_mode_prefills_existing_bounds_and_rejects_wrong_circle_height(self):
+    def test_changing_dimension_mode_clears_sizes_and_rejects_wrong_circle_height(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(Shape="Circle", PartWidth="", PartLength="", Diameter="4"))
         self.app.refresh_blocks(block_id)
@@ -143,9 +144,14 @@ class BlockUITests(unittest.TestCase):
         row = self.db.block_parts(block_id)[0]
         listing.tree.selection_set(str(row["ID"]))
         self.root.update()
+        self.assertTrue(any("Changing modes clears existing sizing information." in w.cget("text")
+                            for w in descendants(window) if isinstance(w, ttk.Label)))
         form.variables["DimensionEntry"].set("Bounding Box")
-        self.assertEqual((form.variables["BoundingWidth"].get(), form.variables["BoundingHeight"].get()),
-                         ("4", "4"))
+        size_fields = ("PartWidth", "PartLength", "SideA", "SideB", "SideC",
+                       "Diameter", "BoundingWidth", "BoundingHeight")
+        self.assertTrue(all(not form.variables[name].get() for name in size_fields))
+        self.assertEqual(form.variables["PartName"].get(), row["PartName"])
+        form.variables["BoundingWidth"].set("4")
         form.variables["BoundingHeight"].set("2")
         self.click(window, "Update")
         self.errors.assert_called_once()
@@ -153,6 +159,13 @@ class BlockUITests(unittest.TestCase):
         form.variables["BoundingHeight"].set("")
         self.click(window, "Update")
         self.assertEqual(self.db.block_parts(block_id)[0]["Diameter"], 4_000_000)
+        listing.tree.selection_set(str(row["ID"]))
+        self.root.update()
+        self.assertEqual(form.variables["Diameter"].get(), "4")
+        form.variables["DimensionEntry"].set("Bounding Box")
+        form.variables["BoundingWidth"].set("4")
+        form.variables["DimensionEntry"].set("Side Dimensions")
+        self.assertTrue(all(not form.variables[name].get() for name in size_fields))
 
     def test_parts_shape_switch_preserves_inputs_but_saves_only_relevant_sizes(self):
         block_id = self.db.add_block(block())
@@ -168,7 +181,8 @@ class BlockUITests(unittest.TestCase):
             form.variables["Diameter"].set("4")
             form.variables["DimensionEntry"].set("Bounding Box")
             form.variables["DimensionEntry"].set("Side Dimensions")
-            self.assertEqual(form.variables["Diameter"].get(), "4")
+            self.assertEqual(form.variables["Diameter"].get(), "")
+            form.variables["Diameter"].set("4")
             self.click(window, "Add")
             self.assertEqual(self.db.block_parts(block_id)[0]["Diameter"], 4_000_000)
             self.assertIsNone(self.db.block_parts(block_id)[0]["PartWidth"])
@@ -1140,10 +1154,12 @@ class BlockUITests(unittest.TestCase):
         form = next(w for w in window.winfo_children() if isinstance(w, Form) and "Placement" in w.variables)
         settings = next(w for w in window.winfo_children() if isinstance(w, Form) and "GridSize" in w.variables)
         legend = next(w for w in window.winfo_children() if isinstance(w, ttk.Label) and "Grid:" in w.cget("text"))
-        self.assertIn("Grid: 1 in; Snap: 1/8 in", legend.cget("text"))
+        self.assertIn("Grid: 1 in;", legend.cget("text"))
+        self.assertIn("Snap: 1/8 in", legend.cget("text"))
         settings.variables["GridSize"].set("1/2")
         settings.variables["SnapSize"].set("1/4")
-        self.assertIn("Grid: 1/2 in; Snap: 1/4 in", legend.cget("text"))
+        self.assertIn("Grid: 1/2 in;", legend.cget("text"))
+        self.assertIn("Snap: 1/4 in", legend.cget("text"))
         self.assertFalse(self.app.unfinished())
         self.click(window, "1")
         for rotation in ("-90", "360", "2.5", "bad"):
@@ -1163,6 +1179,34 @@ class BlockUITests(unittest.TestCase):
         window = self.app.dialogs[-1]
         settings = next(w for w in window.winfo_children() if isinstance(w, Form) and "GridSize" in w.variables)
         self.assertEqual(settings.values(), {"GridSize": "Auto", "SnapSize": "1/8"})
+
+    def test_grid_legend_tracks_actual_line_spacing_when_sketch_resizes(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(NumberInBlock="1"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        settings = next(w for w in window.winfo_children() if isinstance(w, Form) and "GridSize" in w.variables)
+        legend = next(w for w in window.winfo_children() if isinstance(w, ttk.Label) and "Grid:" in w.cget("text"))
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("grid"))
+        settings.variables["GridSize"].set("1/8")
+        spacings = []
+        for geometry in ("700x500", "1100x900"):
+            window.geometry(geometry)
+            self.root.update()
+            text = legend.cget("text")
+            visible = text.split("Visible lines: ", 1)[1].split(" in", 1)[0]
+            spacing = measurement(visible, "GridSize") / 1_000_000
+            lines = [canvas.coords(item) for item in canvas.find_withtag("grid")
+                     if canvas.coords(item)[0] == canvas.coords(item)[2]]
+            factor = min((max(canvas.winfo_width(), 100) - 30) / 10,
+                         (max(canvas.winfo_height(), 100) - 30) / 10)
+            self.assertAlmostEqual(lines[1][0] - lines[0][0], spacing * factor)
+            self.assertIn("Grid: 1/8 in;", text)
+            self.assertIn("Snap: 1/8 in", text)
+            spacings.append(spacing)
+        self.assertGreater(spacings[0], spacings[1])
 
     def test_dragging_equilateral_snaps_to_eighth_inch(self):
         block_id = self.db.add_block(block())

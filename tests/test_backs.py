@@ -4,7 +4,9 @@ import tempfile
 import unittest
 from contextlib import closing
 from dataclasses import replace
+from itertools import chain, repeat
 from pathlib import Path
+from unittest.mock import patch
 
 from quilting.backs import (
     INCH, PALETTE, escaped_legend, generate_layouts, layout_from_record, layout_svg,
@@ -28,6 +30,21 @@ class QuiltBackPlanningTests(unittest.TestCase):
 
     def add_piece(self, **overrides):
         return self.db.save_piece(fabric(**overrides))
+
+    def test_search_timeout_returns_only_complete_plans_and_reports_incomplete_search(self):
+        source_id = self.add_piece(UsableWidth="30", UsableLength="30")
+        source = self.db.get_piece(source_id)
+        with patch("quilting.backs.monotonic", side_effect=chain(repeat(0, 12), repeat(6))):
+            result = generate_layouts([source], 10 * INCH, 10 * INCH, 0, 0)
+        self.assertTrue(result.timed_out)
+        self.assertTrue(result)
+        for layout in result:
+            self.db.save_back_draft("Partial search", 10 * INCH, 10 * INCH, 0, 0, layout)
+        with patch("quilting.backs.monotonic", side_effect=chain([0], repeat(6))):
+            result = generate_layouts([source], 10 * INCH, 10 * INCH, 0, 0)
+        self.assertTrue(result.timed_out)
+        self.assertEqual(result, [])
+        self.assertFalse(generate_layouts([source], 10 * INCH, 10 * INCH, 0, 0).timed_out)
 
     def test_candidate_filters_match_one_source_and_count_distinct_rectangles(self):
         first = self.add_piece(UsableWidth="60", UsableLength="70", GrainDirection="Along Width")

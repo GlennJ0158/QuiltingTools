@@ -244,6 +244,9 @@ fewer panels, and smaller total source area. It only shows alternatives from the
 best feasible panel-size tier. The alternatives are compromises, not an automatic
 promise of minimum waste. This release does not search arbitrary unequal panels,
 T-joints, general two-dimensional nesting or layouts above 20 panels.
+The search stops after about five seconds if it has not finished and shows any
+plans found so far. Other or better plans may exist; highlight fewer relevant
+fabric rectangles and generate plans again.
 The layout heading reports the number of candidates without a sort order.
 Quilt Backs measurement controls are eight characters wide but do not limit the
 length of valid input. The fractional display rules above also apply to printed plans.
@@ -307,9 +310,9 @@ or equal to width. Semicircles require height equal to half the width. Squares
 require equal dimensions. Calculated sizes are read-only in this mode and retain
 millionth-inch precision, independent of list display rounding.
 **Side Dimensions** remains the default and supports existing side-based designs.
-Saved parts reopen in this mode; selecting Bounding Box fills the current finished
-bounds, but saving in that mode uses the standard shape orientation shown in the
-preview. Existing parts, placements, imports and exports are not converted automatically.
+Saved parts reopen in this mode. Changing modes clears all sizing fields; saving
+in Bounding Box mode uses the standard shape orientation shown in the preview.
+Existing parts, placements, imports and exports are not converted automatically.
 
 **Sketch** shows every part instance using finished dimensions; choose an instance
 and edit its unscaled position from the top left of the block, rotation in whole
@@ -364,9 +367,10 @@ approval still requires a complete valid layout. **Grid Size** defaults to **Aut
 unrotated bounding-box dimensions, rounded only for this decision to eighths,
 determine a 1-, 1/2-, 1/4-, or 1/8-inch grid. **Snap Size** independently defaults
 to 1/8 inch. Both have manual choices and last for the current sketch session;
-the legend shows the active sizes. Dimensions are unscaled and the grid scales
-with the block. All four block edges are exact snap targets. Visible grid lines may be
-thinned without changing snap precision. Positions snap by the bounding-box
+the legend shows the active sizes and the actual spacing of visible lines.
+Dimensions are unscaled and the grid scales with the block. All four block edges
+are exact snap targets. Visible grid lines may be thinned without changing snap
+precision. Positions snap by the bounding-box
 origin or to a nearby part edge, including diagonal edges; edge joins can fall
 between grid lines. Shapes retain their full stored dimensions and may be rotated
 without requiring every corner to fall on the grid. Drops outside the block,

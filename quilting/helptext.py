@@ -386,9 +386,10 @@ FIELD_HELP = {
     "PositionX": ("Enter its horizontal position.", "Unscaled distance from the left edge in inches."),
     "PositionY": ("Enter its vertical position.", "Unscaled distance from the top edge in inches."),
     "Rotation": ("Rotate the selected instance.", "Enter a whole number of degrees from 0 to 359."),
-    "GridSize": ("Choose the visible grid spacing.", "Auto uses the finest increment needed by unrotated "
+    "GridSize": ("Choose the grid spacing.", "Auto uses the finest increment needed by unrotated "
                  "bounding-box dimensions rounded to eighths, from 1 inch down to 1/8 inch. Choose a "
-                 "manual spacing to override it. This does not change part dimensions or snap spacing."),
+                 "manual spacing to override it. The legend also shows the spacing of visible lines "
+                 "when the display is thinned. This does not change part dimensions or snap spacing."),
     "SnapSize": ("Choose the placement snap interval.", "Choose 1, 1/2, 1/4 or 1/8 inch independently "
                  "of the visible grid. Nearby part edges and all four block edges use exact geometry "
                  "and may snap between grid lines. Settings last for the current sketch session."),
@@ -396,7 +397,8 @@ FIELD_HELP = {
     "BlockSketch": ("Finished-size block sketch.", "Position each instance using the placement controls."),
     "DimensionEntry": ("Choose how to enter part dimensions.", "Side Dimensions edits the existing sizes. "
                        "Bounding Box calculates sizes from finished, unscaled width and height before "
-                       "rotation and without seam allowance. Saved parts reopen in Side Dimensions mode."),
+                       "rotation and without seam allowance. Changing modes clears all sizing fields. "
+                       "Saved parts reopen in Side Dimensions mode."),
     "BoundingWidth": ("Finished bounding-box width in inches.", "Triangle width is the horizontal base. "
                       "Circle width is its diameter; semicircle width is its straight edge. Enter a "
                       "positive decimal or fraction. Calculated sides retain millionth-inch precision."),
@@ -599,7 +601,9 @@ BUTTON_HELP = {
                     "dropdown record. Save its default immediately; FabricPiece form defaults "
                     "change for new or cleared forms, but saved fabric is not modified."),
     "Generate Plans": ("Rank feasible rectangular panel layouts.", "Generate candidates from highlighted "
-                       "rectangles, or all listed available rectangles if none are highlighted."),
+                       "rectangles, or all listed available rectangles if none are highlighted. If the "
+                       "search stops after about five seconds, other plans may exist; highlight fewer "
+                       "relevant rectangles and try again."),
     "Set Sketch Color": ("Choose the controlled sketch color for one fabric.", "This plan-only palette "
                          "color does not change inventory. The printed legend also retains the recorded color."),
     "Preview Sketch": ("Preview the selected assembly sketch.", "Panels are shaded by the controlled "

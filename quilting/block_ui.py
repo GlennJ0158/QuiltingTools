@@ -11,7 +11,7 @@ from tkinter import font as tkfont
 
 from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS,
-    align_placement, automatic_grid_step, cutting_shape, equilateral_height, finished_shape, part_bounding_box,
+    align_placement, automatic_grid_step, cutting_shape, equilateral_height, finished_shape,
     part_from_bounding_box, placed_shape, placement_fits,
     validate_layout,
 )
@@ -70,6 +70,7 @@ def draw_block_sketch(canvas, block, parts, placements, selected_id=None, grid_s
         grid_pixels = grid_step / UNITS_PER_INCH * scale * factor
         stride = max(1, math.ceil(14 / grid_pixels))
         pitch = grid_step * stride / UNITS_PER_INCH * scale
+        visible_step = grid_step * stride
         for x in range(0, math.ceil(width / pitch) + 1):
             position = min(width, x * pitch)
             canvas.create_line(15 + position * factor, 15, 15 + position * factor,
@@ -102,6 +103,7 @@ def draw_block_sketch(canvas, block, parts, placements, selected_id=None, grid_s
         badge = canvas.create_rectangle(left - 3, top - 2, right + 3, bottom + 2, fill="#fffde7",
                                         outline="black", tags=("placement", tag))
         canvas.tag_lower(badge, text)
+    return visible_step if grid_step else None
 
 
 class BlockScreenMixin:
@@ -408,8 +410,11 @@ class BlockScreenMixin:
         preview = tk.Canvas(preview_area, width=180, height=110, background="white", highlightthickness=0)
         preview.pack(side="left")
         self.attach_help(preview, "PartDimensionPreview")
-        dimension_status = ttk.Label(preview_area, wraplength=650)
-        dimension_status.pack(side="left", padx=8)
+        dimension_info = ttk.Frame(preview_area)
+        dimension_info.pack(side="left", padx=8)
+        ttk.Label(dimension_info, text="Changing modes clears existing sizing information.").pack(anchor="w")
+        dimension_status = ttk.Label(dimension_info, wraplength=650)
+        dimension_status.pack(anchor="w")
         updating_dimensions = False
         previous_mode = "Side Dimensions"
 
@@ -421,6 +426,11 @@ class BlockScreenMixin:
             try:
                 values = form.values()
                 mode, shape = values["DimensionEntry"], values["Shape"]
+                if mode != previous_mode:
+                    for name in (*PART_MEASUREMENTS, "BoundingWidth", "BoundingHeight"):
+                        form.variables[name].set("")
+                    previous_mode = mode
+                    values = form.values()
                 bounding = mode == "Bounding Box"
                 needed = (("PartWidth", "PartLength") if shape in ("Rectangle", "Square") else
                           ("SideA", "SideB", "SideC") if "Triangle" in shape else
@@ -436,13 +446,6 @@ class BlockScreenMixin:
                 try:
                     if not needed:
                         raise FieldError("Required", "Shape")
-                    if bounding and previous_mode != mode:
-                        part = {**values, **{name: measurement(values[name], name) for name in needed}}
-                        width, height = part_bounding_box(part)
-                        form.variables["BoundingWidth"].set(width)
-                        form.variables["BoundingHeight"].set(height)
-                        values = form.values()
-                    previous_mode = mode
                     if bounding:
                         if shape == "Equilateral Triangle":
                             width = measurement(values["BoundingWidth"], "BoundingWidth")
@@ -511,7 +514,7 @@ class BlockScreenMixin:
                             f"+{max(0, min(window.winfo_y(), window.winfo_screenheight() - height))}")
 
         def refresh():
-            nonlocal previous_selection, updating_dimensions
+            nonlocal previous_selection, updating_dimensions, previous_mode
             previous_selection = ()
             rows = self.db.block_parts(block_id)
             listing.fill(rows, "part definitions", (("ID", "asc"),),
@@ -521,13 +524,14 @@ class BlockScreenMixin:
             updating_dimensions = True
             try:
                 form.defaults()
+                previous_mode = form.variables["DimensionEntry"].get()
             finally:
                 updating_dimensions = False
             update_dimensions()
             self.dialog_forms[window] = (form, form.values())
 
         def select():
-            nonlocal previous_selection, updating_dimensions
+            nonlocal previous_selection, updating_dimensions, previous_mode
             selected = listing.tree.selection()
             if selected == previous_selection:
                 return
@@ -547,6 +551,7 @@ class BlockScreenMixin:
             updating_dimensions = True
             try:
                 form.assign(values)
+                previous_mode = form.variables["DimensionEntry"].get()
             finally:
                 updating_dimensions = False
             update_dimensions()
@@ -860,10 +865,11 @@ class BlockScreenMixin:
             grid_step = (automatic_grid_step(list(parts.values())) if grid_value == "Auto"
                          else measurement(grid_value, "GridSize"))
             snap_step = measurement(grid_form.variables["SnapSize"].get(), "SnapSize")
+            visible_step = draw_block_sketch(canvas, block, parts, displayed, selected_id, grid_step)
             grid_legend.configure(text=f"Grid: {display_measurement(grid_step)} in; "
+                                  f"Visible lines: {display_measurement(visible_step)} in; "
                                   f"Snap: {display_measurement(snap_step)} in (unscaled). "
                                   "Part and block edges may snap between grid lines.")
-            draw_block_sketch(canvas, block, parts, displayed, selected_id, grid_step)
             for number, p in enumerate(displayed, 1):
                 button = selector_buttons.get(p["ID"])
                 if button is None:
