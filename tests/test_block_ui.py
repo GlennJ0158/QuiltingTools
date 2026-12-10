@@ -1943,7 +1943,7 @@ class BlockUITests(unittest.TestCase):
         self.assertLess(form.widgets["Rotation"].winfo_rooty(),
                         sidebar_canvas.winfo_rooty() + sidebar_canvas.winfo_height())
 
-    def test_sketch_and_seam_open_large_with_visible_controls(self):
+    def test_sketch_and_seam_open_partial_with_visible_controls(self):
         block_id = self.db.add_block(block())
         self.app.refresh_blocks(block_id)
         self.click(self.app.block_page, "Sketch")
@@ -1951,14 +1951,14 @@ class BlockUITests(unittest.TestCase):
         sketch.deiconify()
         self.root.update()
 
-        def check_window(window, labels):
+        def check_window(window, width, height, labels):
             self.assertGreaterEqual(window.winfo_rootx(), 0)
             self.assertGreaterEqual(window.winfo_rooty(), 0)
             self.assertLessEqual(window.winfo_rootx() + window.winfo_width(), window.winfo_screenwidth())
             self.assertLessEqual(window.winfo_rooty() + window.winfo_height(), window.winfo_screenheight())
-            if window.tk.call("tk", "windowingsystem") != "win32":
-                self.assertGreaterEqual(window.winfo_width(), window.winfo_screenwidth() - 64)
-                self.assertGreaterEqual(window.winfo_height(), window.winfo_screenheight() - 100)
+            self.assertEqual(window.state(), "normal")
+            self.assertEqual(window.winfo_width(), min(width, window.winfo_screenwidth() - 32))
+            self.assertEqual(window.winfo_height(), min(height, window.winfo_screenheight() - 80))
             canvas = next(w for w in descendants(window)
                           if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
             self.assertGreater(canvas.winfo_width(), window.winfo_width() * .25)
@@ -1973,12 +1973,12 @@ class BlockUITests(unittest.TestCase):
                 self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),
                                      window.winfo_rooty() + window.winfo_height())
 
-        check_window(sketch, ("Save Changes", "Print Sketch", "Close"))
+        check_window(sketch, 1000, 850, ("Save Changes", "Print Sketch", "Close"))
         self.click(sketch, "Draw Seam")
         seam = self.app.dialogs[-1]
         seam.deiconify()
         self.root.update()
-        check_window(seam, ("Reset Seam", "Select Empty Area", "Accept Part", "Cancel"))
+        check_window(seam, 950, 760, ("Reset Seam", "Select Empty Area", "Accept Part", "Cancel"))
 
     def test_sketch_maximize_restore_expands_proportionally_and_preserves_edits(self):
         block_id = self.db.add_block(block(FinishedWidth="10", FinishedLength="5"))
@@ -2002,6 +2002,9 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(messages[0].winfo_rootx(), messages[1].winfo_rootx())
         self.assertLess(messages[0].winfo_rooty(), messages[1].winfo_rooty())
         self.click(window, "Full Screen")
+        self.assertEqual(window.state(), "normal")
+        self.assertEqual(window.winfo_width(), int((window.winfo_screenwidth() - 16) * .9))
+        self.assertEqual(window.winfo_height(), int((window.winfo_screenheight() - 48) * .9))
         expanded_bounds = canvas.coords(canvas.find_withtag("block-outline")[0])
         old_width, old_height = original_bounds[2] - original_bounds[0], original_bounds[3] - original_bounds[1]
         width, height = expanded_bounds[2] - expanded_bounds[0], expanded_bounds[3] - expanded_bounds[1]

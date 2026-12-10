@@ -150,23 +150,15 @@ def draw_block_sketch(canvas, block, parts, placements, selected_id=None, grid_s
 
 
 class BlockScreenMixin:
-    @staticmethod
-    def size_sketch_window(window, width_margin=32, height_margin=80):
-        """Fit a sketch window within the screen, leaving room for window decorations."""
-        width = max(1, window.winfo_screenwidth() - width_margin)
-        height = max(1, window.winfo_screenheight() - height_margin)
-        window.geometry(f"{width}x{height}+0+0")
-
-    def show_large_sketch_window(self, window):
-        """Replace the generic dialog placement with a large, screen-bounded window."""
+    def show_partial_sketch_window(self, window, width, height):
+        """Open at the partial-screen size without the generic dialog's vertical offset."""
         window.after_cancel(window.position_after_id)
 
         def place():
             window.position_after_id = None
-            if window.tk.call("tk", "windowingsystem") == "win32":
-                window.state("zoomed")
-            else:
-                self.size_sketch_window(window)
+            fitted_width = min(width, max(1, window.winfo_screenwidth() - 32))
+            fitted_height = min(height, max(1, window.winfo_screenheight() - 80))
+            window.geometry(f"{fitted_width}x{fitted_height}+0+0")
 
         window.position_after_id = window.after_idle(place)
 
@@ -965,7 +957,7 @@ class BlockScreenMixin:
         if not colors:
             raise FieldError("Required", "PartColor")
         window = self.dialog("Draw Seam", "Draw Seam")
-        self.show_large_sketch_window(window)
+        self.show_partial_sketch_window(window, 950, 760)
         ttk.Label(window, text="Click two boundary points to draw a seam across one empty area. "
                   "Then select a triangle or four-sided area to fill.",
                   wraplength=850, padding=8).pack(anchor="w")
@@ -1104,8 +1096,7 @@ class BlockScreenMixin:
             self.block_form.assign(self.block_initial)
         revision = self.block_revision if regular_block else self.db.get_block(block_id)["Revision"]
         window = self.dialog("Block Sketch", "Block Sketch")
-        window.geometry(f"{min(1000, max(1, window.winfo_screenwidth() - 32))}"
-                        f"x{min(850, max(1, window.winfo_screenheight() - 80))}+0+0")
+        self.show_partial_sketch_window(window, 1000, 850)
         window.nav.title.configure(text="Block Sketch")
         legend = ttk.Label(window, text="Labels: part ID / instance number", padding=(8, 0))
         legend.pack(anchor="w")
@@ -1113,27 +1104,21 @@ class BlockScreenMixin:
 
         def maximize():
             nonlocal normal_geometry
-            if normal_geometry is not None and (
-                    window.tk.call("tk", "windowingsystem") != "win32" or window.state() == "zoomed"):
+            if normal_geometry is not None:
                 return
             if window.position_after_id is not None:
                 window.after_cancel(window.position_after_id)
                 window.position_after_id = None
             window.update_idletasks()
             normal_geometry = window.geometry()
-            if window.tk.call("tk", "windowingsystem") == "win32":
-                window.state("zoomed")
-            else:
-                width = max(520, window.winfo_screenwidth() - 16)
-                height = max(200, window.winfo_screenheight() - 48)
-                window.geometry(f"{width}x{height}+0+0")
+            width = max(1, int((window.winfo_screenwidth() - 16) * .9))
+            height = max(1, int((window.winfo_screenheight() - 48) * .9))
+            window.geometry(f"{width}x{height}+0+0")
 
         def restore():
             nonlocal normal_geometry
             if normal_geometry is None:
                 return
-            if window.tk.call("tk", "windowingsystem") == "win32":
-                window.state("normal")
             window.geometry(normal_geometry)
             normal_geometry = None
 
@@ -1143,15 +1128,6 @@ class BlockScreenMixin:
         self.button(screen_help.master, "Partial Screen", restore)
         screen_help.pack(side="left", padx=(0, 5))
 
-        def place_initially():
-            window.position_after_id = None
-            if window.tk.call("tk", "windowingsystem") == "win32":
-                maximize()
-            else:
-                self.size_sketch_window(window)
-
-        window.after_cancel(window.position_after_id)
-        window.position_after_id = window.after_idle(place_initially)
         block = self.db.get_block(block_id)
         scale = float(Decimal(block["Scale"]) / 100)
         width = block["FinishedWidth"] / UNITS_PER_INCH * scale
