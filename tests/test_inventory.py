@@ -30,6 +30,7 @@ def downgrade_color_value_schema(connection):
     connection.execute("ALTER TABLE FabricPiece DROP COLUMN ColorValue")
     if connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='BlockPart'").fetchone():
+        connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
         connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
         connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
         connection.execute("ALTER TABLE BlockPart DROP COLUMN MaximumColorValue")

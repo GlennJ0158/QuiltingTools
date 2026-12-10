@@ -4,12 +4,12 @@ import json
 import re
 from pathlib import Path
 
-from .blocks import BLOCK_FIELDS, PART_FIELDS, parse_block, parse_part, validate_layout
+from .blocks import BLOCK_FIELDS, PART_FIELDS, custom_triangle_vertices, parse_block, parse_part, validate_layout
 from .model import FieldError, display_measurement, measurement
 
 
 FORMAT = "QuiltingTools Block"
-VERSION = 4
+VERSION = 5
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_PLACEMENTS = 10000
 BLOCK_NAMES = tuple(field.name for field in BLOCK_FIELDS)
@@ -58,7 +58,7 @@ def decode_exchange(content, choices=None):
 
 def validate_exchange(document, choices=None):
     _object(document, ("format", "version", "units", "block", "rule", "parts"), "Exchange file")
-    if document["format"] != FORMAT or type(document["version"]) is not int or document["version"] not in (2, 3, VERSION):
+    if document["format"] != FORMAT or type(document["version"]) is not int or document["version"] not in (2, 3, 4, VERSION):
         _invalid("Unsupported block exchange format or version.")
     if document["units"] != "inch" or document["rule"] not in ("Legacy", "Distinct", "Grouped"):
         _invalid("The file must use inches and a supported fabric rule.")
@@ -70,16 +70,33 @@ def validate_exchange(document, choices=None):
         _invalid("A block must contain at least one part.")
     parts, placements, groups = [], [], {}
     for index, item in enumerate(document["parts"], 1):
-        _object(item, ("values", "placements"), f"Part {index}")
+        _object(item, ("values", "placements", "vertices") if document["version"] >= 5
+                else ("values", "placements"), f"Part {index}")
         names = tuple(name for name in PART_NAMES if name != "SlantOffset") if document["version"] == 2 else PART_NAMES
         values = _object(item["values"], names, f"Part {index} values")
         if document["version"] == 2:
             values = {**values, "SlantOffset": ""}
         if document["version"] < 4 and values["Shape"] in ("Quarter Circle", "Curved Corner"):
             _invalid(f"Part {index} uses a shape introduced in version 4.")
+        if document["version"] < 5 and values["Shape"] == "Custom Triangle":
+            _invalid(f"Part {index} uses a shape introduced in version 5.")
         if any(not isinstance(value, str) for value in values.values()):
             _invalid(f"Part {index} fields must be text values.")
         part = parse_part(values, choices)
+        if document["version"] >= 5:
+            vertices = item["vertices"]
+            if part["Shape"] == "Custom Triangle":
+                if (not isinstance(vertices, list) or len(vertices) != 3 or
+                        any(not isinstance(point, list) or len(point) != 2 or
+                            any(not isinstance(value, str) for value in point) for point in vertices)):
+                    _invalid(f"Part {index} has invalid triangle vertices.")
+                def coordinate(value):
+                    return 0 if re.fullmatch(r"0(?:\.0{1,6})?", value.strip()) else measurement(value, "Vertices")
+                part["Vertices"] = json.dumps([[coordinate(value) for value in point] for point in vertices],
+                                              separators=(",", ":"))
+                custom_triangle_vertices(part)
+            elif vertices is not None:
+                _invalid(f"Part {index} does not support triangle vertices.")
         if not isinstance(item["placements"], list) or len(item["placements"]) != part["NumberInBlock"]:
             _invalid(f"Part {index} must have one placement for each instance.")
         part["ID"] = index
@@ -121,7 +138,8 @@ def encode_template(block, parts, placements, rule):
     block_values = {name: str(block[name]) for name in BLOCK_NAMES}
     for name in ("FinishedWidth", "FinishedLength", "SeamAllowance"):
         block_values[name] = display_measurement(block[name])
-    document = {"format": FORMAT, "version": VERSION, "units": "inch",
+    version = VERSION if any(part["Shape"] == "Custom Triangle" for part in parts) else 4
+    document = {"format": FORMAT, "version": version, "units": "inch",
                 "block": block_values, "rule": rule["mode"], "parts": []}
     for part in parts:
         values = {name: "" if part[name] is None else str(part[name]) for name in PART_NAMES}
@@ -134,5 +152,10 @@ def encode_template(block, parts, placements, rule):
                 rows.append({"x": display_measurement(placement["X"]), "y": display_measurement(placement["Y"]),
                              "rotation": placement["Rotation"], "mirrored": bool(placement["Mirrored"]),
                              "group": rule["groups"].get(placement["ID"], "")})
-        document["parts"].append({"values": values, "placements": rows})
+        item = {"values": values, "placements": rows}
+        if version >= 5:
+            item["vertices"] = ([[display_measurement(value) for value in point]
+                                 for point in custom_triangle_vertices(part)]
+                                if part["Shape"] == "Custom Triangle" else None)
+        document["parts"].append(item)
     return document

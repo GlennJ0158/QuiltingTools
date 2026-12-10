@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from quilting.block_exchange import decode_exchange, validate_exchange
+from quilting.blocks import custom_triangle, split_empty_region, validate_layout
 from quilting.database import Database
 from quilting.model import FieldError
 from quilting.svg_blocks import import_svg
@@ -72,6 +73,40 @@ class BlockExchangeTests(unittest.TestCase):
         document["version"] = 3
         with self.assertRaises(FieldError):
             decode_exchange(json.dumps(document).encode(), self.choices)
+
+    def test_seam_triangles_exchange_copy_and_resize(self):
+        template = self.db.add_template(block(BlockName="Seam template"))
+        current = self.db.get_block(template)
+        _, regions = split_empty_region(current, [], [], (0, 0), (10_000_000, 10_000_000), 1)
+        staged = []
+        for index, region in enumerate(regions, 1):
+            triangle, position = custom_triangle(region, "Red")
+            triangle["ID"] = -index
+            position.update(ID=-index, BlockPartID=-index)
+            staged.append((triangle, position))
+        self.db.save_block_placements(template, 1, [], {}, staged)
+        source = self.db.template_exchange(template)
+        self.assertEqual(source["version"], 5)
+        source["block"]["BlockName"] = "Seam copy"
+        imported = self.db.import_template(decode_exchange(json.dumps(source).encode(), self.choices))
+        self.assertEqual([p["Vertices"] for p in self.db.block_parts(imported)],
+                         [p["Vertices"] for p in self.db.block_parts(template)])
+        resized = self.db.create_block_from_saved_template(imported, block(FinishedWidth="20", FinishedLength="10"))
+        self.assertEqual(validate_layout(self.db.get_block(resized), self.db.block_parts(resized),
+                                         self.db.block_placements(resized)), [])
+        copied = self.db.copy_block(resized)
+        self.assertEqual([p["Vertices"] for p in self.db.block_parts(copied)],
+                         [p["Vertices"] for p in self.db.block_parts(resized)])
+        self.db.approve_block(resized, 1)
+        quilt = self.db.add_quilt("Seam quilt")
+        self.db.set_quilt_use(quilt, 1, resized, 1)
+        from quilting.quilt_report import cutting_list_description
+        report = cutting_list_description(self.db.get_quilt_plan(self.db.create_quilt_plan(quilt, 2)), "Entire Quilt")
+        self.assertIn("Custom Triangle", report)
+        invalid = copy.deepcopy(source)
+        invalid["parts"][0]["vertices"][0][0] = "-1"
+        with self.assertRaises(FieldError):
+            decode_exchange(json.dumps(invalid).encode(), self.choices)
 
     def test_svg_parallelogram_round_trip_resize_and_cutting_plan(self):
         content = b'''<svg width="10in" height="10in" viewBox="0 0 10 10">

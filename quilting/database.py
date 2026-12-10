@@ -11,8 +11,9 @@ from pathlib import Path
 from shapely import affinity
 
 from .backs import MAX_PANELS, MINIMUM_PART, PALETTE
-from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, SKETCH_TRAY_GAP, circular_design, fit_linear_polygon, parse_block,
-                     parse_part, placed_shape, validate_layout)
+from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, PART_FIELDS, SKETCH_TRAY_GAP, circular_design, custom_triangle,
+                     custom_triangle_vertices, fit_linear_polygon, parse_block, parse_part, placed_shape,
+                     placement_fits, validate_layout)
 from .block_templates import BLOCK_TEMPLATES, build_block_template
 from .block_exchange import encode_template, validate_exchange
 from .quilt_planner import plan_quilt
@@ -33,7 +34,7 @@ from .model import (
 )
 
 APPLICATION_ID = 0x5155494C
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 
 class MissingHelp(FieldError):
@@ -75,7 +76,8 @@ CREATE TABLE BlockPart (
         (typeof(MaximumColorValue) = 'integer' AND MaximumColorValue BETWEEN 1 AND 10
          AND MinimumColorValue IS NOT NULL AND MinimumColorValue <= MaximumColorValue)),
     Applique INTEGER NOT NULL DEFAULT 0 CHECK(Applique IN (0, 1)),
-    SlantOffset INTEGER CHECK(SlantOffset IS NULL OR SlantOffset > 0)
+    SlantOffset INTEGER CHECK(SlantOffset IS NULL OR SlantOffset > 0),
+    Vertices TEXT
 );
 CREATE TABLE BlockPartPlacement (
     ID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -359,7 +361,7 @@ TABLE_COLUMNS = {
                    "Scale", "SeamAllowance", "Status", "Revision", "DateCreated", "DateModified"),
     "BlockPart": ("ID", "QuiltBlockID", "PartName", "Shape", "PartColor", "NumberInBlock",
                   "PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter",
-                  "MinimumColorValue", "MaximumColorValue", "Applique", "SlantOffset"),
+                  "MinimumColorValue", "MaximumColorValue", "Applique", "SlantOffset", "Vertices"),
     "BlockPartPlacement": ("ID", "BlockPartID", "Instance", "X", "Y", "Rotation", "Mirrored"),
     "BlockFabricRule": ("QuiltBlockID", "Mode"),
     "PlacementFabricGroup": ("PlacementID", "GroupName"),
@@ -457,7 +459,7 @@ class Database:
                     "INSERT OR IGNORE INTO Dropdown "
                     "(TableName, FieldName, ListItem, Def, Use, UserModified) "
                     "VALUES ('Block Parts', 'Shape', ?, 0, 1, 0)",
-                    (("Quarter Circle",), ("Curved Corner",)))
+                    (("Quarter Circle",), ("Curved Corner",), ("Custom Triangle",)))
                 self._seed_builtin_templates()
                 self._update_fabric_filter_help()
                 self._update_fabric_group_help()
@@ -506,6 +508,8 @@ class Database:
                 continue
             columns = tuple(row[1] for row in connection.execute(f'PRAGMA table_info("{table}")'))
             if version < 15 and table == "FabricPiece":
+                expected = expected[:-1]
+            if version < 22 and table == "BlockPart":
                 expected = expected[:-1]
             if version < 21 and table == "BlockPart":
                 expected = expected[:-1]
@@ -609,6 +613,8 @@ class Database:
                 self.connection.execute(
                     "ALTER TABLE BlockPart ADD COLUMN SlantOffset INTEGER "
                     "CHECK(SlantOffset IS NULL OR SlantOffset > 0)")
+            if 9 <= version < 22:
+                self.connection.execute("ALTER TABLE BlockPart ADD COLUMN Vertices TEXT")
             if 9 <= version < 16:
                 self.connection.execute("""
                     CREATE TABLE QuiltPartFabric (
@@ -955,6 +961,11 @@ class Database:
     def _update_block_sketch_help(self):
         defaults = default_help()
         hover, full = defaults["Block Parts", "ScreenHelp"]
+        triangle_help = (" Custom triangles are created with Draw Seam. Their side lengths are rounded display "
+                         "values and cannot be edited; their exact vertices define the shape.")
+        self.connection.execute(
+            "UPDATE HelpText SET FullText=? WHERE TableName='Block Parts' AND FieldName='ScreenHelp' "
+            "AND HoverText=? AND FullText=?", (full, hover, full.removesuffix(triangle_help)))
         self.connection.execute(
             "UPDATE HelpText SET FullText=? WHERE TableName='Block Parts' AND FieldName='ScreenHelp' "
             "AND HoverText=? AND FullText=?", (full, hover, full.split(" Optional Bounding Box entry")[0]))
@@ -963,10 +974,11 @@ class Database:
                  "calculated from width."),
                 ("BoundingHeight", " For an equilateral triangle, height is calculated from its width.")):
             hover, full = defaults["Block Parts", field]
+            old_full = full.removesuffix(triangle_help) if field == "ScreenHelp" else full
             self.connection.execute(
                 "UPDATE HelpText SET FullText=? WHERE TableName='Block Parts' AND FieldName=? "
                 "AND HoverText=? AND FullText=?",
-                (full, field, hover, full.removesuffix(suffix)))
+                (full, field, hover, old_full.removesuffix(suffix)))
         old_screen = (
             "Arrange each part instance.",
             "Choose a part instance, enter its unscaled base position, rotation and mirror setting, or "
@@ -1894,11 +1906,11 @@ class Database:
             for part in parsed["parts"]:
                 names = ("PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
                          "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
-                         "Applique", "SlantOffset")
+                         "Applique", "SlantOffset", "Vertices")
                 part_ids[part["ID"]] = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, " + ", ".join(names) + ") VALUES (" +
                     ", ".join("?" for _ in range(len(names) + 1)) + ")",
-                    (block_id, *(part[name] for name in names))).lastrowid
+                    (block_id, *(part.get(name) for name in names))).lastrowid
             for placement in parsed["placements"]:
                 placement_id = self.connection.execute(
                     "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
@@ -1936,7 +1948,13 @@ class Database:
         for part in source_parts:
             grouped = {}
             for placement in (p for p in source_placements if p["BlockPartID"] == part["ID"]):
-                if uniform:
+                if part["Shape"] == "Custom Triangle":
+                    target = affinity.scale(placed_shape(part, placement, UNITS_PER_INCH),
+                                            width_ratio, length_ratio, origin=(0, 0))
+                    candidate, position = custom_triangle(target, part["PartColor"], part["PartName"])
+                    candidate.update({name: part[name] for name in
+                                      ("MinimumColorValue", "MaximumColorValue", "Applique")})
+                elif uniform:
                     numerator, denominator = clean["FinishedWidth"], source["FinishedWidth"]
                     def resize(value):
                         return None if value is None else (value * numerator + denominator // 2) // denominator
@@ -1946,7 +1964,7 @@ class Database:
                 else:
                     target = affinity.scale(placed_shape(part, placement), width_ratio, length_ratio, origin=(0, 0))
                     candidate, position = fit_linear_polygon(target, part, placement)
-                key = (candidate["Shape"], *(candidate[name] for name in dimensions))
+                key = (candidate["Shape"], *(candidate[name] for name in dimensions), candidate.get("Vertices"))
                 if key not in grouped:
                     grouped[key] = (candidate, [])
                 grouped[key][1].append((position, rule["groups"].get(placement["ID"])))
@@ -1976,10 +1994,11 @@ class Database:
                 new_part = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
                     "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
-                    "MaximumColorValue, Applique, SlantOffset) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "MaximumColorValue, Applique, SlantOffset, Vertices) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (block_id, *(parsed[name] for name in ("PartName", "Shape", "PartColor", "NumberInBlock",
                                                            *dimensions[:-1], "MinimumColorValue", "MaximumColorValue",
-                                                           "Applique", "SlantOffset")))).lastrowid
+                                                           "Applique", "SlantOffset")), part.get("Vertices"))).lastrowid
                 for instance, (placement, group) in enumerate(placements, 1):
                     new_placement = self.connection.execute(
                         "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
@@ -2082,11 +2101,12 @@ class Database:
                 result = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
                     "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
-                    "MaximumColorValue, Applique, SlantOffset) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "MaximumColorValue, Applique, SlantOffset, Vertices) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (new_id, *(part[name] for name in (
                         "PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
                         "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
-                        "Applique", "SlantOffset"))))
+                        "Applique", "SlantOffset", "Vertices"))))
                 self.connection.execute(
                     "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
                     "SELECT ?, Instance, X, Y, Rotation, Mirrored FROM BlockPartPlacement WHERE BlockPartID = ?",
@@ -2133,6 +2153,14 @@ class Database:
         })
         with self._write_transaction():
             self._block_draft(block_id, revision)
+            existing = (next((part for part in self.block_parts(block_id) if part["ID"] == part_id), None)
+                        if part_id is not None else None)
+            if clean["Shape"] == "Custom Triangle":
+                if existing is None or existing["Shape"] != "Custom Triangle":
+                    raise FieldError("Database", "BlockPart", detail="Create custom triangles using Draw Seam.")
+                if any(clean[name] != existing[name] for name in ("SideA", "SideB", "SideC")):
+                    raise FieldError("Database", "BlockPart", detail=(
+                        "The side lengths of a seam triangle cannot be edited; create a new seam instead."))
             if part_id is None:
                 cursor = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
@@ -2144,8 +2172,10 @@ class Database:
                 cursor = self.connection.execute(
                     "UPDATE BlockPart SET PartName=?, Shape=?, PartColor=?, NumberInBlock=?, "
                     "PartWidth=?, PartLength=?, SideA=?, SideB=?, SideC=?, Diameter=?, "
-                    "MinimumColorValue=?, MaximumColorValue=?, Applique=?, SlantOffset=? "
-                    "WHERE ID=? AND QuiltBlockID=?", (*clean.values(), part_id, block_id))
+                    "MinimumColorValue=?, MaximumColorValue=?, Applique=?, SlantOffset=?, Vertices=? "
+                    "WHERE ID=? AND QuiltBlockID=?",
+                    (*clean.values(), existing["Vertices"] if clean["Shape"] == "Custom Triangle" else None,
+                     part_id, block_id))
                 if cursor.rowcount != 1:
                     raise FieldError("MissingRecord", "BlockPart")
             self.connection.execute(
@@ -2165,7 +2195,8 @@ class Database:
                 if next_y:
                     next_y += SKETCH_TRAY_GAP
                 new_geometry = placed_shape(
-                    clean, {"X": 0, "Y": 0, "Rotation": 0, "Mirrored": False})
+                    {**clean, "Vertices": existing["Vertices"] if clean["Shape"] == "Custom Triangle" else None},
+                    {"X": 0, "Y": 0, "Rotation": 0, "Mirrored": False})
                 new_height = max(1, round((new_geometry.bounds[3] - new_geometry.bounds[1]) * UNITS_PER_INCH))
                 existing_instances = {placement["Instance"] for placement in placements
                                       if placement["BlockPartID"] == part_id}
@@ -2214,7 +2245,7 @@ class Database:
                 raise FieldError("MissingRecord", "BlockPartPlacement")
             self._touch_block(block_id)
 
-    def save_block_placements(self, block_id, revision, placements, applique):
+    def save_block_placements(self, block_id, revision, placements, applique, new_parts=()):
         for item in placements:
             if (type(item["ID"]) is not int or type(item["X"]) is not int or item["X"] < 0
                     or type(item["Y"]) is not int or item["Y"] < 0
@@ -2226,7 +2257,7 @@ class Database:
                        for part_id, value in applique.items())):
             raise FieldError("Choice", "BlockPartPlacement")
         with self._write_transaction():
-            self._block_draft(block_id, revision)
+            block = self._block_draft(block_id, revision)
             for part_id, value in applique.items():
                 cursor = self.connection.execute(
                     "UPDATE BlockPart SET Applique=? WHERE ID=? AND QuiltBlockID=?",
@@ -2240,8 +2271,45 @@ class Database:
                     (item["X"], item["Y"], item["Rotation"], int(item["Mirrored"]), item["ID"], block_id))
                 if cursor.rowcount != 1:
                     raise FieldError("MissingRecord", "BlockPartPlacement")
-            if placements or applique:
+            ids = {}
+            for part, position in new_parts:
+                if (type(part.get("ID")) is not int or part["ID"] >= 0 or part["ID"] in ids
+                        or part.get("Shape") != "Custom Triangle" or type(part.get("Applique")) is not bool
+                        or part.get("NumberInBlock") != 1 or type(position.get("ID")) is not int
+                        or position["ID"] >= 0 or position.get("BlockPartID") != part["ID"]
+                        or position.get("Instance") != 1 or type(position.get("X")) is not int
+                        or type(position.get("Y")) is not int or min(position["X"], position["Y"]) < 0
+                        or type(position.get("Rotation")) is not int or not 0 <= position["Rotation"] < 360
+                        or type(position.get("Mirrored")) is not bool):
+                    raise FieldError("Choice", "BlockPartPlacement")
+                custom_triangle_vertices(part)
+                values = {field.name: "" if part[field.name] is None else str(part[field.name])
+                          for field in PART_FIELDS}
+                values["Applique"] = "Yes" if part["Applique"] else "No"
+                for name in ("SideA", "SideB", "SideC"):
+                    values[name] = display_measurement(part[name])
+                parsed = parse_part(values, {"PartColor": self.dropdown_items("Block Parts", "PartColor")})
+                current_parts = self.block_parts(block_id)
+                current_positions = self.block_placements(block_id)
+                if (position["X"] < block["FinishedWidth"] + SKETCH_TRAY_GAP and
+                        not placement_fits(block, [*current_parts, part], [*current_positions, position], position)):
+                    raise FieldError("Database", "Block Sketch", detail=(
+                        "A new triangle overlaps another base part or extends outside the block."))
+                names = ("PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
+                         "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
+                         "Applique", "SlantOffset")
+                new_id = self.connection.execute(
+                    "INSERT INTO BlockPart (QuiltBlockID, " + ", ".join(names) + ", Vertices) VALUES (" +
+                    ", ".join("?" for _ in range(len(names) + 2)) + ")",
+                    (block_id, *(parsed[name] for name in names), part["Vertices"])).lastrowid
+                placement_id = self.connection.execute(
+                    "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
+                    "VALUES (?, 1, ?, ?, ?, ?)",
+                    (new_id, position["X"], position["Y"], position["Rotation"], position["Mirrored"])).lastrowid
+                ids[part["ID"]] = (new_id, placement_id)
+            if placements or applique or new_parts:
                 self._touch_block(block_id)
+            return ids
 
     def approve_block(self, block_id, revision):
         with self._write_transaction():

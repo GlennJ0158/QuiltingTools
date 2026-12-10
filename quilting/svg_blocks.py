@@ -197,7 +197,7 @@ def import_svg(content, filename, choices=None):
         values["Applique"] = "No"
         for name in DIMENSIONS:
             values[name] = "" if part[name] is None else display_measurement(part[name])
-        doc["parts"].append({"values": values, "placements": [{
+        doc["parts"].append({"values": values, "vertices": None, "placements": [{
             "x": display_measurement(placement["X"]), "y": display_measurement(placement["Y"]),
             "rotation": placement["Rotation"], "mirrored": placement["Mirrored"], "group": ""}]})
 
