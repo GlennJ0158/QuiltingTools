@@ -2077,7 +2077,7 @@ class BlockUITests(unittest.TestCase):
         original_bounds = canvas.coords(canvas.find_withtag("block-outline")[0])
         messages = [w for w in descendants(window) if isinstance(w, ttk.Label)
                     and ("Parts do not completely cover" in w.cget("text")
-                         or "Cut outline bounding size" in w.cget("text"))]
+                         or "Fabric rectangle needed (with seam allowance)" in w.cget("text"))]
         self.assertEqual(len(messages), 2)
         self.assertEqual(messages[0].winfo_rootx(), messages[1].winfo_rootx())
         self.assertLess(messages[0].winfo_rooty(), messages[1].winfo_rooty())

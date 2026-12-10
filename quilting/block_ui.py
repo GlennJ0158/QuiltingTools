@@ -1345,7 +1345,7 @@ class BlockScreenMixin:
             minx, miny, maxx, maxy = cut.bounds
             cut_width = display_fractional_measurement(Decimal(str(maxx - minx)) * UNITS_PER_INCH, round_up=True)
             cut_length = display_fractional_measurement(Decimal(str(maxy - miny)) * UNITS_PER_INCH, round_up=True)
-            dimensions.configure(text=f"Cut outline bounding size: {cut_width} x {cut_length} in "
+            dimensions.configure(text=f"Fabric rectangle needed (with seam allowance): {cut_width} x {cut_length} in "
                                  "(~ rounded up to 1/16 in; uniform seam offset)")
             for name, value in (("PositionX", display_measurement(p["X"]) if p["X"] else "0"),
                                 ("PositionY", display_measurement(p["Y"]) if p["Y"] else "0"),
@@ -1757,7 +1757,7 @@ class BlockScreenMixin:
                 cut_width = display_fractional_measurement(Decimal(str(x2 - x1)) * UNITS_PER_INCH, round_up=True)
                 cut_length = display_fractional_measurement(Decimal(str(y2 - y1)) * UNITS_PER_INCH, round_up=True)
                 lines.append(f'{part["PartName"]} ({part["ID"]}/{p["Instance"]}, {part["Shape"]}, '
-                             f'{part["PartColor"]}): cut outline bounding size {cut_width} x {cut_length} in')
+                             f'{part["PartColor"]}): fabric rectangle needed (with seam allowance) {cut_width} x {cut_length} in')
             for points in outlines:
                 svg.append(f'<polygon points="{points}" fill="none" stroke="black" stroke-width="4"/>')
                 svg.append(f'<polygon points="{points}" fill="none" stroke="white" stroke-width="2"/>')

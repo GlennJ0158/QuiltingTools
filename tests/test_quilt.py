@@ -444,7 +444,7 @@ class QuiltCuttingListTests(unittest.TestCase):
         self.assertIn("Total blocks: 36; required parts: 36", report)
         self.assertEqual(report.count("36 Red Square"), 1)
         self.assertIn("finished width 2, length 2 in", report)
-        self.assertIn("seam allowance 1/4 in; cut bounding size 2 1/2 x 2 1/2 in", report)
+        self.assertIn("seam allowance 1/4 in; fabric rectangle needed (with seam allowance) 2 1/2 x 2 1/2 in", report)
         self.assertIn(f"18 from Fabric First ({self.fabric_a}) / Red, 2 1/2 x 45 in", report)
         self.assertIn(f"16 from Fabric Second ({self.fabric_b}) / Red, 2 1/2 x 40 in", report)
         self.assertIn("Missing: 2", report)

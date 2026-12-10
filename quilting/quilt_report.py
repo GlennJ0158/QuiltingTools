@@ -79,7 +79,7 @@ def cutting_list_description(plan, mode):
         lines.append(f"  {name}{group['required']} {part['PartColor']} {part['Shape']}; "
                      f"finished {finished} in; seam allowance "
                      f"{_measurement(group['block']['SeamAllowance'])} in; "
-                     f"cut bounding size {_measurement(item['cut_width'], round_up=True)} x "
+                     f"fabric rectangle needed (with seam allowance) {_measurement(item['cut_width'], round_up=True)} x "
                      f"{_measurement(item['cut_length'], round_up=True)} in; "
                      f"{'mirrored' if item['mirrored'] else 'not mirrored'}{value_range}")
         for source, count in group["sources"].values():
