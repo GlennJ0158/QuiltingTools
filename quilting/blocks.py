@@ -437,7 +437,7 @@ def gap_part(region, color, name="Seam part"):
                 return parallelogram_part(region, color, name)
             except FieldError:
                 return quadrilateral_part(region, color, name)
-    raise FieldError("Database", "Block Sketch", detail=(
+    raise FieldError("Choice", "Draw Seam", reason="seam_geometry", detail=(
         "Select a triangle or four-sided area."))
 
 
@@ -462,7 +462,7 @@ def empty_regions(block, parts, placements):
     tolerance_area = max(100, target.length * 0.5)
     if (base_union.difference(target).area > tolerance_area
             or sum(g.area for g in bases) - base_union.area > tolerance_area):
-        raise FieldError("Database", "Block Sketch", detail=(
+        raise FieldError("Choice", "Draw Seam", reason="seam_geometry", detail=(
             "Existing base pieces must be inside the block and must not overlap."))
     filled = unary_union([geometry for _, geometry in positioned])
     empty = target.difference(filled)
@@ -470,14 +470,10 @@ def empty_regions(block, parts, placements):
     return [region for region in regions if not region.is_empty and region.geom_type == "Polygon"]
 
 
-def snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance):
-    """Snap a seam endpoint to a nearby empty-region boundary, otherwise to the grid."""
-    point_geometry = Point(point)
-    nearest = []
-    corners = []
-    for region in empty_regions(block, parts, placements):
-        boundary_point = nearest_points(point_geometry, region.boundary)[1]
-        nearest.append((point_geometry.distance(boundary_point), boundary_point.x, boundary_point.y))
+def seam_boundary_corners(regions):
+    """Return real boundary corners, excluding the facets used to approximate arcs."""
+    corners = set()
+    for region in regions:
         for ring in (region.exterior, *region.interiors):
             coordinates = list(ring.coords)[:-1]
             for index, vertex in enumerate(coordinates):
@@ -487,10 +483,23 @@ def snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance):
                 angle = abs(math.atan2(incoming[0] * outgoing[1] - incoming[1] * outgoing[0],
                                        incoming[0] * outgoing[0] + incoming[1] * outgoing[1]))
                 if angle > math.radians(5):
-                    corners.append((point_geometry.distance(Point(vertex)), vertex[0], vertex[1]))
+                    corners.add(vertex)
+    return sorted(corners)
+
+
+def snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance, *, corner_targets=None):
+    """Snap a seam endpoint to a nearby empty-region boundary, otherwise to the grid."""
+    point_geometry = Point(point)
+    nearest = []
+    regions = empty_regions(block, parts, placements)
+    for region in regions:
+        boundary_point = nearest_points(point_geometry, region.boundary)[1]
+        nearest.append((point_geometry.distance(boundary_point), boundary_point.x, boundary_point.y))
+    corners = [(point_geometry.distance(Point(vertex)), *vertex) for vertex in
+               (seam_boundary_corners(regions) if corner_targets is None else corner_targets)]
     corner = min(corners, default=None)
-    if corner is not None and corner[0] <= max(0, tolerance):
-        return round(corner[1]), round(corner[2])
+    if corner is not None and corner[0] <= max(0, tolerance) + 1e-6:
+        return corner[1], corner[2]
     if nearest:
         distance, x, y = min(nearest)
         if distance <= max(0, tolerance):
@@ -499,27 +508,43 @@ def snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance):
     return tuple(round(value / step) * step for value in point)
 
 
+def split_seam_region(region, start, end, tolerance):
+    """Return a valid split of this region, or None when the seam cannot divide it."""
+    endpoints = [nearest_points(Point(point), region.boundary)[1] for point in (start, end)]
+    distances = [Point(point).distance(endpoint) for point, endpoint in zip((start, end), endpoints)]
+    if max(distances) > tolerance:
+        return None
+    line = LineString(endpoints)
+    if line.length <= 1 or not region.buffer(0.01).covers(line):
+        return None
+    dx = (endpoints[1].x - endpoints[0].x) / line.length
+    dy = (endpoints[1].y - endpoints[0].y) / line.length
+    # Keep the exact boundary endpoints as vertices so extension cannot miss a corner.
+    extended = LineString(((endpoints[0].x - dx * 0.1, endpoints[0].y - dy * 0.1),
+                           endpoints[0], endpoints[1],
+                           (endpoints[1].x + dx * 0.1, endpoints[1].y + dy * 0.1)))
+    result = split(region, extended)
+    if len(result.geoms) == 2:
+        return sum(distances), endpoints, list(result.geoms)
+    return None
+
+
+def seam_corner_targets(block, parts, placements, start):
+    """Return corners that can form a seam from start without crossing an existing part."""
+    regions = empty_regions(block, parts, placements)
+    return [corner for corner in seam_boundary_corners(regions)
+            if any(split_seam_region(region, start, corner, 0.001) is not None for region in regions)]
+
+
 def split_empty_region(block, parts, placements, start, end, tolerance):
     """Split one empty region with a seam, using unscaled millionths of an inch."""
-    regions = empty_regions(block, parts, placements)
     options = []
-    for region in regions:
-        endpoints = [nearest_points(Point(point), region.boundary)[1] for point in (start, end)]
-        distances = [Point(point).distance(endpoint) for point, endpoint in zip((start, end), endpoints)]
-        if max(distances) > tolerance:
-            continue
-        line = LineString(endpoints)
-        if line.length <= 1 or not region.buffer(0.01).covers(line):
-            continue
-        dx = (endpoints[1].x - endpoints[0].x) / line.length
-        dy = (endpoints[1].y - endpoints[0].y) / line.length
-        extended = LineString(((endpoints[0].x - dx * 0.1, endpoints[0].y - dy * 0.1),
-                               (endpoints[1].x + dx * 0.1, endpoints[1].y + dy * 0.1)))
-        result = split(region, extended)
-        if len(result.geoms) == 2:
-            options.append((sum(distances), endpoints, list(result.geoms)))
+    for region in empty_regions(block, parts, placements):
+        option = split_seam_region(region, start, end, tolerance)
+        if option is not None:
+            options.append(option)
     if not options:
-        raise FieldError("Database", "Block Sketch", detail=(
+        raise FieldError("Choice", "Draw Seam", reason="seam_geometry", detail=(
             "Draw the seam between two boundary points of the same empty area without crossing a part."))
     _, endpoints, regions = min(options, key=lambda option: option[0])
     return tuple((point.x, point.y) for point in endpoints), regions
@@ -528,19 +553,22 @@ def split_empty_region(block, parts, placements, start, end, tolerance):
 def region_vertices(region, count=None):
     """Return representable integer vertices for a straight-sided region."""
     if region.geom_type != "Polygon" or region.is_empty or region.interiors:
-        raise FieldError("Database", "Block Sketch", detail="Select a straight-sided empty area without holes.")
+        raise FieldError("Choice", "Draw Seam", reason="seam_geometry",
+                         detail="Select a straight-sided empty area without holes.")
     simplified = region.simplify(0.001, preserve_topology=True)
     coordinates = list(simplified.exterior.coords)[:-1]
     if count is not None and len(coordinates) != count:
-        raise FieldError("Database", "Block Sketch", detail=f"The selected area must have {count} sides.")
+        raise FieldError("Choice", "Draw Seam", reason="seam_geometry",
+                         detail=f"The selected area must have {count} sides.")
     rounded = [(round(x), round(y)) for x, y in coordinates]
     if any(abs(x - rx) > 0.001 or abs(y - ry) > 0.001
            for (x, y), (rx, ry) in zip(coordinates, rounded)):
-        raise FieldError("Database", "Block Sketch", detail=(
+        raise FieldError("Choice", "Draw Seam", reason="seam_geometry", detail=(
             "The selected vertices cannot be represented to a millionth of an inch."))
     polygon = Polygon(rounded)
     if not polygon.is_valid or polygon.area <= 0 or polygon.symmetric_difference(region).area > 1:
-        raise FieldError("Database", "Block Sketch", detail="The selected area cannot be represented exactly.")
+        raise FieldError("Choice", "Draw Seam", reason="seam_geometry",
+                         detail="The selected area cannot be represented exactly.")
     return rounded
 
 

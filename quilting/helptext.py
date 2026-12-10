@@ -131,7 +131,11 @@ SCREEN_HELP = {
                   "empty area to preview a seam, then click a triangular or four-sided area to fill. Endpoints snap "
                   "to nearby vertices or the snap grid and boundary. Accept Part stages the exact fixed piece. "
                   "Select Empty Area can fill an existing gap without a seam. Save Changes commits "
-                  "it with other sketch edits; Cancel leaves the sketch unchanged."),
+                  "it with other sketch edits; Cancel leaves the sketch unchanged. "
+                  "After the first point, blue circles mark corners that can form a valid seam. "
+                  "Each circle is 1/4 inch in diameter on screen using the display's reported scaling. "
+                  "Clicks on or inside a circle select its exact corner. Other boundary points remain available. "
+                  "An invalid second point keeps the first point and displays drawing-specific advice."),
     "Fabric Rules": ("Set fabric selection rules for this block.", "Choose Legacy, Distinct, or Grouped. "
                      "Assign the same group name to positions that must share a fabric name; blank "
                      "positions are independent. Distinct also prefers different names across groups."),

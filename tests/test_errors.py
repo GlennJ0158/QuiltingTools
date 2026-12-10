@@ -51,6 +51,17 @@ class ErrorMessageTests(unittest.TestCase):
         self.assertTrue({row[0] for row in STARTUP_MESSAGES}
                         <= {row["ErrorText"] for row in rows.values()})
 
+    def test_seam_geometry_error_has_drawing_advice_not_database_advice(self):
+        message = self.db.error_message(FieldError(
+            "Choice", "Draw Seam", reason="seam_geometry", detail="The seam crosses an existing part."))
+        self.assertIn("The seam crosses an existing part.", message)
+        self.assertIn("corner target", message)
+        self.assertIn("Reset Seam", message)
+        self.assertNotIn("permissions", message)
+        database_error_id = self.db.connection.execute(
+            "SELECT ErrorTextID FROM ErrorText WHERE MessageKey='Database'").fetchone()[0]
+        self.assertNotIn(f"Error ID: {database_error_id}", message)
+
     def test_crud_persists_without_reseeding_or_changing_runtime_and_backup_restores_it(self):
         original_runtime = self.db.connection.execute("SELECT * FROM ErrorText").fetchall()
         original = self.db.error_rows()[0]

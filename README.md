@@ -429,7 +429,12 @@ On a draft sketch, **Draw Seam** opens a preview of the current working layout,
 including unsaved placement changes. Click two points on the boundary of the
 same empty area; the seam cannot cross existing parts. Endpoints snap to nearby
 part or block vertices, otherwise to the selected snap grid and nearest
-boundary. Select a triangular or four-sided area, enter its name and color, and
+boundary. After the first point, blue circles mark corners that can form a valid
+seam from it. Each circle is 1/4 inch in diameter on screen according to the
+display's reported scaling, independent of drawing zoom. Clicking on or inside
+the circle selects its exact corner. Boundary points outside the circles remain
+available. Invalid seams preserve the first point and show drawing-specific
+advice without shifting the drawing. Select a triangular or four-sided area, enter its name and color, and
 choose **Accept Part**.
 Alternatively, **Select Empty Area**
 fills a supported gap without another seam. **Reset Seam** starts over, and
