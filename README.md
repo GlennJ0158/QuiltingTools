@@ -389,6 +389,7 @@ the base layout; each must fit inside the block and be completely supported by
 the base pieces below it. An applique part cannot support another applique.
 
 The shared **Sketch** editor provides one numbered selector per instance.
+The Sketch and Draw Seam windows open large to make drawing easier.
 Use **Full Screen** to enlarge the sketch proportionally and **Partial Screen**
 to restore the previous window size. Neither changes staged placement edits.
 The instance selector, placement controls, status and actions are in a right
