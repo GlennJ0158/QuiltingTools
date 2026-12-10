@@ -162,6 +162,35 @@ class BlockScreenMixin:
 
         window.position_after_id = window.after_idle(place)
 
+    def add_sketch_window_controls(self, window):
+        normal_geometry = None
+
+        def maximize():
+            nonlocal normal_geometry
+            if normal_geometry is not None:
+                return
+            if window.position_after_id is not None:
+                window.after_cancel(window.position_after_id)
+                window.position_after_id = None
+            window.update_idletasks()
+            normal_geometry = window.geometry()
+            width = max(1, int((window.winfo_screenwidth() - 16) * .9))
+            height = max(1, int((window.winfo_screenheight() - 48) * .9))
+            window.geometry(f"{width}x{height}+0+0")
+
+        def restore():
+            nonlocal normal_geometry
+            if normal_geometry is None:
+                return
+            window.geometry(normal_geometry)
+            normal_geometry = None
+
+        screen_help = window.nav.buttons["Screen Help"]
+        screen_help.pack_forget()
+        self.button(screen_help.master, "Full Screen", maximize)
+        self.button(screen_help.master, "Partial Screen", restore)
+        screen_help.pack(side="left", padx=(0, 5))
+
     def build_blocks(self):
         from .ui import Form, RecordList
 
@@ -958,6 +987,7 @@ class BlockScreenMixin:
             raise FieldError("Required", "PartColor")
         window = self.dialog("Draw Seam", "Draw Seam")
         self.show_partial_sketch_window(window, 950, 760)
+        self.add_sketch_window_controls(window)
         ttk.Label(window, text="Click two boundary points to draw a seam across one empty area. "
                   "Then select a triangle or four-sided area to fill.",
                   wraplength=850, padding=8).pack(anchor="w")
@@ -1097,36 +1127,10 @@ class BlockScreenMixin:
         revision = self.block_revision if regular_block else self.db.get_block(block_id)["Revision"]
         window = self.dialog("Block Sketch", "Block Sketch")
         self.show_partial_sketch_window(window, 1000, 850)
+        self.add_sketch_window_controls(window)
         window.nav.title.configure(text="Block Sketch")
         legend = ttk.Label(window, text="Labels: part ID / instance number", padding=(8, 0))
         legend.pack(anchor="w")
-        normal_geometry = None
-
-        def maximize():
-            nonlocal normal_geometry
-            if normal_geometry is not None:
-                return
-            if window.position_after_id is not None:
-                window.after_cancel(window.position_after_id)
-                window.position_after_id = None
-            window.update_idletasks()
-            normal_geometry = window.geometry()
-            width = max(1, int((window.winfo_screenwidth() - 16) * .9))
-            height = max(1, int((window.winfo_screenheight() - 48) * .9))
-            window.geometry(f"{width}x{height}+0+0")
-
-        def restore():
-            nonlocal normal_geometry
-            if normal_geometry is None:
-                return
-            window.geometry(normal_geometry)
-            normal_geometry = None
-
-        screen_help = window.nav.buttons["Screen Help"]
-        screen_help.pack_forget()
-        self.button(screen_help.master, "Full Screen", maximize)
-        self.button(screen_help.master, "Partial Screen", restore)
-        screen_help.pack(side="left", padx=(0, 5))
 
         block = self.db.get_block(block_id)
         scale = float(Decimal(block["Scale"]) / 100)

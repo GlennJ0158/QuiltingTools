@@ -61,7 +61,7 @@ Operating-system file pickers and confirmation/error prompts remain standard
 modal dialogs; dismiss them before using application navigation.
 
 Setup's **About Quilting Tools** block displays the application release version
-and database schema version separately. For example, application version `0.5.0`
+and database schema version separately. For example, application version `00.05.01`
 and schema version `16` are different numbering systems and are not expected to
 match.
 
@@ -390,7 +390,7 @@ the base pieces below it. An applique part cannot support another applique.
 
 The shared **Sketch** editor provides one numbered selector per instance.
 The Sketch and Draw Seam windows open at partial-screen size near the top of the screen.
-Use **Full Screen** to enlarge the sketch proportionally and **Partial Screen**
+In either window, use **Full Screen** to enlarge the sketch proportionally and **Partial Screen**
 to restore the previous window size. Full Screen leaves extra space around the
 window rather than using native maximization. Neither changes staged placement edits.
 The instance selector, placement controls, status and actions are in a right
@@ -744,6 +744,8 @@ calculations into quilting.
 
 For implementation tasks, commit and merge completed changes unless the request
 specifically says not to commit or merge.
+Increment the final component of the application version in `quilting/__init__.py`
+with each commit, preserving the two-digit version format.
 
 Install dependencies from `requirements.txt` into the active environment before testing.
 

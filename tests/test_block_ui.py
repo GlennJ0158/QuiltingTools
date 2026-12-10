@@ -139,6 +139,31 @@ class BlockUITests(unittest.TestCase):
         canvas.event_generate("<Button-1>", x=round(right), y=round(bottom), when="now")
         self.assertEqual(len(canvas.find_withtag("seam-region")), 2)
 
+    def test_seam_full_and_partial_screen_preserve_in_progress_seam(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        self.click(self.app.dialogs[-1], "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and
+                      w.find_withtag("block-outline"))
+        left, top, _, _ = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round(left), y=round(top), when="now")
+        original_geometry = dialog.geometry()
+        self.click(dialog, "Full Screen")
+        self.assertEqual(dialog.winfo_width(), int((dialog.winfo_screenwidth() - 16) * .9))
+        self.assertEqual(dialog.winfo_height(), int((dialog.winfo_screenheight() - 48) * .9))
+        self.assertEqual(len(canvas.find_withtag("seam-line")), 1)
+        self.assertEqual(canvas.type(canvas.find_withtag("seam-line")[0]), "oval")
+        self.click(dialog, "Partial Screen")
+        self.assertEqual(dialog.geometry(), original_geometry)
+        _, _, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round(right), y=round(bottom), when="now")
+        self.assertEqual(len(canvas.find_withtag("seam-region")), 2)
+        self.errors.assert_not_called()
+
     def test_multiple_staged_seam_triangles_save_together(self):
         block_id = self.db.add_block(block())
         self.app.refresh_blocks(block_id)
@@ -1973,12 +1998,15 @@ class BlockUITests(unittest.TestCase):
                 self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),
                                      window.winfo_rooty() + window.winfo_height())
 
-        check_window(sketch, 1000, 850, ("Save Changes", "Print Sketch", "Close"))
+        check_window(sketch, 1000, 850,
+                     ("Full Screen", "Partial Screen", "Screen Help", "Save Changes", "Print Sketch", "Close"))
         self.click(sketch, "Draw Seam")
         seam = self.app.dialogs[-1]
         seam.deiconify()
         self.root.update()
-        check_window(seam, 950, 760, ("Reset Seam", "Select Empty Area", "Accept Part", "Cancel"))
+        check_window(seam, 950, 760,
+                     ("Full Screen", "Partial Screen", "Screen Help", "Reset Seam", "Select Empty Area",
+                      "Accept Part", "Cancel"))
 
     def test_sketch_maximize_restore_expands_proportionally_and_preserves_edits(self):
         block_id = self.db.add_block(block(FinishedWidth="10", FinishedLength="5"))
