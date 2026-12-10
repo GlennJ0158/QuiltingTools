@@ -253,6 +253,33 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(self.db.block_parts(block_id)[-1]["PartName"], "Diamond")
         self.errors.assert_not_called()
 
+    def test_select_rhomboid_gap_part_and_keep_its_geometry_read_only(self):
+        block_id = self.db.add_block(block())
+        area = Polygon(((1_000_000, 1_000_000), (5_000_000, 1_000_000),
+                        (8_000_000, 5_000_000), (4_000_000, 5_000_000)))
+        rhomboid, position = gap_part(area, "Red")
+        self.assertEqual(rhomboid["Shape"], "Rhomboid")
+        rhomboid["ID"] = -1
+        position.update(ID=-1, BlockPartID=-1)
+        self.db.save_block_placements(block_id, 1, [], {}, [(rhomboid, position)])
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Parts")
+        editor = self.app.dialogs[-1]
+        listing = next(w for w in descendants(editor) if isinstance(w, RecordList))
+        saved = self.db.block_parts(block_id)[0]
+        listing.tree.selection_set(str(saved["ID"]))
+        listing.tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        form = next(w for w in descendants(editor) if isinstance(w, Form) and "PartName" in w.variables)
+        self.assertEqual(form.variables["Shape"].get(), "Rhomboid")
+        self.assertEqual(str(form.widgets["Shape"].cget("state")), "disabled")
+        self.assertEqual(str(form.widgets["DimensionEntry"].cget("state")), "disabled")
+        form.variables["PartName"].set("Slanted patch")
+        self.click(editor, "Update")
+        self.assertEqual(self.db.block_parts(block_id)[0]["Vertices"], saved["Vertices"])
+        self.assertEqual(self.db.block_parts(block_id)[0]["PartName"], "Slanted patch")
+        self.errors.assert_not_called()
+
     def test_circular_design_preview_drag_cancel_and_accept(self):
         block_id = self.db.add_block(block(FinishedWidth="10", FinishedLength="12"))
         self.app.refresh_blocks(block_id)

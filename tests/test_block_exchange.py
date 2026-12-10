@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from shapely.geometry import Polygon
+from shapely.geometry import Polygon, box
 
 from quilting.block_exchange import decode_exchange, validate_exchange
 from quilting.blocks import custom_triangle, gap_part, placed_shape, split_empty_region, validate_layout
@@ -140,14 +140,46 @@ class BlockExchangeTests(unittest.TestCase):
         resized = self.db.create_block_from_saved_template(copied, block(FinishedWidth="20", FinishedLength="20"))
         self.assertEqual(validate_layout(self.db.get_block(resized), self.db.block_parts(resized),
                                          self.db.block_placements(resized)), [])
-        before = len(self.db.blocks())
-        with self.assertRaises(FieldError):
-            self.db.create_block_from_saved_template(copied, block(FinishedWidth="20", FinishedLength="10"))
-        self.assertEqual(len(self.db.blocks()), before)
+        rhomboid_block = self.db.create_block_from_saved_template(
+            copied, block(FinishedWidth="20", FinishedLength="10"))
+        fitted = next(p for p in self.db.block_parts(rhomboid_block) if p["Shape"] == "Parallelogram")
+        self.assertIsNotNone(fitted["Vertices"])
         invalid = copy.deepcopy(document)
         invalid["parts"][0]["vertices"][0][0] = "1"
         with self.assertRaises(FieldError):
             decode_exchange(json.dumps(invalid).encode(), self.choices)
+
+    def test_rhomboid_gap_exchange_copy_and_resize_preserves_vertices(self):
+        template = self.db.add_template(block(BlockName="Rhomboid template"))
+        areas = (
+            Polygon(((0, 0), (4_000_000, 0), (6_000_000, 3_000_000), (2_000_000, 3_000_000))),
+            Polygon(((0, 0), (2_000_000, 3_000_000), (0, 3_000_000))),
+            Polygon(((4_000_000, 0), (10_000_000, 0), (6_000_000, 3_000_000))),
+            Polygon(((6_000_000, 3_000_000), (10_000_000, 0), (10_000_000, 3_000_000))),
+            box(0, 3_000_000, 10_000_000, 10_000_000),
+        )
+        pending = []
+        for index, area in enumerate(areas, 1):
+            part, position = gap_part(area, "Red")
+            part["ID"] = -index
+            position.update(ID=-index, BlockPartID=-index)
+            pending.append((part, position))
+        self.assertEqual(pending[0][0]["Shape"], "Rhomboid")
+        self.db.save_block_placements(template, 1, [], {}, pending)
+        document = self.db.template_exchange(template)
+        self.assertEqual(document["version"], 7)
+        document["block"]["BlockName"] = "Rhomboid copy"
+        copied = self.db.import_template(decode_exchange(json.dumps(document).encode(), self.choices))
+        rhomboid = next(p for p in self.db.block_parts(copied) if p["Shape"] == "Rhomboid")
+        self.assertIsNotNone(rhomboid["Vertices"])
+        duplicate = self.db.copy_block(copied)
+        self.assertEqual(next(p for p in self.db.block_parts(duplicate) if p["Shape"] == "Rhomboid")["Vertices"],
+                         rhomboid["Vertices"])
+        resized = self.db.create_block_from_saved_template(copied, block(FinishedWidth="20", FinishedLength="10"))
+        resized_rhomboid = next(p for p in self.db.block_parts(resized) if p["Shape"] == "Rhomboid")
+        self.assertIsNotNone(resized_rhomboid["Vertices"])
+        self.assertEqual(validate_layout(self.db.get_block(resized), self.db.block_parts(resized),
+                                         self.db.block_placements(resized)), [])
 
     def test_vertex_rectangle_keeps_arbitrary_placement_rotation_when_resized(self):
         template = self.db.add_template(block(BlockName="Rotated applique"))
@@ -173,18 +205,19 @@ class BlockExchangeTests(unittest.TestCase):
         </svg>'''
         template = self.db.import_template(import_svg(content, "parallelogram.svg", self.choices))
         exported = self.db.template_exchange(template)
+        self.assertEqual(exported["version"], 7)
         exported["block"]["BlockName"] = "Parallelogram copy"
         imported = self.db.import_template(decode_exchange(json.dumps(exported).encode(), self.choices))
         for width, height, expected in (("20", "20", (12_000_000, 20_000_000, 8_000_000)),
                                         ("20", "10", (12_000_000, 10_000_000, 8_000_000))):
             block_id = self.db.create_block_from_saved_template(imported, block(FinishedWidth=width, FinishedLength=height))
-            parallelogram = next(p for p in self.db.block_parts(block_id) if p["Shape"] == "Parallelogram")
+            parallelogram = next(p for p in self.db.block_parts(block_id) if p["Shape"] == "Rhomboid")
             self.assertEqual(tuple(parallelogram[n] for n in ("PartWidth", "PartLength", "SlantOffset")), expected)
         copied = self.db.copy_block(block_id)
-        self.assertEqual(next(p for p in self.db.block_parts(copied) if p["Shape"] == "Parallelogram")["SlantOffset"],
+        self.assertEqual(next(p for p in self.db.block_parts(copied) if p["Shape"] == "Rhomboid")["SlantOffset"],
                          8_000_000)
         self.db.approve_block(block_id, 1)
-        quilt = self.db.add_quilt("Parallelogram")
+        quilt = self.db.add_quilt("Rhomboid")
         self.db.set_quilt_use(quilt, 1, block_id, 1)
         from tests.test_inventory import fabric
         self.db.save_piece(fabric(Color="Red", UsableWidth="100", UsableLength="100"))
@@ -192,7 +225,7 @@ class BlockExchangeTests(unittest.TestCase):
         plan = self.db.get_quilt_plan(self.db.create_quilt_plan(quilt, 3))
         from quilting.quilt_report import cutting_list_description
         report = cutting_list_description(plan, "Entire Quilt")
-        self.assertIn("Parallelogram", report)
+        self.assertIn("Rhomboid", report)
         self.assertIn("base 12, height 10, slant offset 8", report)
 
     def test_equilateral_applique_template_round_trip_and_resize(self):
@@ -267,7 +300,7 @@ class BlockExchangeTests(unittest.TestCase):
         document = import_svg(content, "square.svg", self.choices)
         self.assertEqual(validate_exchange(document, self.choices)["block"]["FinishedWidth"], 10_000_000)
 
-    def test_independent_scaling_rejects_rotated_square_that_becomes_a_rhombus(self):
+    def test_independent_scaling_converts_rotated_square_to_parallelogram(self):
         content = b'''<svg width="10in" height="10in" viewBox="0 0 10 10">
           <polygon points="5,0 10,5 5,10 0,5" fill="red"/>
           <polygon points="0,0 5,0 0,5" fill="white"/>
@@ -276,12 +309,12 @@ class BlockExchangeTests(unittest.TestCase):
           <polygon points="5,10 0,10 0,5" fill="white"/>
         </svg>'''
         template = self.db.import_template(import_svg(content, "diamond.svg", self.choices))
-        before = len(self.db.blocks())
         from tests.test_blocks import block
-        with self.assertRaises(FieldError) as error:
-            self.db.create_block_from_saved_template(template, block(FinishedWidth="8", FinishedLength="12"))
-        self.assertIn("cannot be represented", error.exception.details["detail"])
-        self.assertEqual(len(self.db.blocks()), before)
+        resized = self.db.create_block_from_saved_template(template, block(FinishedWidth="8", FinishedLength="12"))
+        fitted = next(part for part in self.db.block_parts(resized) if part["Shape"] == "Parallelogram")
+        self.assertIsNotNone(fitted["Vertices"])
+        self.assertEqual(validate_layout(self.db.get_block(resized), self.db.block_parts(resized),
+                                         self.db.block_placements(resized)), [])
 
     def test_svg_rejects_unsafe_or_unrepresentable_content(self):
         files = (

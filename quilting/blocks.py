@@ -13,7 +13,7 @@ from shapely.ops import nearest_points, split, unary_union
 from .model import (COLOR_VALUES, MAX_INCHES, Field, FieldError, UNITS_PER_INCH, display_measurement,
                     measurement, validate_fields)
 
-SHAPES = ("Rectangle", "Square", "Parallelogram", "Right Triangle", "Isosceles Triangle", "Equilateral Triangle",
+SHAPES = ("Rectangle", "Square", "Parallelogram", "Rhomboid", "Right Triangle", "Isosceles Triangle", "Equilateral Triangle",
           "Circle", "Semicircle", "Quarter Circle", "Curved Corner", "Custom Triangle")
 COLORS = ("Red", "Yellow", "Blue", "Green", "Orange", "Purple", "Black", "White", "Gray")
 BLOCK_FIELDS = (
@@ -90,7 +90,7 @@ def parse_part(values, choices=None):
     clean["NumberInBlock"] = count
     shape = clean["Shape"]
     required = (("PartWidth", "PartLength", "Diameter") if shape == "Curved Corner"
-                else ("PartWidth", "PartLength", "SlantOffset") if shape == "Parallelogram"
+                else ("PartWidth", "PartLength", "SlantOffset") if shape in ("Parallelogram", "Rhomboid")
                 else ("PartWidth", "PartLength") if shape in ("Rectangle", "Square")
                 else ("SideA", "SideB", "SideC") if "Triangle" in shape else ("Diameter",))
     for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter", "SlantOffset"):
@@ -147,7 +147,7 @@ def part_from_bounding_box(values):
         if shape == "Square" and width != height:
             raise FieldError("Choice", "BoundingHeight")
         dimensions.update(PartWidth=display_measurement(width), PartLength=display_measurement(height))
-    elif shape == "Parallelogram":
+    elif shape in ("Parallelogram", "Rhomboid"):
         offset_text = values.get("SlantOffset", "")
         if re.fullmatch(r"0+(?:\.0{1,6})?", offset_text.strip()):
             raise FieldError("Choice", "SlantOffset", reason="parallelogram_zero_offset")
@@ -195,7 +195,9 @@ def finished_shape(part, scale=1):
         if part.get("Vertices") is not None:
             return Polygon([(x * unit, y * unit) for x, y in rectangle_vertices(part)])
         return box(0, 0, part["PartWidth"] * unit, part["PartLength"] * unit)
-    if shape == "Parallelogram":
+    if shape in ("Parallelogram", "Rhomboid"):
+        if part.get("Vertices") is not None:
+            return Polygon([(x * unit, y * unit) for x, y in parallelogram_vertices(part)])
         base, height, offset = (part[name] * unit for name in ("PartWidth", "PartLength", "SlantOffset"))
         return Polygon(((0, 0), (base, 0), (base + offset, height), (offset, height)))
     if shape == "Custom Triangle":
@@ -308,13 +310,80 @@ def rectangular_part(region, color, name="Seam part"):
     return part, {"X": left, "Y": top, "Rotation": 0, "Mirrored": False, "Instance": 1}
 
 
+def parallelogram_metrics(vertices):
+    edges = [(vertices[(i + 1) % 4][0] - vertices[i][0],
+              vertices[(i + 1) % 4][1] - vertices[i][1]) for i in range(4)]
+    if (any(x == y == 0 for x, y in edges)
+            or any(edges[i][0] + edges[(i + 2) % 4][0] or edges[i][1] + edges[(i + 2) % 4][1]
+                   for i in (0, 1))):
+        raise FieldError("Database", "BlockPart", detail="The selected area is not a parallelogram.")
+    squared = [x * x + y * y for x, y in edges[:2]]
+    dot = edges[0][0] * edges[1][0] + edges[0][1] * edges[1][1]
+    cross = edges[0][0] * edges[1][1] - edges[0][1] * edges[1][0]
+    if cross == 0 or dot == 0:
+        raise FieldError("Database", "BlockPart", detail="The selected area is not an oblique parallelogram.")
+    base_squared = max(squared)
+    base = rounded_length(base_squared)
+    if squared[0] >= squared[1]:
+        base_vector, side_vector = edges[0], edges[1]
+    else:
+        base_vector, side_vector = edges[1], edges[0]
+    projection = abs(base_vector[0] * side_vector[0] + base_vector[1] * side_vector[1])
+    height_cross = abs(base_vector[0] * side_vector[1] - base_vector[1] * side_vector[0])
+    height = (height_cross + base // 2) // base
+    offset = (projection + base // 2) // base
+    shape = "Parallelogram" if squared[0] == squared[1] else "Rhomboid"
+    return shape, base, height, offset
+
+
+def parallelogram_vertices(part):
+    try:
+        vertices = json.loads(part["Vertices"])
+    except (KeyError, TypeError, json.JSONDecodeError) as error:
+        raise FieldError("Database", "BlockPart", detail="Parallelogram vertices are missing or invalid.") from error
+    if (not isinstance(vertices, list) or len(vertices) != 4 or
+            any(not isinstance(point, list) or len(point) != 2 or
+                any(type(value) is not int or not 0 <= value <= MAX_INCHES * UNITS_PER_INCH
+                    for value in point) for point in vertices)):
+        raise FieldError("Database", "BlockPart", detail="Parallelogram vertices are invalid.")
+    if min(point[0] for point in vertices) != 0 or min(point[1] for point in vertices) != 0:
+        raise FieldError("Database", "BlockPart", detail="Parallelogram vertices must have a zero-based origin.")
+    polygon = Polygon(vertices)
+    if not polygon.is_valid or polygon.area <= 0 or not polygon.equals(polygon.convex_hull):
+        raise FieldError("Database", "BlockPart", detail="The selected area is not a parallelogram.")
+    shape, base, height, offset = parallelogram_metrics(vertices)
+    if (part["Shape"] != shape or part["PartWidth"] != base or part["PartLength"] != height
+            or part["SlantOffset"] != offset):
+        raise FieldError("Database", "BlockPart", detail="Parallelogram dimensions do not match its vertices.")
+    return vertices
+
+
+def parallelogram_part(region, color, name="Seam part"):
+    vertices = region_vertices(region, 4)
+    shape, base, height, offset = parallelogram_metrics(vertices)
+    left, top = min(x for x, _ in vertices), min(y for _, y in vertices)
+    normalized = [[x - left, y - top] for x, y in vertices]
+    values = {field.name: "" for field in PART_FIELDS}
+    values.update(PartName=name, PartColor=color, Shape=shape, NumberInBlock="1", Applique="No",
+                  PartWidth=display_measurement(base), PartLength=display_measurement(height),
+                  SlantOffset=display_measurement(offset))
+    part = parse_part(values, {"PartColor": (color,)})
+    part["Vertices"] = json.dumps(normalized, separators=(",", ":"))
+    parallelogram_vertices(part)
+    return part, {"X": left, "Y": top, "Rotation": 0, "Mirrored": False, "Instance": 1}
+
+
 def gap_part(region, color, name="Seam part"):
     vertices = region_vertices(region)
     if len(vertices) == 3:
         return custom_triangle(region, color, name)
     if len(vertices) == 4:
-        return rectangular_part(region, color, name)
-    raise FieldError("Database", "Block Sketch", detail="Select a triangle, rectangle, or square.")
+        try:
+            return rectangular_part(region, color, name)
+        except FieldError:
+            return parallelogram_part(region, color, name)
+    raise FieldError("Database", "Block Sketch", detail=(
+        "Select a triangle, rectangle, square, parallelogram, or rhomboid."))
 
 
 def placed_shape(part, placement, scale=1):
@@ -627,7 +696,9 @@ def fit_linear_polygon(polygon, values, reference=None):
                 offset, height = round(local_x * UNITS_PER_INCH), round(local_y * UNITS_PER_INCH)
                 parallelogram = None
                 if offset > 0 and height > 0:
-                    parallelogram = {**data, "Shape": "Parallelogram",
+                    slanted_side = rounded_length(offset * offset + height * height)
+                    parallelogram_shape = "Parallelogram" if slanted_side == a else "Rhomboid"
+                    parallelogram = {**data, "Shape": parallelogram_shape,
                                      "PartLength": display_measurement(height),
                                      "SlantOffset": display_measurement(offset)}
                 variants = (rectangle, parallelogram) if parallelogram else (rectangle,)
@@ -654,10 +725,22 @@ def fit_linear_polygon(polygon, values, reference=None):
                     distance = min((rotation - preferred_rotation) % 360, (preferred_rotation - rotation) % 360)
                     candidates.append(((shape != values.get("Shape"), mirrored != preferred_mirror, distance),
                                        part, placement))
+    if not candidates and len(points) == 4:
+        scaled = Polygon([(round(x * UNITS_PER_INCH), round(y * UNITS_PER_INCH))
+                         for x, y in polygon.exterior.coords[:-1]])
+        try:
+            part, position = gap_part(scaled, values.get("PartColor", ""), values.get("PartName", "Seam part"))
+            placement = {"X": position["X"], "Y": position["Y"],
+                         "Rotation": 0, "Mirrored": False}
+            actual = placed_shape(part, placement)
+            if actual.symmetric_difference(polygon).area <= max(1e-10, polygon.length * 1e-6):
+                return part, placement
+        except FieldError:
+            pass
     if not candidates:
         raise FieldError("Database", "BlockPart", detail=(
-            "The transformed part cannot be represented as a supported rectangle, parallelogram or triangle "
-            "with whole-degree rotation. Use proportional resizing or edit the template."))
+            "The transformed part cannot be represented as a supported straight-sided shape. "
+            "Use proportional resizing or edit the template."))
     _, part, placement = min(candidates, key=lambda candidate: candidate[0])
     return part, placement
 

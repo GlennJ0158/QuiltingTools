@@ -13,8 +13,9 @@ from shapely.geometry import Polygon
 
 from .backs import MAX_PANELS, MINIMUM_PART, PALETTE
 from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, PART_FIELDS, SKETCH_TRAY_GAP, circular_design, custom_triangle,
-                     custom_triangle_vertices, fit_linear_polygon, parse_block, parse_part, placed_shape,
-                     placement_fits, rectangle_vertices, rectangular_part, validate_layout)
+                     custom_triangle_vertices, fit_linear_polygon, gap_part, parallelogram_vertices,
+                     parse_block, parse_part, placed_shape, placement_fits, rectangle_vertices, rectangular_part,
+                     validate_layout)
 from .block_templates import BLOCK_TEMPLATES, build_block_template
 from .block_exchange import encode_template, validate_exchange
 from .quilt_planner import plan_quilt
@@ -460,7 +461,7 @@ class Database:
                     "INSERT OR IGNORE INTO Dropdown "
                     "(TableName, FieldName, ListItem, Def, Use, UserModified) "
                     "VALUES ('Block Parts', 'Shape', ?, 0, 1, 0)",
-                    (("Quarter Circle",), ("Curved Corner",), ("Custom Triangle",)))
+                    (("Quarter Circle",), ("Curved Corner",), ("Custom Triangle",), ("Rhomboid",)))
                 self._seed_builtin_templates()
                 self._update_fabric_filter_help()
                 self._update_fabric_group_help()
@@ -961,15 +962,37 @@ class Database:
 
     def _update_block_sketch_help(self):
         defaults = default_help()
-        old_seam = ("Create a triangular piece from empty space.",
-                    "Click two boundary points of the same empty area to preview a seam, then click the "
-                    "triangular region to fill. Endpoints snap to nearby vertices or the snap grid and boundary. "
-                    "Accept Triangle stages the exact fixed piece. Select Empty Area also fills an existing "
-                    "triangular gap without a seam. Save Changes commits it with other sketch edits; "
-                    "Cancel leaves the sketch unchanged.")
+        old_seam = ("Create a part from empty space.",
+                    "Click two boundary points of the same empty area to preview a seam, then click a triangle, "
+                    "rectangle or square to fill. Endpoints snap to nearby vertices or the snap grid and boundary. "
+                    "Accept Part stages the exact fixed piece. Select Empty Area can fill an existing gap without "
+                    "a seam. Save Changes commits it with other sketch edits; Cancel leaves the sketch unchanged.")
         self.connection.execute(
             "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Draw Seam' AND FieldName='ScreenHelp' "
             "AND HoverText=? AND FullText=?", (*defaults["Draw Seam", "ScreenHelp"], *old_seam))
+        old_button = ("Draw a seam across empty space.",
+                      "Choose two boundary points, select a triangle, rectangle or square and stage a fixed part.")
+        self.connection.execute(
+            "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Block Sketch' "
+            "AND FieldName='Button:Draw Seam' AND HoverText=? AND FullText=?",
+            (*defaults["Block Sketch", "Button:Draw Seam"], *old_button))
+        old_parts = (
+            "Maintain a block's part definitions.",
+            "Choose one supported shape and enter its finished dimensions, color, applique setting and number per "
+            "block. Applique parts are layered above and must be fully supported by base parts. Triangle a is the "
+            "horizontal base; b and c meet its left and right ends. Circles and semicircles use diameter. "
+            "Parallelograms use base width, perpendicular height and a positive horizontal slant offset; use Square "
+            "or Rectangle for zero offset. Mirror reverses the slant. The list rounds sizes up to 1/8 inch for "
+            "display only. Fabric Rules edits the block's placement grouping. Optional Bounding Box entry calculates "
+            "triangle sides or diameter from finished, unscaled width and height before rotation, without seam "
+            "allowance. Side Dimensions keeps existing geometry unchanged. Equilateral triangles require three equal "
+            "sides; bounding-box height is calculated from width. Custom triangles are created with Draw Seam. Their "
+            "side lengths are rounded display values and cannot be edited; their exact vertices define the shape.",
+        )
+        self.connection.execute(
+            "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Block Parts' "
+            "AND FieldName='ScreenHelp' AND HoverText=? AND FullText=?",
+            (*defaults["Block Parts", "ScreenHelp"], *old_parts))
         hover, full = defaults["Block Parts", "ScreenHelp"]
         triangle_help = (" Custom triangles are created with Draw Seam. Their side lengths are rounded display "
                          "values and cannot be edited; their exact vertices define the shape.")
@@ -1959,11 +1982,13 @@ class Database:
             grouped = {}
             for placement in (p for p in source_placements if p["BlockPartID"] == part["ID"]):
                 if part["Shape"] == "Custom Triangle" or (
-                        part["Shape"] in ("Rectangle", "Square") and part.get("Vertices") is not None):
-                    builder = custom_triangle if part["Shape"] == "Custom Triangle" else rectangular_part
+                        part["Shape"] in ("Rectangle", "Square", "Parallelogram", "Rhomboid")
+                        and part.get("Vertices") is not None):
+                    builder = custom_triangle if part["Shape"] == "Custom Triangle" else gap_part
                     if uniform:
                         numerator, denominator = clean["FinishedWidth"], source["FinishedWidth"]
                         vertices = (custom_triangle_vertices(part) if part["Shape"] == "Custom Triangle"
+                                    else parallelogram_vertices(part) if part["Shape"] in ("Parallelogram", "Rhomboid")
                                     else rectangle_vertices(part))
                         if any(coordinate * numerator % denominator for point in vertices for coordinate in point):
                             raise FieldError("Database", "QuiltBlock", detail=(
@@ -2180,10 +2205,11 @@ class Database:
             self._block_draft(block_id, revision)
             existing = (next((part for part in self.block_parts(block_id) if part["ID"] == part_id), None)
                         if part_id is not None else None)
-            if (existing and existing["Shape"] in ("Rectangle", "Square") and existing["Vertices"] is not None
+            if (existing and existing["Shape"] in ("Rectangle", "Square", "Parallelogram", "Rhomboid")
+                    and existing["Vertices"] is not None
                     and clean["Shape"] != existing["Shape"]):
                 raise FieldError("Database", "BlockPart", detail=(
-                    "The shape of this rotated seam part cannot be changed; create a new seam instead."))
+                    "The shape of this seam part cannot be changed; create a new seam instead."))
             retained_vertices = (existing["Vertices"] if existing and existing["Shape"] == clean["Shape"] else None)
             if clean["Shape"] == "Custom Triangle":
                 if existing is None or existing["Shape"] != "Custom Triangle":
@@ -2191,10 +2217,11 @@ class Database:
                 if any(clean[name] != existing[name] for name in ("SideA", "SideB", "SideC")):
                     raise FieldError("Database", "BlockPart", detail=(
                         "The side lengths of a seam triangle cannot be edited; create a new seam instead."))
-            if retained_vertices and clean["Shape"] in ("Rectangle", "Square") and any(
-                    clean[name] != existing[name] for name in ("PartWidth", "PartLength")):
+            if retained_vertices and clean["Shape"] in (
+                    "Rectangle", "Square", "Parallelogram", "Rhomboid") and any(
+                    clean[name] != existing[name] for name in ("PartWidth", "PartLength", "SlantOffset")):
                 raise FieldError("Database", "BlockPart", detail=(
-                    "The dimensions of this rotated seam part cannot be edited; create a new seam instead."))
+                    "The dimensions of this seam part cannot be edited; create a new seam instead."))
             if part_id is None:
                 cursor = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
@@ -2307,7 +2334,8 @@ class Database:
             ids = {}
             for part, position in new_parts:
                 if (type(part.get("ID")) is not int or part["ID"] >= 0 or part["ID"] in ids
-                        or part.get("Shape") not in ("Custom Triangle", "Rectangle", "Square")
+                        or part.get("Shape") not in ("Custom Triangle", "Rectangle", "Square",
+                                                     "Parallelogram", "Rhomboid")
                         or type(part.get("Applique")) is not bool
                         or part.get("NumberInBlock") != 1 or type(position.get("ID")) is not int
                         or position["ID"] >= 0 or position.get("BlockPartID") != part["ID"]
@@ -2319,11 +2347,12 @@ class Database:
                 if part["Shape"] == "Custom Triangle":
                     custom_triangle_vertices(part)
                 elif part.get("Vertices") is not None:
-                    rectangle_vertices(part)
+                    (parallelogram_vertices(part) if part["Shape"] in ("Parallelogram", "Rhomboid")
+                     else rectangle_vertices(part))
                 values = {field.name: "" if part[field.name] is None else str(part[field.name])
                           for field in PART_FIELDS}
                 values["Applique"] = "Yes" if part["Applique"] else "No"
-                for name in ("SideA", "SideB", "SideC", "PartWidth", "PartLength"):
+                for name in ("SideA", "SideB", "SideC", "PartWidth", "PartLength", "SlantOffset"):
                     values[name] = display_measurement(part[name]) if part[name] is not None else ""
                 parsed = parse_part(values, {"PartColor": self.dropdown_items("Block Parts", "PartColor")})
                 current_parts = self.block_parts(block_id)

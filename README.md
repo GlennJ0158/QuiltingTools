@@ -299,11 +299,11 @@ of its diameter's circle. Choose a controlled sketch color.
 Quarter circles use the diameter of the complete circle. A curved corner is a
 rectangle with a quarter circle removed from one corner; enter its width, length
 and circle diameter. Both rectangle dimensions must be at least the radius.
-For a parallelogram enter its base width, perpendicular height, and positive
-horizontal **Slant Offset** between the two bases. Zero offset requires Square or
-Rectangle. The standard sketch shifts the second base to the right; use Mirror
-to reverse the slant. For example, base 3, height 2 and offset 1 have a 4 by 2
-inch bounding box.
+For a parallelogram or rhomboid enter its base width, perpendicular height, and
+positive horizontal **Slant Offset** between the two bases. A rhomboid has
+unequal adjacent side lengths. Zero offset requires Square or Rectangle. The
+standard sketch shifts the second base to the right; use Mirror to reverse the
+slant. For example, base 3, height 2 and offset 1 have a 4 by 2 inch bounding box.
 The Parts list shows all dimensions, color-value limits and Count; sizes are
 rounded up to the nearest 1/8 inch for display only. Editing and calculations use
 the actual stored values. Diameter is editable for circular shapes and curved corners.
@@ -321,9 +321,9 @@ require equal dimensions. Calculated sizes are read-only in this mode and retain
 millionth-inch precision, independent of list display rounding.
 Quarter-circle bounding width and height must be equal, each the radius. For a
 curved corner, enter the bounding width and height and the circle diameter.
-For a parallelogram, enter bounding width, bounding height and slant offset;
-the base width is bounding width minus offset, so the offset must be smaller
-than the bounding width.
+For a parallelogram or rhomboid, enter bounding width, bounding height and slant
+offset; the base width is bounding width minus offset, so the offset must be
+smaller than the bounding width.
 **Side Dimensions** remains the default and supports existing side-based designs.
 Saved parts reopen in this mode. Changing modes clears all sizing fields; saving
 in Bounding Box mode uses the standard shape orientation shown in the preview.
@@ -338,6 +338,10 @@ Rotated seam rectangles and squares also retain exact vertices; their displayed
 width and length are rounded to the nearest millionth and are read-only. Their
 shape cannot be changed; create a new seam part instead.
 Axis-aligned rectangles and squares use ordinary editable dimensions.
+Draw Seam also recognizes parallelograms and rhomboids in selected empty areas.
+Their exact vertices are retained; rhomboids have unequal adjacent sides, and
+their displayed base, height and slant offset are rounded to the nearest
+millionth and read-only.
 
 **Sketch** shows every part instance using finished dimensions; choose an instance
 and edit its unscaled position from the top left of the block, rotation in whole
@@ -418,14 +422,15 @@ On a draft sketch, **Draw Seam** opens a preview of the current working layout,
 including unsaved placement changes. Click two points on the boundary of the
 same empty area; the seam cannot cross existing parts. Endpoints snap to nearby
 part or block vertices, otherwise to the selected snap grid and nearest
-boundary. Select a triangular, rectangular or square side of the seam, enter its
-name and color, and choose **Accept Part**. Alternatively, **Select Empty Area**
+boundary. Select a triangular, rectangular, square, parallelogram or rhomboid
+side of the seam, enter its name and color, and choose **Accept Part**.
+Alternatively, **Select Empty Area**
 fills a supported gap without another seam. **Reset Seam** starts over, and
 **Cancel** changes nothing. The new part and other sketch edits remain staged
 until **Save Changes**; **Revert Part** removes a newly staged part.
-Only straight-sided triangles, rectangles and squares with vertices representable
-to a millionth of an inch can be accepted. A seam is a preview boundary, not a
-separately saved object.
+Only straight-sided triangles, rectangles, squares, parallelograms and rhomboids
+with vertices representable to a millionth of an inch can be accepted. A seam is
+a preview boundary, not a separately saved object.
 
 For an otherwise-empty draft block, **Circular Design** opens a temporary preview
 of the entire block as a design box. Choose a circle or a semicircle (flat edge
@@ -438,14 +443,14 @@ Existing parts are never replaced. Diameter must have a half expressible to
 one millionth of an inch.
 
 Width and length may scale independently for straight-sided parts when every
-transformed piece is still a supported square, rectangle, parallelogram, right triangle or
-isosceles triangle with a whole-degree rotation. A square may become a rectangle.
+transformed piece is still a supported square, rectangle, parallelogram, rhomboid,
+right triangle or isosceles triangle. A square may become a rectangle, parallelogram
+or rhomboid.
 Custom triangles retain their vertices through resizing when the transformed
 vertices can be represented to a millionth of an inch. The same applies to
-vertex-based rectangles and squares, provided the resized shape is still a
-rectangle or square. Some other transformed
-shapes cannot be represented at a whole-degree rotation; such a
-resize is rejected without creating a block. Templates
+vertex-based rectangles, squares, parallelograms and rhomboids. A resized
+quadrilateral is reclassified from its new geometry. Nonrepresentable vertices
+are rejected without creating a block. Templates
 containing circular shapes or curved corners require a single proportional scale factor;
 ovals are not supported. Each placement's fabric group
 is preserved, even if differently transformed instances require separate part
@@ -456,9 +461,10 @@ file; existing files are never replaced. The UTF-8 JSON exchange
 format uses inches and carries the name, description, dimensions, scale, seam
 allowance, part definitions including the Applique setting, placements, colors,
 value limits, rule mode and fabric groups; database IDs and inventory are not included. **Import Block**
-accepts version 2 through 6 files or an assembled SVG of up to 5 MiB. Exports
-use version 6 for vertex-based rectangles and squares, version 5 for custom
-triangles, and otherwise version 4; older releases cannot open version 6 files.
+accepts version 2 through 7 files or an assembled SVG of up to 5 MiB. Exports
+use version 7 for rhomboids or vertex-backed parallelograms, version 6 for
+vertex-based rectangles and squares, version 5 for custom triangles, and otherwise
+version 4; older releases cannot open version 7 files.
 Import shows a sketch and
 the dimensions, parts, colors, placements, and groups for review before
 creating an independent draft. Choose a unique template name; colors must exist
