@@ -5,8 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from shapely.geometry import Polygon
+
 from quilting.block_exchange import decode_exchange, validate_exchange
-from quilting.blocks import custom_triangle, split_empty_region, validate_layout
+from quilting.blocks import custom_triangle, gap_part, placed_shape, split_empty_region, validate_layout
 from quilting.database import Database
 from quilting.model import FieldError
 from quilting.svg_blocks import import_svg
@@ -107,6 +109,61 @@ class BlockExchangeTests(unittest.TestCase):
         invalid["parts"][0]["vertices"][0][0] = "-1"
         with self.assertRaises(FieldError):
             decode_exchange(json.dumps(invalid).encode(), self.choices)
+
+    def test_rotated_square_exchange_copy_and_resize_preserves_exact_vertices(self):
+        template = self.db.add_template(block(BlockName="Diamond template"))
+        areas = (
+            Polygon(((5_000_000, 0), (10_000_000, 5_000_000), (5_000_000, 10_000_000), (0, 5_000_000))),
+            Polygon(((0, 0), (5_000_000, 0), (0, 5_000_000))),
+            Polygon(((5_000_000, 0), (10_000_000, 0), (10_000_000, 5_000_000))),
+            Polygon(((10_000_000, 5_000_000), (10_000_000, 10_000_000), (5_000_000, 10_000_000))),
+            Polygon(((0, 5_000_000), (5_000_000, 10_000_000), (0, 10_000_000))),
+        )
+        pending = []
+        for index, area in enumerate(areas, 1):
+            part, position = gap_part(area, "Red")
+            part["ID"] = -index
+            position.update(ID=-index, BlockPartID=-index)
+            pending.append((part, position))
+        self.db.save_block_placements(template, 1, [], {}, pending)
+        document = self.db.template_exchange(template)
+        self.assertEqual(document["version"], 6)
+        document["block"]["BlockName"] = "Diamond copy"
+        copied = self.db.import_template(decode_exchange(json.dumps(document).encode(), self.choices))
+        square = self.db.block_parts(copied)[0]
+        position = self.db.block_placements(copied)[0]
+        self.assertEqual(square["Shape"], "Square")
+        self.assertIsNotNone(square["Vertices"])
+        self.assertEqual(placed_shape(square, position, 1_000_000).symmetric_difference(areas[0]).area, 0)
+        duplicate = self.db.copy_block(copied)
+        self.assertEqual(self.db.block_parts(duplicate)[0]["Vertices"], square["Vertices"])
+        resized = self.db.create_block_from_saved_template(copied, block(FinishedWidth="20", FinishedLength="20"))
+        self.assertEqual(validate_layout(self.db.get_block(resized), self.db.block_parts(resized),
+                                         self.db.block_placements(resized)), [])
+        before = len(self.db.blocks())
+        with self.assertRaises(FieldError):
+            self.db.create_block_from_saved_template(copied, block(FinishedWidth="20", FinishedLength="10"))
+        self.assertEqual(len(self.db.blocks()), before)
+        invalid = copy.deepcopy(document)
+        invalid["parts"][0]["vertices"][0][0] = "1"
+        with self.assertRaises(FieldError):
+            decode_exchange(json.dumps(invalid).encode(), self.choices)
+
+    def test_vertex_rectangle_keeps_arbitrary_placement_rotation_when_resized(self):
+        template = self.db.add_template(block(BlockName="Rotated applique"))
+        self.db.save_block_part(template, 1, part(PartWidth="10", PartLength="10", NumberInBlock="1"))
+        area = Polygon(((3_000_000, 0), (7_000_000, 3_000_000), (4_000_000, 7_000_000), (0, 4_000_000)))
+        square, position = gap_part(area, "Red")
+        square.update(ID=-1, Applique=True)
+        position.update(ID=-1, BlockPartID=-1, Rotation=30, X=1_000_000, Y=1_000_000)
+        self.db.save_block_placements(template, 2, [], {}, [(square, position)])
+        resized = self.db.create_block_from_saved_template(template, block(FinishedWidth="20", FinishedLength="20"))
+        new_square = self.db.block_parts(resized)[1]
+        new_position = self.db.block_placements(resized)[1]
+        self.assertEqual(new_position["Rotation"], 30)
+        self.assertEqual((new_position["X"], new_position["Y"]), (2_000_000, 2_000_000))
+        self.assertEqual(validate_layout(self.db.get_block(resized), self.db.block_parts(resized),
+                                         self.db.block_placements(resized)), [])
 
     def test_svg_parallelogram_round_trip_resize_and_cutting_plan(self):
         content = b'''<svg width="10in" height="10in" viewBox="0 0 10 10">

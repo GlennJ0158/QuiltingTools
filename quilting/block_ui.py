@@ -13,8 +13,8 @@ from shapely.geometry import Point
 
 from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_TRAY_GAP,
-    align_placement, automatic_grid_step, circular_design, custom_triangle, cutting_shape, empty_regions, equilateral_height,
-    finished_shape, part_from_bounding_box, placed_shape, placement_fits, split_empty_region, triangle_vertices,
+    align_placement, automatic_grid_step, circular_design, cutting_shape, empty_regions, equilateral_height,
+    finished_shape, gap_part, part_from_bounding_box, placed_shape, placement_fits, split_empty_region,
     validate_layout,
 )
 from .model import (
@@ -460,6 +460,7 @@ class BlockScreenMixin:
         dimension_status.pack(anchor="w")
         updating_dimensions = False
         previous_mode = "Side Dimensions"
+        listing = None
 
         def update_dimensions(*_):
             nonlocal updating_dimensions, previous_mode
@@ -475,6 +476,13 @@ class BlockScreenMixin:
                     previous_mode = mode
                     values = form.values()
                 bounding = mode == "Bounding Box"
+                selected_rows = listing.tree.selection() if listing is not None else ()
+                saved = (next((p for p in self.db.block_parts(block_id)
+                               if p["ID"] == int(selected_rows[0])), None) if selected_rows else None)
+                vertex_part = bool(saved and saved["Shape"] == shape and saved.get("Vertices") is not None)
+                form.widgets["Shape"].configure(state="disabled" if vertex_part and
+                                                shape in ("Rectangle", "Square") else "readonly")
+                form.widgets["DimensionEntry"].configure(state="disabled" if vertex_part else "readonly")
                 needed = (("PartWidth", "PartLength", "Diameter") if shape == "Curved Corner" else
                           ("PartWidth", "PartLength", "SlantOffset") if shape == "Parallelogram" else
                           ("PartWidth", "PartLength") if shape in ("Rectangle", "Square") else
@@ -486,7 +494,7 @@ class BlockScreenMixin:
                     form.widgets[name].configure(state="normal" if bounding and
                                                  ((shape == "Parallelogram" and name == "SlantOffset") or
                                                   (shape == "Curved Corner" and name == "Diameter")) else
-                                                 "readonly" if shape == "Custom Triangle" and name in needed else
+                                                 "readonly" if vertex_part and name in needed else
                                                  "readonly" if bounding and name in needed else
                                                  "normal" if not bounding and name in needed else "disabled")
                 for name in ("BoundingWidth", "BoundingHeight"):
@@ -498,7 +506,7 @@ class BlockScreenMixin:
                     if not needed:
                         raise FieldError("Required", "Shape")
                     if bounding:
-                        if shape == "Custom Triangle":
+                        if vertex_part:
                             raise FieldError("Choice", "DimensionEntry")
                         if shape == "Equilateral Triangle":
                             width = measurement(values["BoundingWidth"], "BoundingWidth")
@@ -513,11 +521,8 @@ class BlockScreenMixin:
                                     (name == "Diameter" and shape == "Curved Corner")):
                                 form.variables[name].set(values[name])
                     part = {**values, **{name: measurement(values[name], name) for name in needed}}
-                    if shape == "Custom Triangle":
-                        selected_rows = listing.tree.selection()
-                        saved = next((p for p in self.db.block_parts(block_id)
-                                      if selected_rows and p["ID"] == int(selected_rows[0])), None)
-                        if not saved or saved["Shape"] != shape:
+                    if shape == "Custom Triangle" or vertex_part:
+                        if not vertex_part:
                             raise FieldError("Choice", "Shape")
                         part["Vertices"] = saved["Vertices"]
                     geometry = finished_shape(part)
@@ -938,8 +943,8 @@ class BlockScreenMixin:
         window = self.dialog("Draw Seam", "Draw Seam")
         window.geometry(f"{min(950, window.winfo_screenwidth())}x{min(760, window.winfo_screenheight())}")
         ttk.Label(window, text="Click two boundary points to draw a seam across one empty area. "
-                  "Then click the triangular area to fill.", wraplength=850, padding=8).pack(anchor="w")
-        form = Form(window, (Field("PartName", required=True, default="Seam triangle"),
+                  "Then select a triangle, rectangle, or square to fill.", wraplength=850, padding=8).pack(anchor="w")
+        form = Form(window, (Field("PartName", required=True, default="Seam part"),
                              Field("PartColor", "choice", choices=tuple(colors), default=colors[0])), columns=2)
         form.pack(fill="x")
         canvas = tk.Canvas(window, width=650, height=440, background="white", highlightthickness=0)
@@ -984,14 +989,15 @@ class BlockScreenMixin:
             if error_text:
                 message.configure(text=error_text)
             elif chosen is not None:
-                part, _ = custom_triangle(regions[chosen], form.variables["PartColor"].get())
-                message.configure(text="Selected triangle: sides " + " x ".join(
-                    display_measurement(part[name]) for name in ("SideA", "SideB", "SideC")) +
+                part, _ = gap_part(regions[chosen], form.variables["PartColor"].get())
+                names = ("SideA", "SideB", "SideC") if part["Shape"] == "Custom Triangle" else ("PartWidth", "PartLength")
+                message.configure(text=f"Selected {part['Shape']}: " + " x ".join(
+                    display_measurement(part[name]) for name in names) +
                     " in (rounded to millionths). Accept stages the part; Save Changes persists it.")
             else:
-                message.configure(text="Click an existing triangular empty area." if selecting_existing else
+                message.configure(text="Click an existing empty area." if selecting_existing else
                                   "Click the seam endpoints." if len(endpoints) < 2 else
-                                  "Click one of the highlighted areas to select a triangle.")
+                                  "Click one of the highlighted areas.")
 
         def click(event):
             nonlocal endpoints, regions, chosen, error_text
@@ -1024,8 +1030,7 @@ class BlockScreenMixin:
                                  if region.covers(Point(point))), None)
                 if selected is not None:
                     try:
-                        triangle_vertices(regions[selected])
-                        custom_triangle(regions[selected], form.variables["PartColor"].get())
+                        gap_part(regions[selected], form.variables["PartColor"].get())
                         chosen = selected
                     except FieldError as error:
                         chosen = None
@@ -1046,19 +1051,19 @@ class BlockScreenMixin:
 
         def accept():
             if chosen is None:
-                raise FieldError("Database", "Block Sketch", detail="Select a triangular area first.")
+                raise FieldError("Database", "Block Sketch", detail="Select an area first.")
             color, name = form.variables["PartColor"].get(), form.variables["PartName"].get().strip()
             if color not in colors:
                 raise FieldError("Choice", "PartColor")
             if not name:
                 raise FieldError("Required", "PartName")
-            part, position = custom_triangle(regions[chosen], color, name)
+            part, position = gap_part(regions[chosen], color, name)
             accepted(part, position)
             window.destroy()
 
         self.button(controls, "Reset Seam", reset)
         self.button(controls, "Select Empty Area", select_existing)
-        self.button(controls, "Accept Triangle", accept)
+        self.button(controls, "Accept Part", accept)
         self.button(controls, "Cancel", window.destroy)
         canvas.bind("<Configure>", draw)
         canvas.bind("<Button-1>", lambda event: self.command(lambda: click(event))())

@@ -334,6 +334,10 @@ entering sides. Their displayed side lengths are rounded to the nearest
 millionth of an inch; the stored vertices, rather than those rounded lengths,
 define the exact geometry. The part name, color, count and applique setting can
 be edited, but changing its shape requires creating a new seam triangle.
+Rotated seam rectangles and squares also retain exact vertices; their displayed
+width and length are rounded to the nearest millionth and are read-only. Their
+shape cannot be changed; create a new seam part instead.
+Axis-aligned rectangles and squares use ordinary editable dimensions.
 
 **Sketch** shows every part instance using finished dimensions; choose an instance
 and edit its unscaled position from the top left of the block, rotation in whole
@@ -414,13 +418,13 @@ On a draft sketch, **Draw Seam** opens a preview of the current working layout,
 including unsaved placement changes. Click two points on the boundary of the
 same empty area; the seam cannot cross existing parts. Endpoints snap to nearby
 part or block vertices, otherwise to the selected snap grid and nearest
-boundary. Select a triangular side of the seam, enter its name and color, and
-choose **Accept Triangle**. Alternatively, **Select Empty Area** fills an
-already-triangular gap without another seam. **Reset Seam** starts over, and
+boundary. Select a triangular, rectangular or square side of the seam, enter its
+name and color, and choose **Accept Part**. Alternatively, **Select Empty Area**
+fills a supported gap without another seam. **Reset Seam** starts over, and
 **Cancel** changes nothing. The new part and other sketch edits remain staged
-until **Save Changes**; **Revert Part** removes a newly staged triangle.
-Only straight-sided triangular areas with vertices representable to a
-millionth of an inch can be accepted. A seam is a preview boundary, not a
+until **Save Changes**; **Revert Part** removes a newly staged part.
+Only straight-sided triangles, rectangles and squares with vertices representable
+to a millionth of an inch can be accepted. A seam is a preview boundary, not a
 separately saved object.
 
 For an otherwise-empty draft block, **Circular Design** opens a temporary preview
@@ -437,7 +441,9 @@ Width and length may scale independently for straight-sided parts when every
 transformed piece is still a supported square, rectangle, parallelogram, right triangle or
 isosceles triangle with a whole-degree rotation. A square may become a rectangle.
 Custom triangles retain their vertices through resizing when the transformed
-vertices can be represented to a millionth of an inch. Some other transformed
+vertices can be represented to a millionth of an inch. The same applies to
+vertex-based rectangles and squares, provided the resized shape is still a
+rectangle or square. Some other transformed
 shapes cannot be represented at a whole-degree rotation; such a
 resize is rejected without creating a block. Templates
 containing circular shapes or curved corners require a single proportional scale factor;
@@ -450,9 +456,10 @@ file; existing files are never replaced. The UTF-8 JSON exchange
 format uses inches and carries the name, description, dimensions, scale, seam
 allowance, part definitions including the Applique setting, placements, colors,
 value limits, rule mode and fabric groups; database IDs and inventory are not included. **Import Block**
-accepts version 2 through 5 files or an assembled SVG of up to 5 MiB. Exports
-use version 5 when custom triangles are present, otherwise version 4; older
-releases cannot open version 5 files. Import shows a sketch and
+accepts version 2 through 6 files or an assembled SVG of up to 5 MiB. Exports
+use version 6 for vertex-based rectangles and squares, version 5 for custom
+triangles, and otherwise version 4; older releases cannot open version 6 files.
+Import shows a sketch and
 the dimensions, parts, colors, placements, and groups for review before
 creating an independent draft. Choose a unique template name; colors must exist
 in the destination's active Block Parts color list. Use Parts, Sketch and Fabric
