@@ -349,7 +349,7 @@ be created as Custom Quadrilateral parts with the same vertex-based representati
 
 **Sketch** shows every part instance using finished dimensions; choose an instance
 and edit its unscaled position from the top left of the block, rotation in whole
-degrees, and optional mirror. Its reported cut bounding dimensions come from an
+degrees, and optional mirror. Its reported fabric rectangle needed (with seam allowance) comes from an
 outward seam offset, not independently enlarged triangle sides. Curves and
 offsets are approximated as polygons (64 segments per quarter-circle); printed
 outlines are visual guides, not cutting templates. Print Sketch saves an HTML
@@ -578,7 +578,8 @@ Plans retain their quilt composition, color mapping and fabric revision snapshot
 They can be reopened and printed as an HTML cutting report with source diagrams.
 Choose **Entire Quilt** to combine equivalent parts across blocks, or **By Block**
 to group parts by block type and quantity. Both show required counts, source
-fabric allocations and shortages, finished dimensions and cut bounding sizes;
+fabric allocations and shortages, finished dimensions and the fabric rectangle needed (with seam allowance)
+for each part;
 the detailed source allocations and diagrams remain in the report.
 Diagrams and cutting outlines are visual guides, not actual-size templates.
 Plans are **informational only**: they neither reserve nor consume fabric. Save

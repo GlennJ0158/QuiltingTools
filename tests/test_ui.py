@@ -1053,7 +1053,7 @@ class ScreenTests(unittest.TestCase):
             self.assertIn(label, setup_labels)
         about = next(widget for widget in descendants(self.app.setup_page)
                      if isinstance(widget, ttk.Label) and "About Quilting Tools" in widget.cget("text"))
-        self.assertIn("Application version 00.05.02", about.cget("text"))
+        self.assertIn("Application version 00.05.03", about.cget("text"))
         self.assertIn(f"Database schema {SCHEMA_VERSION} (oldest supported)", about.cget("text"))
         self.app.form.variables["Notes"].set("Unsaved fabric note")
         self.confirm.return_value = False

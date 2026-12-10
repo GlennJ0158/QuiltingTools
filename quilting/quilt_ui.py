@@ -520,7 +520,7 @@ class QuiltScreenMixin:
             for cut in source["cuts"]:
                 lines.append(f"  Block {cut['block_name']} (ID {cut['block_id']}), "
                              f"{cut['part_name']} (ID {cut['part_id']}), {cut['shape']} / {cut['color']}: "
-                             f"bounding cut {cut_fmt(cut['cut_width'])} x {cut_fmt(cut['cut_length'])} in; "
+                             f"fabric rectangle needed (with seam allowance) {cut_fmt(cut['cut_width'])} x {cut_fmt(cut['cut_length'])} in; "
                              f"source position {fmt(cut['x'])}, {fmt(cut['y'])}; "
                              f"{'rotated 90 degrees' if cut['rotated'] else 'not rotated'}; "
                              f"block copy {cut['block_number']}, part instance {cut['instance']}, "
