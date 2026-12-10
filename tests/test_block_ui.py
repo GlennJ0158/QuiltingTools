@@ -57,6 +57,93 @@ class BlockUITests(unittest.TestCase):
         next(w for w in descendants(parent) if isinstance(w, ttk.Button) and w.cget("text") == label).invoke()
         self.root.update()
 
+    def test_draw_seam_creates_a_staged_fixed_triangle(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round(left), y=round(top), when="now")
+        canvas.event_generate("<Button-1>", x=round(right), y=round(bottom), when="now")
+        self.assertEqual(len(canvas.find_withtag("seam-region")), 2)
+        canvas.event_generate("<Button-1>", x=round(left + (right-left)*.25),
+                              y=round(top + (bottom-top)*.75), when="now")
+        self.click(dialog, "Accept Triangle")
+        self.assertEqual(self.db.block_parts(block_id), [])
+        self.click(sketch, "Save Changes")
+        saved = self.db.block_parts(block_id)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["Shape"], "Custom Triangle")
+        self.assertIsNotNone(saved[0]["Vertices"])
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+        self.errors.assert_not_called()
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        self.click(dialog, "Select Empty Area")
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round(left + (right-left)*.75),
+                              y=round(top + (bottom-top)*.25), when="now")
+        self.click(dialog, "Accept Triangle")
+        self.assertEqual(len(self.db.block_parts(block_id)), 1)
+        self.click(sketch, "Save Changes")
+        self.assertEqual(len(self.db.block_parts(block_id)), 2)
+        self.assertTrue(any("Layout is valid" in w.cget("text") for w in descendants(sketch)
+                            if isinstance(w, ttk.Label)))
+        self.errors.assert_not_called()
+        self.click(sketch, "Close")
+        self.click(self.app.block_page, "Parts")
+        editor = self.app.dialogs[-1]
+        listing = next(w for w in descendants(editor) if isinstance(w, RecordList))
+        listing.tree.selection_set(str(saved[0]["ID"]))
+        listing.tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        form = next(w for w in descendants(editor) if isinstance(w, Form) and "PartName" in w.variables)
+        self.assertEqual(form.variables["Shape"].get(), "Custom Triangle")
+        self.assertEqual(str(form.widgets["SideA"].cget("state")), "readonly")
+        form.variables["PartName"].set("Renamed seam triangle")
+        self.click(editor, "Update")
+        self.assertEqual(self.db.block_parts(block_id)[0]["Vertices"], saved[0]["Vertices"])
+        self.assertEqual(self.db.block_parts(block_id)[0]["PartName"], "Renamed seam triangle")
+        self.errors.assert_not_called()
+
+    def test_multiple_staged_seam_triangles_save_together(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        for x, y in ((left, top), (right, bottom), (left + (right-left)*.25, top + (bottom-top)*.75)):
+            canvas.event_generate("<Button-1>", x=round(x), y=round(y), when="now")
+        self.click(dialog, "Accept Triangle")
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        self.click(dialog, "Select Empty Area")
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round(left + (right-left)*.75),
+                              y=round(top + (bottom-top)*.25), when="now")
+        self.click(dialog, "Accept Triangle")
+        self.assertEqual(self.db.block_parts(block_id), [])
+        self.click(sketch, "Save Changes")
+        self.assertEqual(len(self.db.block_parts(block_id)), 2)
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+        self.errors.assert_not_called()
+
     def test_circular_design_preview_drag_cancel_and_accept(self):
         block_id = self.db.add_block(block(FinishedWidth="10", FinishedLength="12"))
         self.app.refresh_blocks(block_id)

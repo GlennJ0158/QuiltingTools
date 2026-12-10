@@ -28,7 +28,8 @@ def cutting_list_description(plan, mode):
         dimensions = tuple(Decimal(part[field]) * scale for field in fields)
         key = (part["Shape"], part["PartColor"], dimensions, block["SeamAllowance"],
                item["cut_width"], item["cut_length"], item["mirrored"],
-               part.get("MinimumColorValue"), part.get("MaximumColorValue"))
+               part.get("MinimumColorValue"), part.get("MaximumColorValue"),
+               part.get("Vertices") if part["Shape"] == "Custom Triangle" else None)
         if mode == "By Block":
             key = (block["ID"], part["ID"], *key)
         if key not in groups:

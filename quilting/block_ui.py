@@ -9,10 +9,12 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
+from shapely.geometry import Point
+
 from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_TRAY_GAP,
-    align_placement, automatic_grid_step, circular_design, cutting_shape, equilateral_height, finished_shape,
-    part_from_bounding_box, placed_shape, placement_fits,
+    align_placement, automatic_grid_step, circular_design, custom_triangle, cutting_shape, empty_regions, equilateral_height,
+    finished_shape, part_from_bounding_box, placed_shape, placement_fits, split_empty_region, triangle_vertices,
     validate_layout,
 )
 from .model import (
@@ -484,6 +486,7 @@ class BlockScreenMixin:
                     form.widgets[name].configure(state="normal" if bounding and
                                                  ((shape == "Parallelogram" and name == "SlantOffset") or
                                                   (shape == "Curved Corner" and name == "Diameter")) else
+                                                 "readonly" if shape == "Custom Triangle" and name in needed else
                                                  "readonly" if bounding and name in needed else
                                                  "normal" if not bounding and name in needed else "disabled")
                 for name in ("BoundingWidth", "BoundingHeight"):
@@ -495,6 +498,8 @@ class BlockScreenMixin:
                     if not needed:
                         raise FieldError("Required", "Shape")
                     if bounding:
+                        if shape == "Custom Triangle":
+                            raise FieldError("Choice", "DimensionEntry")
                         if shape == "Equilateral Triangle":
                             width = measurement(values["BoundingWidth"], "BoundingWidth")
                             height = equilateral_height(width)
@@ -508,6 +513,13 @@ class BlockScreenMixin:
                                     (name == "Diameter" and shape == "Curved Corner")):
                                 form.variables[name].set(values[name])
                     part = {**values, **{name: measurement(values[name], name) for name in needed}}
+                    if shape == "Custom Triangle":
+                        selected_rows = listing.tree.selection()
+                        saved = next((p for p in self.db.block_parts(block_id)
+                                      if selected_rows and p["ID"] == int(selected_rows[0])), None)
+                        if not saved or saved["Shape"] != shape:
+                            raise FieldError("Choice", "Shape")
+                        part["Vertices"] = saved["Vertices"]
                     geometry = finished_shape(part)
                     if geometry.is_empty or not geometry.is_valid or geometry.area <= 0:
                         raise FieldError("Choice", "Shape")
@@ -917,6 +929,142 @@ class BlockScreenMixin:
         canvas.bind("<ButtonRelease-1>", end_drag)
         draw()
 
+    def open_seam_design(self, block, parts, placements, grid_step, accepted):
+        from .ui import Form
+
+        colors = self.db.dropdown_items("Block Parts", "PartColor")
+        if not colors:
+            raise FieldError("Required", "PartColor")
+        window = self.dialog("Draw Seam", "Draw Seam")
+        window.geometry(f"{min(950, window.winfo_screenwidth())}x{min(760, window.winfo_screenheight())}")
+        ttk.Label(window, text="Click two boundary points to draw a seam across one empty area. "
+                  "Then click the triangular area to fill.", wraplength=850, padding=8).pack(anchor="w")
+        form = Form(window, (Field("PartName", required=True, default="Seam triangle"),
+                             Field("PartColor", "choice", choices=tuple(colors), default=colors[0])), columns=2)
+        form.pack(fill="x")
+        canvas = tk.Canvas(window, width=650, height=440, background="white", highlightthickness=0)
+        canvas.pack(fill="both", expand=True)
+        message = ttk.Label(window, padding=4, wraplength=850)
+        message.pack(fill="x")
+        controls = ttk.Frame(window, padding=4)
+        controls.pack(fill="x")
+        self.watch_dialog(window, form)
+        preview_block = {**block, "Scale": "100"}
+        part_lookup = {part["ID"]: part for part in parts}
+        endpoints, regions, chosen = [], [], None
+        selecting_existing = False
+        error_text = ""
+
+        def zoom():
+            return sketch_factor(canvas, preview_block, part_lookup,
+                                 [p for p in placements if not is_in_tray(block, p)], 1)
+
+        def draw(*_):
+            canvas.delete("all")
+            factor = zoom()
+            draw_block_sketch(canvas, preview_block, part_lookup,
+                              [p for p in placements if not is_in_tray(block, p)],
+                              grid_step=grid_step, factor=factor)
+            for index, region in enumerate(regions):
+                points = [coord for x, y in region.exterior.coords
+                          for coord in (15 + x / UNITS_PER_INCH * factor, 15 + y / UNITS_PER_INCH * factor)]
+                canvas.create_polygon(*points,
+                                      fill=("" if region.interiors else
+                                            form.variables["PartColor"].get().lower() if index == chosen else "#fff6bd"),
+                                      stipple="" if index == chosen or region.interiors else "gray50",
+                                      outline="#005a99", width=2, tags=("seam-region",))
+            if endpoints:
+                coords = [coord for x, y in endpoints
+                          for coord in (15 + x / UNITS_PER_INCH * factor, 15 + y / UNITS_PER_INCH * factor)]
+                if len(endpoints) == 1:
+                    canvas.create_oval(coords[0] - 4, coords[1] - 4, coords[0] + 4, coords[1] + 4,
+                                       fill="red", tags=("seam-line",))
+                else:
+                    canvas.create_line(*coords, fill="red", width=3, tags=("seam-line",))
+            if error_text:
+                message.configure(text=error_text)
+            elif chosen is not None:
+                part, _ = custom_triangle(regions[chosen], form.variables["PartColor"].get())
+                message.configure(text="Selected triangle: sides " + " x ".join(
+                    display_measurement(part[name]) for name in ("SideA", "SideB", "SideC")) +
+                    " in (rounded to millionths). Accept stages the part; Save Changes persists it.")
+            else:
+                message.configure(text="Click an existing triangular empty area." if selecting_existing else
+                                  "Click the seam endpoints." if len(endpoints) < 2 else
+                                  "Click one of the highlighted areas to select a triangle.")
+
+        def click(event):
+            nonlocal endpoints, regions, chosen, error_text
+            factor = zoom()
+            point = ((event.x - 15) / factor * UNITS_PER_INCH, (event.y - 15) / factor * UNITS_PER_INCH)
+            error_text = ""
+            if len(endpoints) < 2 and not selecting_existing:
+                candidates = [(0, 0), (block["FinishedWidth"], 0),
+                              (0, block["FinishedLength"]), (block["FinishedWidth"], block["FinishedLength"])]
+                for position in placements:
+                    if not is_in_tray(block, position):
+                        candidates.extend(placed_shape(part_lookup[position["BlockPartID"]], position,
+                                                       UNITS_PER_INCH).exterior.coords[:-1])
+                nearest = min(candidates, key=lambda value: math.dist(point, value))
+                tolerance = 10 / factor * UNITS_PER_INCH
+                if math.dist(point, nearest) <= tolerance:
+                    point = nearest
+                else:
+                    point = tuple(round(value / grid_step) * grid_step for value in point)
+                endpoints.append(point)
+                if len(endpoints) == 2:
+                    try:
+                        snapped, regions = split_empty_region(block, parts, placements, *endpoints, tolerance)
+                        endpoints = list(snapped)
+                    except FieldError as error:
+                        endpoints, regions = [], []
+                        error_text = self.db.error_message(error)
+            else:
+                selected = next((index for index, region in enumerate(regions)
+                                 if region.covers(Point(point))), None)
+                if selected is not None:
+                    try:
+                        triangle_vertices(regions[selected])
+                        custom_triangle(regions[selected], form.variables["PartColor"].get())
+                        chosen = selected
+                    except FieldError as error:
+                        chosen = None
+                        error_text = self.db.error_message(error)
+            draw()
+
+        def reset():
+            nonlocal endpoints, regions, chosen, error_text, selecting_existing
+            endpoints, regions, chosen, error_text = [], [], None, ""
+            selecting_existing = False
+            draw()
+
+        def select_existing():
+            nonlocal endpoints, regions, chosen, error_text, selecting_existing
+            endpoints, regions, chosen, error_text = [], empty_regions(block, parts, placements), None, ""
+            selecting_existing = True
+            draw()
+
+        def accept():
+            if chosen is None:
+                raise FieldError("Database", "Block Sketch", detail="Select a triangular area first.")
+            color, name = form.variables["PartColor"].get(), form.variables["PartName"].get().strip()
+            if color not in colors:
+                raise FieldError("Choice", "PartColor")
+            if not name:
+                raise FieldError("Required", "PartName")
+            part, position = custom_triangle(regions[chosen], color, name)
+            accepted(part, position)
+            window.destroy()
+
+        self.button(controls, "Reset Seam", reset)
+        self.button(controls, "Select Empty Area", select_existing)
+        self.button(controls, "Accept Triangle", accept)
+        self.button(controls, "Cancel", window.destroy)
+        canvas.bind("<Configure>", draw)
+        canvas.bind("<Button-1>", lambda event: self.command(lambda: click(event))())
+        form.variables["PartColor"].trace_add("write", draw)
+        draw()
+
     def open_block_sketch(self, block_id=None, on_change=None):
         from .ui import Form
         regular_block = block_id is None
@@ -1071,13 +1219,17 @@ class BlockScreenMixin:
 
         def changed_placements():
             return [p for key, p in placements.items()
-                    if any(p[name] != original_placements[key][name] for name in placement_fields)]
+                    if key in original_placements
+                    and any(p[name] != original_placements[key][name] for name in placement_fields)]
 
         def changed_applique():
             return {key: bool(part["Applique"]) for key, part in parts.items()
-                    if part["Applique"] != original_parts[key]["Applique"]}
+                    if key in original_parts and part["Applique"] != original_parts[key]["Applique"]}
 
-        self.dialog_dirty[window] = lambda: bool(changed_placements() or changed_applique() or preview)
+        def new_parts():
+            return [part for key, part in parts.items() if key not in original_parts]
+
+        self.dialog_dirty[window] = lambda: bool(changed_placements() or changed_applique() or new_parts() or preview)
 
         def view_factor():
             return sketch_factor(canvas, block, parts,
@@ -1172,7 +1324,7 @@ class BlockScreenMixin:
         def preserves_staged(candidate, candidate_parts):
             proposed = {**placements, candidate["ID"]: candidate}
             flagged = {key for key, part in candidate_parts.items()
-                       if part["Applique"] != original_parts[key]["Applique"]}
+                       if key not in original_parts or part["Applique"] != original_parts[key]["Applique"]}
             for p in proposed.values():
                 if p["ID"] == candidate["ID"]:
                     continue
@@ -1244,9 +1396,19 @@ class BlockScreenMixin:
             draw()
 
         def revert_part():
+            nonlocal last_placement
             if not last_placement:
                 raise FieldError("Required", "Placement")
             p = selected()
+            if p["ID"] not in original_placements:
+                del placements[p["ID"]]
+                del parts[p["BlockPartID"]]
+                selector_buttons.pop(p["ID"]).destroy()
+                last_placement = ""
+                form.variables["Placement"].set("")
+                self.dialog_forms[window] = (form, form.values())
+                draw()
+                return
             original = dict(original_placements[p["ID"]])
             others_changed = bool(changed_applique()) or any(
                 item["ID"] != p["ID"] for item in changed_placements())
@@ -1261,15 +1423,28 @@ class BlockScreenMixin:
             draw()
 
         def save():
-            nonlocal revision, original_parts, original_placements
+            nonlocal revision, original_parts, original_placements, last_placement
             if not stage_current():
                 return
             modified, applique = changed_placements(), changed_applique()
-            if not modified and not applique:
+            added = new_parts()
+            if not modified and not applique and not added:
                 return
+            pending = [(part, next(p for p in placements.values() if p["BlockPartID"] == part["ID"]))
+                       for part in added]
             self.db.save_block_placements(
-                block_id, revision, [{**p, "Mirrored": bool(p["Mirrored"])} for p in modified], applique)
+                block_id, revision, [{**p, "Mirrored": bool(p["Mirrored"])} for p in modified], applique, pending)
             revision += 1
+            if added:
+                parts.clear()
+                parts.update({p["ID"]: dict(p) for p in self.db.block_parts(block_id)})
+                placements.clear()
+                placements.update({p["ID"]: dict(p) for p in self.db.block_placements(block_id)})
+                for button in selector_buttons.values():
+                    button.destroy()
+                selector_buttons.clear()
+                form.variables["Placement"].set("")
+                last_placement = ""
             original_placements = {key: dict(value) for key, value in placements.items()}
             original_parts = {key: dict(value) for key, value in parts.items()}
             if regular_block:
@@ -1278,6 +1453,24 @@ class BlockScreenMixin:
                 on_change(revision)
             self.dialog_forms[window] = (form, form.values())
             draw()
+
+        def draw_seam():
+            if block["Status"] != "Draft":
+                raise FieldError("Conflict", "QuiltBlock", reason="approved")
+            if not stage_current():
+                return
+
+            def accepted(part, position):
+                part_id = min([0, *parts]) - 1
+                placement_id = min([0, *placements]) - 1
+                part["ID"] = part_id
+                position.update(ID=placement_id, BlockPartID=part_id)
+                parts[part_id] = part
+                placements[placement_id] = position
+                draw()
+
+            self.open_seam_design(block, list(parts.values()), list(placements.values()),
+                                  measurement(grid_form.variables["SnapSize"].get(), "SnapSize"), accepted)
 
         def design_circle():
             nonlocal revision, original_parts, original_placements
@@ -1462,7 +1655,7 @@ class BlockScreenMixin:
             draw()
 
         def close():
-            has_pending = bool(changed_placements() or changed_applique() or preview)
+            has_pending = bool(changed_placements() or changed_applique() or new_parts() or preview)
             if (form.values() == self.dialog_forms[window][1] and not has_pending) or messagebox.askyesno(
                     "Unsaved Changes", "Discard unsaved placement details?", parent=window):
                 window.destroy()
@@ -1572,6 +1765,7 @@ class BlockScreenMixin:
         design_actions = ttk.Frame(sidebar_body)
         design_actions.pack(fill="x")
         self.button(design_actions, "Circular Design", design_circle)
+        self.button(design_actions, "Draw Seam", draw_seam)
         self.button(actions, "Save Changes", save)
         self.button(actions, "Print Sketch", print_sketch)
         self.button(actions, "Close", close)

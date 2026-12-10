@@ -4,13 +4,13 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from shapely.geometry import Point, box
+from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
 
 from quilting.blocks import (
-    SKETCH_GRID_STEP, align_placement, automatic_grid_step, circular_design, cutting_shape, finished_shape, fit_linear_polygon,
+    SKETCH_GRID_STEP, align_placement, automatic_grid_step, circular_design, custom_triangle, cutting_shape, finished_shape, fit_linear_polygon,
     parse_part, part_bounding_box,
-    part_from_bounding_box, placed_shape, validate_layout,
+    part_from_bounding_box, placed_shape, split_empty_region, triangle_vertices, validate_layout,
 )
 from quilting.block_templates import BLOCK_TEMPLATES
 from quilting.database import Database, UpgradeRequired
@@ -39,6 +39,98 @@ class BlockTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
         self.temp.cleanup()
+
+    def test_seam_splits_one_empty_region_into_exact_triangles(self):
+        block_id = self.db.add_block(block())
+        current = self.db.get_block(block_id)
+        endpoints, _ = split_empty_region(current, [], [], (100, 50), (10_000_050, 9_999_900), 300)
+        self.assertAlmostEqual(endpoints[0][0], 100)
+        self.assertEqual(endpoints[0][1], 0)
+        self.assertEqual(endpoints[1][0], 10_000_000)
+        self.assertAlmostEqual(endpoints[1][1], 9_999_900)
+        _, regions = split_empty_region(current, [], [], (0, 0), (10_000_000, 10_000_000), 300)
+        self.assertEqual(len(regions), 2)
+        for region in regions:
+            vertices = triangle_vertices(region)
+            self.assertEqual(len(vertices), 3)
+            self.assertTrue(all(isinstance(coordinate, int) for point in vertices for coordinate in point))
+
+    def test_seam_rejects_crossing_parts_and_non_triangles(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="10", NumberInBlock="1"))
+        current = self.db.get_block(block_id)
+        parts, placements = self.db.block_parts(block_id), self.db.block_placements(block_id)
+        with self.assertRaises(FieldError):
+            split_empty_region(current, parts, placements, (0, 0), (10_000_000, 10_000_000), 100)
+        _, regions = split_empty_region(current, parts, placements,
+                                        (2_000_000, 5_000_000), (10_000_000, 5_000_000), 100)
+        with self.assertRaises(FieldError):
+            triangle_vertices(regions[0])
+
+    def test_seam_separates_triangle_and_leaves_rectangle(self):
+        block_id = self.db.add_block(block())
+        current = self.db.get_block(block_id)
+        occupied = Polygon(((4_000_000, 0), (10_000_000, 0), (10_000_000, 10_000_000)))
+        part, position = custom_triangle(occupied, "Red")
+        part["ID"] = -1
+        position.update(ID=-1, BlockPartID=-1)
+        _, regions = split_empty_region(current, [part], [position],
+                                        (4_000_000, 0), (4_000_000, 10_000_000), 1)
+        triangles = [region for region in regions if len(region.exterior.coords) == 4]
+        rectangles = [region for region in regions if len(region.exterior.coords) == 5]
+        self.assertEqual(len(triangles), 1)
+        self.assertEqual(len(rectangles), 1)
+        self.assertEqual(rectangles[0].symmetric_difference(box(0, 0, 4_000_000, 10_000_000)).area, 0)
+
+    def test_custom_triangle_preserves_nonintegral_angle_vertices(self):
+        area = Polygon(((1_000_000, 1_000_000), (8_000_000, 3_000_000), (4_000_000, 9_000_000)))
+        part, position = custom_triangle(area, "Red")
+        self.assertEqual(placed_shape(part, position, 1_000_000).symmetric_difference(area).area, 0)
+        self.assertEqual(len({part["SideA"], part["SideB"], part["SideC"]}), 3)
+        with self.assertRaises(FieldError):
+            custom_triangle(Polygon(((0, 0), (5_000_000.4, 0), (0, 3_000_000))), "Red")
+
+    def test_save_seam_triangles_with_existing_staged_placements_atomically(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="10", NumberInBlock="1"))
+        current = self.db.get_block(block_id)
+        existing = self.db.block_placements(block_id)[0]
+        moved = {**existing, "X": 8_000_000, "Mirrored": False}
+        parts = self.db.block_parts(block_id)
+        _, regions = split_empty_region(current, parts, [moved], (0, 0), (8_000_000, 10_000_000), 10)
+        triangle, position = custom_triangle(regions[0], "Red")
+        triangle["ID"] = -1
+        position.update(ID=-1, BlockPartID=-1)
+        with self.assertRaises(FieldError):
+            self.db.save_block_placements(block_id, 1, [moved], {}, [(triangle, position)])
+        self.assertEqual(self.db.block_placements(block_id)[0]["X"], 0)
+        self.db.connection.execute(
+            "CREATE TRIGGER reject_seam BEFORE INSERT ON BlockPart "
+            "WHEN NEW.Shape='Custom Triangle' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.save_block_placements(block_id, 2, [moved], {}, [(triangle, position)])
+        self.assertEqual(self.db.block_placements(block_id)[0]["X"], 0)
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+        self.db.connection.execute("DROP TRIGGER reject_seam")
+        self.db.save_block_placements(block_id, 2, [moved], {}, [(triangle, position)])
+        saved = self.db.block_parts(block_id)[1]
+        saved_position = self.db.block_placements(block_id)[1]
+        self.assertLess(placed_shape(saved, saved_position, 1_000_000).symmetric_difference(regions[0]).area, 1)
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 3)
+
+    def test_version_21_upgrade_preserves_existing_parts(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        original = self.db.block_parts(block_id)
+        with self.db.connection:
+            self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
+            self.db.connection.execute("PRAGMA user_version=21")
+        self.db.close()
+        with self.assertRaises(UpgradeRequired):
+            Database(self.path)
+        self.db = Database(self.path, upgrade=True)
+        self.assertEqual(self.db.block_parts(block_id), original)
+        self.assertIn("Custom Triangle", self.db.dropdown_choices("Shape", "Block Parts"))
 
     def test_circular_design_creates_exact_fixed_pieces_and_rejects_nonempty_block(self):
         for shape, left, top in (("Circle", 1_000_000, 2_000_000),
@@ -143,6 +235,7 @@ class BlockTests(unittest.TestCase):
         self.db.save_block_part(block_id, 1, part())
         original = self.db.block_parts(block_id)
         with self.db.connection:
+            self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             self.db.connection.execute("DELETE FROM Dropdown WHERE TableName='Block Parts' "
                                        "AND FieldName='Shape' AND ListItem='Parallelogram'")
@@ -363,6 +456,7 @@ class BlockTests(unittest.TestCase):
             connection.execute("DROP TABLE TemplateSetMember")
             connection.execute("DROP TABLE TemplateSet")
             connection.execute("DROP TABLE BlockTemplate")
+            connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
             connection.execute("PRAGMA user_version=17")
@@ -380,6 +474,7 @@ class BlockTests(unittest.TestCase):
         self.db.close()
         connection = sqlite3.connect(self.path)
         try:
+            connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
             connection.execute("PRAGMA user_version=19")
@@ -604,6 +699,7 @@ class BlockTests(unittest.TestCase):
         with self.db.connection:
             self.db.connection.execute("DROP TABLE PlacementFabricGroup")
             self.db.connection.execute("DROP TABLE BlockFabricRule")
+            self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
             self.db.connection.execute("PRAGMA user_version=16")

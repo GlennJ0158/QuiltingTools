@@ -1,18 +1,20 @@
 """Finished block geometry and uniform cutting offsets, independent of the UI."""
 
 import math
+import json
 import re
 from decimal import Decimal, InvalidOperation
 from itertools import permutations
 
 from shapely import affinity
-from shapely.geometry import Point, Polygon, box
-from shapely.ops import nearest_points, unary_union
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import nearest_points, split, unary_union
 
-from .model import COLOR_VALUES, Field, FieldError, UNITS_PER_INCH, display_measurement, measurement, validate_fields
+from .model import (COLOR_VALUES, MAX_INCHES, Field, FieldError, UNITS_PER_INCH, display_measurement,
+                    measurement, validate_fields)
 
 SHAPES = ("Rectangle", "Square", "Parallelogram", "Right Triangle", "Isosceles Triangle", "Equilateral Triangle",
-          "Circle", "Semicircle", "Quarter Circle", "Curved Corner")
+          "Circle", "Semicircle", "Quarter Circle", "Curved Corner", "Custom Triangle")
 COLORS = ("Red", "Yellow", "Blue", "Green", "Orange", "Purple", "Black", "White", "Gray")
 BLOCK_FIELDS = (
     Field("BlockName", required=True), Field("Description", limit=4000),
@@ -129,7 +131,7 @@ def equilateral_height(width):
 def part_from_bounding_box(values):
     """Convert finished, unscaled box dimensions to the existing part representation."""
     shape = values["Shape"]
-    if shape not in SHAPES:
+    if shape not in SHAPES or shape == "Custom Triangle":
         raise FieldError("Choice", "Shape")
     width = measurement(values.get("BoundingWidth", ""), "BoundingWidth")
     height_text = values.get("BoundingHeight", "")
@@ -194,6 +196,8 @@ def finished_shape(part, scale=1):
     if shape == "Parallelogram":
         base, height, offset = (part[name] * unit for name in ("PartWidth", "PartLength", "SlantOffset"))
         return Polygon(((0, 0), (base, 0), (base + offset, height), (offset, height)))
+    if shape == "Custom Triangle":
+        return Polygon([(x * unit, y * unit) for x, y in custom_triangle_vertices(part)])
     if "Triangle" in shape:
         a, b, c = (part[name] * unit for name in ("SideA", "SideB", "SideC"))
         x = (a * a + b * b - c * c) / (2 * a)
@@ -212,6 +216,42 @@ def finished_shape(part, scale=1):
     raise FieldError("Choice", "Shape")
 
 
+def custom_triangle_vertices(part):
+    try:
+        vertices = json.loads(part["Vertices"])
+    except (KeyError, TypeError, json.JSONDecodeError) as error:
+        raise FieldError("Database", "BlockPart", detail="Custom triangle vertices are missing or invalid.") from error
+    if (not isinstance(vertices, list) or len(vertices) != 3 or
+            any(not isinstance(point, list) or len(point) != 2 or
+                any(type(value) is not int or not 0 <= value <= MAX_INCHES * UNITS_PER_INCH
+                    for value in point) for point in vertices)):
+        raise FieldError("Database", "BlockPart", detail="Custom triangle vertices are invalid.")
+    if min(point[0] for point in vertices) != 0 or min(point[1] for point in vertices) != 0:
+        raise FieldError("Database", "BlockPart", detail="Custom triangle vertices must have a zero-based origin.")
+    polygon = Polygon(vertices)
+    if not polygon.is_valid or polygon.area <= 0:
+        raise FieldError("Database", "BlockPart", detail="Custom triangle vertices must form a triangle.")
+    sides = [round(math.dist(vertices[a], vertices[b])) for a, b in ((0, 1), (0, 2), (1, 2))]
+    if any(part.get(name) != side for name, side in zip(("SideA", "SideB", "SideC"), sides)):
+        raise FieldError("Database", "BlockPart", detail="Custom triangle side lengths do not match its vertices.")
+    return vertices
+
+
+def custom_triangle(region, color, name="Seam triangle"):
+    vertices = triangle_vertices(region)
+    left = min(point[0] for point in vertices)
+    top = min(point[1] for point in vertices)
+    normalized = [[x - left, y - top] for x, y in vertices]
+    distances = [round(math.dist(normalized[a], normalized[b])) for a, b in ((0, 1), (0, 2), (1, 2))]
+    values = {field.name: "" for field in PART_FIELDS}
+    values.update(PartName=name, PartColor=color, Shape="Custom Triangle", NumberInBlock="1", Applique="No",
+                  **{field: display_measurement(size) for field, size in zip(("SideA", "SideB", "SideC"), distances)})
+    part = parse_part(values, {"PartColor": (color,)})
+    part["Vertices"] = json.dumps(normalized, separators=(",", ":"))
+    custom_triangle_vertices(part)
+    return part, {"X": left, "Y": top, "Rotation": 0, "Mirrored": False, "Instance": 1}
+
+
 def placed_shape(part, placement, scale=1):
     geom = finished_shape(part, scale)
     if placement["Mirrored"]:
@@ -220,6 +260,70 @@ def placed_shape(part, placement, scale=1):
     minx, miny, _, _ = geom.bounds
     return affinity.translate(geom, xoff=placement["X"] / UNITS_PER_INCH * scale - minx,
                               yoff=placement["Y"] / UNITS_PER_INCH * scale - miny)
+
+
+def empty_regions(block, parts, placements):
+    """Return empty base regions in unscaled millionths of an inch."""
+    target = box(0, 0, block["FinishedWidth"], block["FinishedLength"])
+    lookup = {part["ID"]: part for part in parts}
+    positioned = [(lookup[p["BlockPartID"]], placed_shape(lookup[p["BlockPartID"]], p, UNITS_PER_INCH))
+                  for p in placements if p["X"] < block["FinishedWidth"] + SKETCH_TRAY_GAP]
+    bases = [geometry for part, geometry in positioned if not part["Applique"]]
+    base_union = unary_union(bases)
+    tolerance_area = max(100, target.length * 0.5)
+    if (base_union.difference(target).area > tolerance_area
+            or sum(g.area for g in bases) - base_union.area > tolerance_area):
+        raise FieldError("Database", "Block Sketch", detail=(
+            "Existing base pieces must be inside the block and must not overlap."))
+    filled = unary_union([geometry for _, geometry in positioned])
+    empty = target.difference(filled)
+    regions = [empty] if empty.geom_type == "Polygon" else list(empty.geoms)
+    return [region for region in regions if not region.is_empty and region.geom_type == "Polygon"]
+
+
+def split_empty_region(block, parts, placements, start, end, tolerance):
+    """Split one empty region with a seam, using unscaled millionths of an inch."""
+    regions = empty_regions(block, parts, placements)
+    options = []
+    for region in regions:
+        endpoints = [nearest_points(Point(point), region.boundary)[1] for point in (start, end)]
+        distances = [Point(point).distance(endpoint) for point, endpoint in zip((start, end), endpoints)]
+        if max(distances) > tolerance:
+            continue
+        line = LineString(endpoints)
+        if line.length <= 1 or not region.buffer(0.01).covers(line):
+            continue
+        dx = (endpoints[1].x - endpoints[0].x) / line.length
+        dy = (endpoints[1].y - endpoints[0].y) / line.length
+        extended = LineString(((endpoints[0].x - dx * 0.1, endpoints[0].y - dy * 0.1),
+                               (endpoints[1].x + dx * 0.1, endpoints[1].y + dy * 0.1)))
+        result = split(region, extended)
+        if len(result.geoms) == 2:
+            options.append((sum(distances), endpoints, list(result.geoms)))
+    if not options:
+        raise FieldError("Database", "Block Sketch", detail=(
+            "Draw the seam between two boundary points of the same empty area without crossing a part."))
+    _, endpoints, regions = min(options, key=lambda option: option[0])
+    return tuple((point.x, point.y) for point in endpoints), regions
+
+
+def triangle_vertices(region):
+    """Return exact integer vertices for a triangular region, or reject it."""
+    if region.geom_type != "Polygon" or region.is_empty or region.interiors:
+        raise FieldError("Database", "Block Sketch", detail="Select a triangular empty area.")
+    simplified = region.simplify(0.001, preserve_topology=True)
+    coordinates = list(simplified.exterior.coords)[:-1]
+    if len(coordinates) != 3:
+        raise FieldError("Database", "Block Sketch", detail="The selected area is not a triangle.")
+    rounded = [(round(x), round(y)) for x, y in coordinates]
+    if any(abs(x - rx) > 0.001 or abs(y - ry) > 0.001
+           for (x, y), (rx, ry) in zip(coordinates, rounded)):
+        raise FieldError("Database", "Block Sketch", detail=(
+            "The triangle vertices cannot be represented to a millionth of an inch."))
+    triangle = Polygon(rounded)
+    if not triangle.is_valid or triangle.area <= 0 or triangle.symmetric_difference(region).area > 1:
+        raise FieldError("Database", "Block Sketch", detail="The selected triangle cannot be represented exactly.")
+    return rounded
 
 
 def circular_design(width, height, diameter, left, top, shape, circle_color, background_color):
