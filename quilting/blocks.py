@@ -12,7 +12,7 @@ from shapely.ops import nearest_points, unary_union
 from .model import COLOR_VALUES, Field, FieldError, UNITS_PER_INCH, display_measurement, measurement, validate_fields
 
 SHAPES = ("Rectangle", "Square", "Parallelogram", "Right Triangle", "Isosceles Triangle", "Equilateral Triangle",
-          "Circle", "Semicircle")
+          "Circle", "Semicircle", "Quarter Circle", "Curved Corner")
 COLORS = ("Red", "Yellow", "Blue", "Green", "Orange", "Purple", "Black", "White", "Gray")
 BLOCK_FIELDS = (
     Field("BlockName", required=True), Field("Description", limit=4000),
@@ -87,7 +87,8 @@ def parse_part(values, choices=None):
         raise FieldError("Choice", "NumberInBlock") from error
     clean["NumberInBlock"] = count
     shape = clean["Shape"]
-    required = (("PartWidth", "PartLength", "SlantOffset") if shape == "Parallelogram"
+    required = (("PartWidth", "PartLength", "Diameter") if shape == "Curved Corner"
+                else ("PartWidth", "PartLength", "SlantOffset") if shape == "Parallelogram"
                 else ("PartWidth", "PartLength") if shape in ("Rectangle", "Square")
                 else ("SideA", "SideB", "SideC") if "Triangle" in shape else ("Diameter",))
     for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter", "SlantOffset"):
@@ -101,6 +102,9 @@ def parse_part(values, choices=None):
             clean[name] = None
     if shape == "Square" and clean["PartWidth"] != clean["PartLength"]:
         raise FieldError("Choice", "PartWidth")
+    if shape == "Curved Corner" and (
+            2 * clean["PartWidth"] < clean["Diameter"] or 2 * clean["PartLength"] < clean["Diameter"]):
+        raise FieldError("Choice", "Diameter")
     if "Triangle" in shape:
         a, b, c = clean["SideA"], clean["SideB"], clean["SideC"]
         if min(a, b, c) <= 0 or a + b <= c or a + c <= b or b + c <= a:
@@ -161,10 +165,16 @@ def part_from_bounding_box(values):
             raise FieldError("Choice", "BoundingHeight", reason="triangle_equilateral_box")
         side = display_measurement(width)
         dimensions.update(SideA=side, SideB=side, SideC=side)
-    else:
-        if (shape == "Circle" and width != height) or (shape == "Semicircle" and width != 2 * height):
+    elif shape in ("Circle", "Semicircle", "Quarter Circle"):
+        if ((shape in ("Circle", "Quarter Circle") and width != height)
+                or (shape == "Semicircle" and width != 2 * height)):
             raise FieldError("Choice", "BoundingHeight")
-        dimensions["Diameter"] = display_measurement(width)
+        dimensions["Diameter"] = display_measurement(width * 2 if shape == "Quarter Circle" else width)
+    elif shape == "Curved Corner":
+        dimensions.update(PartWidth=display_measurement(width), PartLength=display_measurement(height),
+                          Diameter=values.get("Diameter", ""))
+    else:
+        raise FieldError("Choice", "DimensionEntry")
     return {field.name: dimensions.get(field.name, values.get(field.name, field.default)) for field in PART_FIELDS}
 
 
@@ -189,6 +199,11 @@ def finished_shape(part, scale=1):
         x = (a * a + b * b - c * c) / (2 * a)
         return Polygon(((0, 0), (a, 0), (x, math.sqrt(max(0, b * b - x * x)))))
     radius = part["Diameter"] * unit / 2
+    if shape == "Quarter Circle":
+        return Point(0, 0).buffer(radius, quad_segs=64).intersection(box(0, 0, radius, radius))
+    if shape == "Curved Corner":
+        return box(0, 0, part["PartWidth"] * unit, part["PartLength"] * unit).difference(
+            Point(0, 0).buffer(radius, quad_segs=64))
     circle = Point(radius, radius).buffer(radius, quad_segs=64)
     if shape == "Circle":
         return circle
@@ -205,6 +220,55 @@ def placed_shape(part, placement, scale=1):
     minx, miny, _, _ = geom.bounds
     return affinity.translate(geom, xoff=placement["X"] / UNITS_PER_INCH * scale - minx,
                               yoff=placement["Y"] / UNITS_PER_INCH * scale - miny)
+
+
+def circular_design(width, height, diameter, left, top, shape, circle_color, background_color):
+    """Create sewable fixed pieces for a circular design box, in unscaled units."""
+    if (shape not in ("Circle", "Semicircle") or any(type(v) is not int for v in
+            (width, height, diameter, left, top)) or width <= 0 or height <= 0
+            or diameter <= 0 or diameter % 2 or left < 0 or top < 0):
+        raise FieldError("Database", "Block Sketch", detail=(
+            "Enter positive dimensions and nonnegative positions. Diameter must have an exact half "
+            "to the nearest millionth of an inch."))
+    radius = diameter // 2
+    curved_height = diameter if shape == "Circle" else radius
+    if left + diameter > width or top + curved_height > height:
+        raise FieldError("Database", "Block Sketch", detail="The curved shape must fit inside the design box.")
+    cx, cy = left + radius, top + radius
+    quadrants = (
+        (0, 0, cx, cy, 180, True),
+        (cx, 0, width - cx, cy, 270, True),
+        (0, cy, cx, height - cy, 90, shape == "Circle"),
+        (cx, cy, width - cx, height - cy, 0, shape == "Circle"),
+    )
+    parts, placements = [], []
+
+    def add(part_shape, name, color, w, h, x, y, angle):
+        values = {field.name: "" for field in PART_FIELDS}
+        values.update(PartName=name, Shape=part_shape, PartColor=color, NumberInBlock="1", Applique="No")
+        if part_shape in ("Rectangle", "Curved Corner"):
+            values["PartWidth"] = display_measurement(w)
+            values["PartLength"] = display_measurement(h)
+        if part_shape in ("Quarter Circle", "Curved Corner"):
+            values["Diameter"] = display_measurement(diameter)
+        parsed = parse_part(values, {"PartColor": (color,)})
+        parsed["ID"] = len(parts) + 1
+        parts.append(parsed)
+        placements.append({"ID": len(placements) + 1, "BlockPartID": parsed["ID"], "Instance": 1,
+                           "X": x, "Y": y, "Rotation": angle, "Mirrored": False})
+
+    for x, y, w, h, angle, has_arc in quadrants:
+        if not w or not h:
+            continue
+        if not has_arc:
+            add("Rectangle", "Background", background_color, w, h, x, y, 0)
+            continue
+        source_w, source_h = (h, w) if angle in (90, 270) else (w, h)
+        add("Curved Corner", "Curved background", background_color, source_w, source_h, x, y, angle)
+        arc_x = cx - radius if x == 0 else cx
+        arc_y = cy - radius if y == 0 else cy
+        add("Quarter Circle", "Circle segment", circle_color, 0, 0, arc_x, arc_y, angle)
+    return parts, placements
 
 
 SKETCH_GRID_STEP = UNITS_PER_INCH // 8

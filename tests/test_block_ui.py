@@ -57,6 +57,50 @@ class BlockUITests(unittest.TestCase):
         next(w for w in descendants(parent) if isinstance(w, ttk.Button) and w.cget("text") == label).invoke()
         self.root.update()
 
+    def test_circular_design_preview_drag_cancel_and_accept(self):
+        block_id = self.db.add_block(block(FinishedWidth="10", FinishedLength="12"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Circular Design")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        form = next(w for w in descendants(dialog) if isinstance(w, Form) and "CircleColor" in w.variables)
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("design-seam"))
+        form.variables["Shape"].set("Semicircle")
+        form.variables["Diameter"].set("6")
+        self.click(dialog, "Bottom Center")
+        self.assertEqual(form.variables["PositionX"].get(), "2")
+        self.assertEqual(form.variables["PositionY"].get(), "9")
+        self.assertTrue(canvas.find_withtag("design-grid"))
+        self.assertEqual(self.db.block_parts(block_id), [])
+        self.click(dialog, "Cancel")
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 1)
+
+        self.click(sketch, "Circular Design")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        form = next(w for w in descendants(dialog) if isinstance(w, Form) and "CircleColor" in w.variables)
+        form.variables["Diameter"].set("6")
+        self.click(dialog, "Center")
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("design-seam"))
+        zoom = min((canvas.winfo_width() - 30) / 10, (canvas.winfo_height() - 30) / 12)
+        x, y = round(15 + 5 * zoom), round(15 + 6 * zoom)
+        canvas.event_generate("<ButtonPress-1>", x=x, y=y, when="now")
+        canvas.event_generate("<B1-Motion>", x=round(x + zoom), y=y, state=0x100, when="now")
+        canvas.event_generate("<ButtonRelease-1>", x=round(x + zoom), y=y, when="now")
+        self.assertGreater(measurement(form.variables["PositionX"].get(), "PositionX"), 2_500_000)
+        self.click(dialog, "Accept Design")
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+        self.assertEqual(len(self.db.block_parts(block_id)), 8)
+        self.assertTrue(any("Layout is valid" in w.cget("text") for w in descendants(sketch)
+                            if isinstance(w, ttk.Label)))
+        self.click(sketch, "Circular Design")
+        self.assertEqual(len(self.app.dialogs), 1)
+        self.assertTrue(self.errors.called)
+
     def test_bounding_box_entry_saves_and_reopens_in_both_parts_editors(self):
         for screen in ("QuiltBlock", "Block Template"):
             with self.subTest(screen=screen):

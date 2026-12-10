@@ -4,8 +4,11 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+from shapely.geometry import Point, box
+from shapely.ops import unary_union
+
 from quilting.blocks import (
-    SKETCH_GRID_STEP, align_placement, automatic_grid_step, cutting_shape, finished_shape, fit_linear_polygon,
+    SKETCH_GRID_STEP, align_placement, automatic_grid_step, circular_design, cutting_shape, finished_shape, fit_linear_polygon,
     parse_part, part_bounding_box,
     part_from_bounding_box, placed_shape, validate_layout,
 )
@@ -36,6 +39,71 @@ class BlockTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
         self.temp.cleanup()
+
+    def test_circular_design_creates_exact_fixed_pieces_and_rejects_nonempty_block(self):
+        for shape, left, top in (("Circle", 1_000_000, 2_000_000),
+                                 ("Semicircle", 1_000_000, 5_000_000)):
+            with self.subTest(shape=shape):
+                block_id = self.db.add_block(block(BlockName=shape, FinishedWidth="10", FinishedLength="12"))
+                self.db.create_circular_design(block_id, 1, 6_000_000, left, top, shape, "Red", "White")
+                current = self.db.get_block(block_id)
+                parts = self.db.block_parts(block_id)
+                placements = self.db.block_placements(block_id)
+                self.assertEqual(validate_layout(current, parts, placements), [])
+                self.assertEqual(sum(p["Shape"] == "Quarter Circle" for p in parts),
+                                 4 if shape == "Circle" else 2)
+                with self.assertRaises(FieldError):
+                    self.db.create_circular_design(block_id, 2, 6_000_000, left, top, shape, "Red", "White")
+                self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+
+    def test_circular_design_matches_circle_and_covers_block_at_edges(self):
+        cases = (("Circle", 10, 10, 10, 0, 0), ("Circle", 10, 12, 6, 1, 2),
+                 ("Semicircle", 10, 5, 10, 0, 0), ("Semicircle", 10, 12, 6, 1, 9),
+                 ("Semicircle", 10, 12, 6, 4, 0))
+        for shape, width, height, diameter, left, top in cases:
+            with self.subTest(shape=shape, left=left, top=top):
+                units = 1_000_000
+                parts, placements = circular_design(width * units, height * units, diameter * units,
+                                                    left * units, top * units, shape, "Red", "White")
+                pieces = [placed_shape(p, location) for p, location in zip(parts, placements)]
+                target = box(0, 0, width, height)
+                circle = Point(left + diameter / 2, top + diameter / 2).buffer(diameter / 2, quad_segs=64)
+                if shape == "Semicircle":
+                    circle = circle.intersection(box(0, 0, width, top + diameter / 2))
+                colored = unary_union([g for p, g in zip(parts, pieces) if p["PartColor"] == "Red"])
+                self.assertLess(colored.symmetric_difference(circle).area, 1e-10)
+                self.assertLess(unary_union(pieces).symmetric_difference(target).area, 1e-10)
+                self.assertLess(sum(g.area for g in pieces) - unary_union(pieces).area, 1e-10)
+
+    def test_circular_design_invalid_or_stale_save_is_atomic(self):
+        block_id = self.db.add_block(block())
+        for revision, diameter, left, color in ((1, 3_000_001, 0, "Red"), (1, 6_000_000, 5_000_000, "Red"),
+                                                (1, 6_000_000, 0, "invalid"), (2, 6_000_000, 0, "Red")):
+            with self.subTest(revision=revision, diameter=diameter, left=left, color=color):
+                with self.assertRaises(FieldError):
+                    self.db.create_circular_design(block_id, revision, diameter, left, 0, "Circle", color, "White")
+                self.assertEqual(self.db.get_block(block_id)["Revision"], 1)
+                self.assertEqual(self.db.block_parts(block_id), [])
+                self.assertEqual(self.db.block_placements(block_id), [])
+
+        self.db.connection.execute(
+            "CREATE TRIGGER reject_circle_part BEFORE INSERT ON BlockPart "
+            "WHEN NEW.Shape='Quarter Circle' BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.create_circular_design(block_id, 1, 6_000_000, 0, 0, "Circle", "Red", "White")
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 1)
+        self.assertEqual(self.db.block_parts(block_id), [])
+        self.assertEqual(self.db.block_placements(block_id), [])
+
+    def test_curved_shapes_support_bounding_box_entry(self):
+        quarter = part(Shape="Quarter Circle", PartWidth="", PartLength="", Diameter="",
+                       BoundingWidth="3", BoundingHeight="3")
+        self.assertEqual(parse_part(part_from_bounding_box(quarter))["Diameter"], 6_000_000)
+        corner = part(Shape="Curved Corner", PartWidth="", PartLength="", Diameter="6",
+                      BoundingWidth="4", BoundingHeight="5")
+        parsed = parse_part(part_from_bounding_box(corner))
+        self.assertEqual((parsed["PartWidth"], parsed["PartLength"], parsed["Diameter"]),
+                         (4_000_000, 5_000_000, 6_000_000))
 
     def test_parallelogram_dimensions_geometry_validation_and_mirroring(self):
         source = part(Shape="Parallelogram", NumberInBlock="1",

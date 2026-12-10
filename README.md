@@ -287,7 +287,7 @@ copy unsaved edits elsewhere, choose **Refresh**, confirm discarding them, selec
 the block again, and re-enter the edits before choosing **Update**. Selecting the
 already-highlighted row does not reload it.
 Add part definitions through **Parts**: rectangle, square, parallelogram, right triangle,
-isosceles triangle, equilateral triangle, circle or semicircle. Enter finished measurements and a
+isosceles triangle, equilateral triangle, circle, semicircle, quarter circle or curved corner. Enter finished measurements and a
 count per block. Squares require equal sides. For triangles, side `a` is the
 horizontal base and `b` and `c` connect its left and right ends to the third
 vertex. Right triangles must satisfy the Pythagorean relationship within a
@@ -296,6 +296,9 @@ isosceles triangles require at least two equal sides and equilateral triangles
 require all three sides equal. Each side must be shorter than the sum of the others.
 Circles and semicircles use a diameter; the semicircle occupies the upper half
 of its diameter's circle. Choose a controlled sketch color.
+Quarter circles use the diameter of the complete circle. A curved corner is a
+rectangle with a quarter circle removed from one corner; enter its width, length
+and circle diameter. Both rectangle dimensions must be at least the radius.
 For a parallelogram enter its base width, perpendicular height, and positive
 horizontal **Slant Offset** between the two bases. Zero offset requires Square or
 Rectangle. The standard sketch shifts the second base to the right; use Mirror
@@ -303,7 +306,7 @@ to reverse the slant. For example, base 3, height 2 and offset 1 have a 4 by 2
 inch bounding box.
 The Parts list shows all dimensions, color-value limits and Count; sizes are
 rounded up to the nearest 1/8 inch for display only. Editing and calculations use
-the actual stored values. Diameter is editable only for circles and semicircles.
+the actual stored values. Diameter is editable for circular shapes and curved corners.
 **Fabric Rules** is also available from Parts.
 
 In **Block Parts**, choose **Bounding Box** under **Dimension Entry** to calculate
@@ -316,6 +319,8 @@ millionth of an inch. Circle width is its diameter; height can be blank
 or equal to width. Semicircles require height equal to half the width. Squares
 require equal dimensions. Calculated sizes are read-only in this mode and retain
 millionth-inch precision, independent of list display rounding.
+Quarter-circle bounding width and height must be equal, each the radius. For a
+curved corner, enter the bounding width and height and the circle diameter.
 For a parallelogram, enter bounding width, bounding height and slant offset;
 the base width is bounding width minus offset, so the offset must be smaller
 than the bounding width.
@@ -399,23 +404,33 @@ tries the nearest valid open position instead. Applique changes and drag
 positions remain drafts until Save Changes is selected.
 Rotation accepts whole degrees from 0 through 359; use 270 instead of -90.
 
+For an otherwise-empty draft block, **Circular Design** opens a temporary preview
+of the entire block as a design box. Choose a circle or a semicircle (flat edge
+at the bottom), diameter and colors; enter its unscaled upper-left position, drag
+it, or use **Center** and **Bottom Center**. The temporary grid and automatic
+seams through the arc center show the resulting quarter-circle and curved
+background pieces. The curved shape must fit inside the box. **Accept Design**
+immediately saves fixed pieces and placements; **Cancel** changes nothing.
+Existing parts are never replaced. Diameter must have a half expressible to
+one millionth of an inch.
+
 Width and length may scale independently for straight-sided parts when every
 transformed piece is still a supported square, rectangle, parallelogram, right triangle or
 isosceles triangle with a whole-degree rotation. A square may become a rectangle.
 Some transformed shapes cannot be represented at a whole-degree rotation; such a
 resize is rejected without creating a block. Templates
-containing circles or semicircles require a single proportional scale factor;
-ovals and curved-piece editing are not supported. Each placement's fabric group
+containing circular shapes or curved corners require a single proportional scale factor;
+ovals are not supported. Each placement's fabric group
 is preserved, even if differently transformed instances require separate part
 definitions.
 
 **Export Block** saves a complete, valid selected template to a new `.qtblock`
-file; existing files are never replaced. The version 3 UTF-8 JSON exchange
+file; existing files are never replaced. The version 4 UTF-8 JSON exchange
 format uses inches and carries the name, description, dimensions, scale, seam
 allowance, part definitions including the Applique setting, placements, colors,
 value limits, rule mode and fabric groups; database IDs and inventory are not included. **Import Block**
-accepts version 2 and 3 files or an assembled SVG of up to 5 MiB. Older releases
-cannot open version 3 files. Import shows a sketch and
+accepts version 2, 3 and 4 files or an assembled SVG of up to 5 MiB. Older releases
+cannot open version 4 files. Import shows a sketch and
 the dimensions, parts, colors, placements, and groups for review before
 creating an independent draft. Choose a unique template name; colors must exist
 in the destination's active Block Parts color list. Use Parts, Sketch and Fabric
