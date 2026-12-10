@@ -1777,6 +1777,40 @@ class BlockUITests(unittest.TestCase):
         self.confirm.assert_not_called()
         self.errors.assert_not_called()
 
+    def test_drag_snaps_between_two_neighbors_and_saves(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="1", NumberInBlock="1"))
+        self.db.save_block_part(block_id, 2, part(PartWidth="1", PartLength="2", NumberInBlock="1"))
+        self.db.save_block_part(block_id, 3, part(PartWidth="2", PartLength="2", NumberInBlock="1"))
+        placements = self.db.block_placements(block_id)
+        positions = ((2_030_000, 4_500_000), (4_500_000, 2_040_000), (7_000_000, 7_000_000))
+        updates = [{**placement, "X": x, "Y": y, "Mirrored": bool(placement["Mirrored"])}
+                   for placement, (x, y) in zip(placements, positions)]
+        self.db.save_block_placements(block_id, 4, updates, {})
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        window = self.app.dialogs[-1]
+        window.deiconify()
+        self.root.update()
+        self.click(window, "3")
+        canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        polygon = next(item for item in canvas.find_withtag(f"placement-{placements[2]['ID']}")
+                       if canvas.type(item) == "polygon" and canvas.itemcget(item, "fill"))
+        left, top, right, bottom = canvas.bbox(polygon)
+        x, y = (left + right) // 2, (top + bottom) // 2
+        bounds = canvas.coords(canvas.find_withtag("block-outline")[0])
+        factor = (bounds[2] - bounds[0]) / 10
+        dx, dy = round((4.06 - 7) * factor), round((4.07 - 7) * factor)
+        canvas.event_generate("<ButtonPress-1>", x=x, y=y, when="now")
+        canvas.event_generate("<B1-Motion>", state=0x100, x=x + dx, y=y + dy, when="now")
+        canvas.event_generate("<ButtonRelease-1>", x=x + dx, y=y + dy, when="now")
+        self.root.update()
+        self.click(window, "Save Changes")
+        saved = self.db.block_placements(block_id)[2]
+        self.assertEqual((saved["X"], saved["Y"]), (4_030_000, 4_040_000))
+        self.confirm.assert_not_called()
+        self.errors.assert_not_called()
+
     def test_sketch_stages_shared_applique_and_multiple_instances(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(PartName="Base", PartWidth="10", NumberInBlock="1"))

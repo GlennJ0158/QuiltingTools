@@ -14,6 +14,8 @@ from tests.test_inventory import assert_legacy_rows_preserved, downgrade_color_v
 
 def previous_sketch_help(full):
     return full.replace(
+        "nearby part corners and edges, including compatible edges of multiple parts;",
+        "nearby part edges;").replace(
         "New instances appear as compact icons in the tray until positioned. "
         "Return to Tray lifts a selected part so it can be rotated before placing it again; "
         "Revert Part restores its saved placement when it does not conflict with staged changes. ",
@@ -231,6 +233,26 @@ class HelpTextTests(unittest.TestCase):
         self.assertEqual(self.db.help_pair(*grid)[1], "Custom grid help")
         self.assertEqual(self.db.help_pair("Block Sketch", "Button:Return to Tray"),
                          default_help()["Block Sketch", "Button:Return to Tray"])
+
+    def test_corner_snap_help_updates_previous_default_but_preserves_custom_text(self):
+        key = ("Block Sketch", "ScreenHelp")
+        hover, full = default_help()[key]
+        old = full.replace(
+            "nearby part corners and edges, including compatible edges of multiple parts;",
+            "nearby part edges;")
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                (hover, old, *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key), (hover, full))
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='Custom sketch help' WHERE TableName=? AND FieldName=?", key)
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key)[1], "Custom sketch help")
 
     def test_grid_settings_help_migrates_prior_fixed_grid_help(self):
         key = ("Block Sketch", "ScreenHelp")

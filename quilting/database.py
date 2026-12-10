@@ -1035,7 +1035,10 @@ class Database:
         old_print = ("Print this block sketch.", "Save an HTML report; confirm before replacing an "
                      "existing file. The report includes finished shapes and bounding cut dimensions.")
         hover, full = defaults["Block Sketch", "ScreenHelp"]
-        prior_full = full.replace(
+        old_snap_full = full.replace(
+            "nearby part corners and edges, including compatible edges of multiple parts;",
+            "nearby part edges;")
+        prior_full = old_snap_full.replace(
             "New instances appear as compact icons in the tray until positioned. "
             "Return to Tray lifts a selected part so it can be rotated before placing it again; "
             "Revert Part restores its saved placement when it does not conflict with staged changes. ",
@@ -1069,6 +1072,7 @@ class Database:
         prior_settings = (hover, prior_full.replace(settings_help, ""))
         prior_grid_screen = (hover, prior_settings[1].replace(new_grid, prior_grid))
         for field, old_pair in (("ScreenHelp", old_screen), ("ScreenHelp", (hover, prior_full)),
+                                ("ScreenHelp", (hover, old_snap_full)),
                                 ("ScreenHelp", previous_default), ("GridSize", old_grid_help),
                                 ("ScreenHelp", recent_screen), ("ScreenHelp", prior_settings),
                                 ("ScreenHelp", prior_grid_screen),
