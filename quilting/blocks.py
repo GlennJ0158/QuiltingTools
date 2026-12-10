@@ -4,7 +4,7 @@ import math
 import json
 import re
 from decimal import Decimal, InvalidOperation
-from itertools import permutations
+from itertools import combinations, permutations
 
 from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon, box
@@ -603,7 +603,7 @@ def placement_fits(block, parts, placements, placement):
 
 
 def align_placement(block, parts, placements, placement, x, y, grid_step, tolerance):
-    """Snap a dragged placement to the grid and nearby part edges; return None if invalid."""
+    """Snap a placement to nearby corners, edges or the grid; return None if invalid."""
     lookup = {part["ID"]: part for part in parts}
     part = lookup[placement["BlockPartID"]]
     scale = float(Decimal(block["Scale"]) / 100)
@@ -616,6 +616,9 @@ def align_placement(block, parts, placements, placement, x, y, grid_step, tolera
     moving = placed_shape(part, proposed, scale)
     edge_candidates = set()
     corner_candidates = set()
+    part_corners = {}
+    constraints = []
+    combined_candidates = set()
 
     def add_offset(dx, dy):
         if math.hypot(dx, dy) <= max(0, tolerance) + 1e-12:
@@ -631,6 +634,23 @@ def align_placement(block, parts, placements, placement, x, y, grid_step, tolera
             return [max(edges, key=lambda edge: math.dist(*edge))]
         return edges
 
+    def corners(geometry, shape):
+        if shape == "Circle":
+            return []
+        points = list(geometry.exterior.coords)[:-1]
+        if shape not in ("Semicircle", "Quarter Circle", "Curved Corner"):
+            return points
+        result = []
+        # Buffered arcs have 64 segments per quadrant; do not treat their facets as corners.
+        for index, point in enumerate(points):
+            previous, following = points[index - 1], points[(index + 1) % len(points)]
+            a = (point[0] - previous[0], point[1] - previous[1])
+            b = (following[0] - point[0], following[1] - point[1])
+            if abs(math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])) > math.radians(5):
+                result.append(point)
+        return result
+
+    moving_corners = corners(moving, part["Shape"])
     left, bottom, right, top = moving.bounds
     x_offsets = [value for value in (-left, block["FinishedWidth"] * factor - right)
                  if abs(value) <= max(0, tolerance) + 1e-12]
@@ -652,8 +672,17 @@ def align_placement(block, parts, placements, placement, x, y, grid_step, tolera
         if other_part["Applique"]:
             continue
         other_geometry = placed_shape(other_part, other, scale)
-        if moving.distance(other_geometry) > max(0, tolerance):
+        part_distance = moving.distance(other_geometry)
+        if part_distance > max(0, tolerance):
             continue
+        for first in moving_corners:
+            for second in corners(other_geometry, other_part["Shape"]):
+                dx, dy = second[0] - first[0], second[1] - first[1]
+                if math.hypot(dx, dy) <= max(0, tolerance) + 1e-12:
+                    candidate = (round(proposed["X"] + dx / factor), round(proposed["Y"] + dy / factor))
+                    rank = (part_distance, math.hypot(dx, dy), other["ID"])
+                    if candidate not in part_corners or rank < part_corners[candidate]:
+                        part_corners[candidate] = rank
         if not moving.intersects(other_geometry):
             first, second = nearest_points(moving, other_geometry)
             add_offset(second.x - first.x, second.y - first.y)
@@ -689,14 +718,33 @@ def align_placement(block, parts, placements, placement, x, y, grid_step, tolera
                     continue
                 first, last = sorted(((c[0] - a[0]) * ux + (c[1] - a[1]) * uy,
                                       (d[0] - a[0]) * ux + (d[1] - a[1]) * uy))
-                if last < 0 or first > length:
-                    continue
                 offset = (c[0] - a[0]) * nx + (c[1] - a[1]) * ny
-                add_offset(offset * nx, offset * ny)
+                if abs(offset) <= max(0, tolerance) + 1e-12 and last >= -tolerance and first <= length + tolerance:
+                    constraints.append((other["ID"], nx, ny, offset, ux, uy, first, last, length))
+                if last >= 0 and first <= length:
+                    add_offset(offset * nx, offset * ny)
 
-    candidates = sorted(edge_candidates, key=lambda item: (item not in corner_candidates,
-                                                           (item[0] - x) ** 2 + (item[1] - y) ** 2,
-                                                           item[0], item[1]))
+    for first, second in combinations(constraints, 2):
+        owner1, nx1, ny1, offset1, ux1, uy1, start1, end1, length1 = first
+        owner2, nx2, ny2, offset2, ux2, uy2, start2, end2, length2 = second
+        determinant = nx1 * ny2 - ny1 * nx2
+        if owner1 == owner2 or abs(determinant) < 1e-7:
+            continue
+        dx = (offset1 * ny2 - ny1 * offset2) / determinant
+        dy = (nx1 * offset2 - offset1 * nx2) / determinant
+        if math.hypot(dx, dy) > max(0, tolerance) + 1e-12:
+            continue
+        shift1, shift2 = dx * ux1 + dy * uy1, dx * ux2 + dy * uy2
+        if end1 < shift1 or start1 > length1 + shift1 or end2 < shift2 or start2 > length2 + shift2:
+            continue
+        combined_candidates.add((round(proposed["X"] + dx / factor), round(proposed["Y"] + dy / factor)))
+
+    def distance(item):
+        return (item[0] - x) ** 2 + (item[1] - y) ** 2
+
+    candidates = sorted(combined_candidates, key=lambda item: (distance(item), item))
+    candidates += sorted(part_corners, key=lambda item: (*part_corners[item], distance(item), item))
+    candidates += sorted(edge_candidates, key=lambda item: (item not in corner_candidates, distance(item), item))
     candidates.append((base_x, base_y))
     for cx, cy in candidates:
         if cx < 0 or cy < 0:

@@ -682,6 +682,93 @@ class BlockTests(unittest.TestCase):
         self.assertAlmostEqual(a.boundary.intersection(b.boundary).length, 4)
         self.assertEqual(parts[1]["SideA"], 4_000_000)
 
+    def test_snap_aligns_nearest_part_corners_off_grid(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        fixed_part = {**parse_part(part(PartWidth="2", PartLength="2", NumberInBlock="1")), "ID": 1}
+        moving_part = {**parse_part(part(PartWidth="1", PartLength="2", NumberInBlock="1")), "ID": 2}
+        fixed = {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 2_030_000, "Y": 2_060_000,
+                 "Rotation": 0, "Mirrored": False}
+        moving = {"ID": 2, "BlockPartID": 2, "Instance": 1, "X": 4_060_000, "Y": 2_100_000,
+                  "Rotation": 0, "Mirrored": False}
+        result = align_placement(target, [fixed_part, moving_part], [fixed, moving], moving,
+                                 moving["X"], moving["Y"], SKETCH_GRID_STEP, .1)
+        self.assertEqual((result["X"], result["Y"]), (4_030_000, 2_060_000))
+
+    def test_snap_combines_edges_from_two_adjacent_parts(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        vertical = {**parse_part(part(PartWidth="2", PartLength="1", NumberInBlock="1")), "ID": 1}
+        horizontal = {**parse_part(part(PartWidth="1", PartLength="2", NumberInBlock="1")), "ID": 2}
+        moving_part = {**parse_part(part(PartWidth="2", PartLength="2", NumberInBlock="1")), "ID": 3}
+        fixed = [
+            {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 2_030_000, "Y": 4_500_000,
+             "Rotation": 0, "Mirrored": False},
+            {"ID": 2, "BlockPartID": 2, "Instance": 1, "X": 4_500_000, "Y": 2_040_000,
+             "Rotation": 0, "Mirrored": False},
+        ]
+        moving = {"ID": 3, "BlockPartID": 3, "Instance": 1, "X": 4_060_000, "Y": 4_070_000,
+                  "Rotation": 0, "Mirrored": False}
+        result = align_placement(target, [vertical, horizontal, moving_part], [*fixed, moving], moving,
+                                 moving["X"], moving["Y"], SKETCH_GRID_STEP, .1)
+        self.assertEqual((result["X"], result["Y"]), (4_030_000, 4_040_000))
+        too_far = align_placement(target, [vertical, horizontal, moving_part], [*fixed, moving], moving,
+                                  4_110_000, 4_120_000, SKETCH_GRID_STEP, .1)
+        self.assertNotEqual((too_far["X"], too_far["Y"]), (4_030_000, 4_040_000))
+
+    def test_corner_snap_prefers_nearest_part_and_respects_rotation(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        fixed_part = {**parse_part(part(PartWidth="2", PartLength="2", NumberInBlock="1")), "ID": 1}
+        moving_part = {**parse_part(part(PartWidth="1", PartLength="2", NumberInBlock="1")), "ID": 2}
+        fixed = [
+            {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 2_050_000, "Y": 2_040_000,
+             "Rotation": 0, "Mirrored": False},
+            {"ID": 2, "BlockPartID": 2, "Instance": 1, "X": 6_100_000, "Y": 3_100_000,
+             "Rotation": 0, "Mirrored": False},
+        ]
+        moving = {"ID": 3, "BlockPartID": 2, "Instance": 1, "X": 4_060_000, "Y": 2_100_000,
+                  "Rotation": 90, "Mirrored": True}
+        result = align_placement(target, [fixed_part, moving_part], [*fixed, moving], moving,
+                                 moving["X"], moving["Y"], SKETCH_GRID_STEP, .1)
+        self.assertEqual((result["X"], result["Y"], result["Rotation"], result["Mirrored"]),
+                         (4_050_000, 2_040_000, 90, True))
+
+    def test_corner_snap_uses_triangle_vertex_not_bounding_box(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        triangle = {**parse_part(part(Shape="Equilateral Triangle", PartWidth="", PartLength="",
+                                      SideA="4", SideB="4", SideC="4", NumberInBlock="1")), "ID": 1}
+        rectangle = {**parse_part(part(PartWidth="1", PartLength="1", NumberInBlock="1")), "ID": 2}
+        fixed = {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 2_000_000, "Y": 2_000_000,
+                 "Rotation": 0, "Mirrored": False}
+        moving = {"ID": 2, "BlockPartID": 2, "Instance": 1, "X": 4_040_000, "Y": 5_500_000,
+                  "Rotation": 0, "Mirrored": False}
+        result = align_placement(target, [triangle, rectangle], [fixed, moving], moving,
+                                 moving["X"], moving["Y"], SKETCH_GRID_STEP, .1)
+        self.assertEqual((result["X"], result["Y"]), (4_000_000, 5_464_102))
+        self.assertLess(placed_shape(triangle, fixed).intersection(placed_shape(rectangle, result)).area, 1e-10)
+
+    def test_multi_part_snap_never_introduces_overlap(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        vertical = {**parse_part(part(PartWidth="2", PartLength="1", NumberInBlock="1")), "ID": 1}
+        horizontal = {**parse_part(part(PartWidth="1", PartLength="2", NumberInBlock="1")), "ID": 2}
+        moving_part = {**parse_part(part(PartWidth="2", PartLength="2", NumberInBlock="1")), "ID": 3}
+        blocker = {**parse_part(part(PartWidth="0.04", PartLength="0.04", NumberInBlock="1")), "ID": 4}
+        fixed = [
+            {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 2_030_000, "Y": 4_500_000,
+             "Rotation": 0, "Mirrored": False},
+            {"ID": 2, "BlockPartID": 2, "Instance": 1, "X": 4_500_000, "Y": 2_040_000,
+             "Rotation": 0, "Mirrored": False},
+            {"ID": 4, "BlockPartID": 4, "Instance": 1, "X": 4_000_000, "Y": 4_010_000,
+             "Rotation": 0, "Mirrored": False},
+        ]
+        moving = {"ID": 3, "BlockPartID": 3, "Instance": 1, "X": 4_060_000, "Y": 4_070_000,
+                  "Rotation": 0, "Mirrored": False}
+        result = align_placement(target, [vertical, horizontal, moving_part, blocker], [*fixed, moving], moving,
+                                 moving["X"], moving["Y"], SKETCH_GRID_STEP, .1)
+        self.assertIsNotNone(result)
+        self.assertNotEqual((result["X"], result["Y"]), (4_030_000, 4_040_000))
+        for fixed_part, placement in zip((vertical, horizontal, blocker), fixed):
+            self.assertLess(placed_shape(moving_part, result).intersection(
+                placed_shape(fixed_part, placement)).area, 1e-10)
+
     def test_snap_matches_diagonal_edges_and_rejects_overlap(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(

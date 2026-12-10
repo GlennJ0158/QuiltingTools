@@ -411,10 +411,11 @@ the legend shows the active sizes and the actual spacing of visible lines.
 Dimensions are unscaled and the grid scales with the block. All four block edges
 are exact snap targets. Whole-inch lines are emphasized in both directions;
 intermediate grid lines may be thinned to 1/2 or 1 inch without changing snap
-precision. Positions snap by the bounding-box origin or to a nearby part edge, including diagonal
-edges; edge joins can fall between grid lines. Shapes retain their full stored
-dimensions and may be rotated without requiring every corner to fall on the
-grid. Drops outside the block,
+precision. Positions snap by the bounding-box origin, to nearby part corners, or to
+part edges, including diagonal edges. Compatible edges of multiple neighboring
+parts can align at once; corners and edge joins can fall between grid lines.
+Shapes retain their full stored dimensions and may be rotated without requiring
+every corner to fall on the grid. Drops outside the block,
 overlapping base pieces, or unsupported applique are rejected. If a non-applique
 part is dropped over another without a nearby
 aligned edge, the editor can change its shared Applique setting; declining
