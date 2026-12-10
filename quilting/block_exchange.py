@@ -4,12 +4,13 @@ import json
 import re
 from pathlib import Path
 
-from .blocks import BLOCK_FIELDS, PART_FIELDS, custom_triangle_vertices, parse_block, parse_part, validate_layout
+from .blocks import (BLOCK_FIELDS, PART_FIELDS, custom_triangle_vertices, parse_block, parse_part,
+                     rectangle_vertices, validate_layout)
 from .model import FieldError, display_measurement, measurement
 
 
 FORMAT = "QuiltingTools Block"
-VERSION = 5
+VERSION = 6
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_PLACEMENTS = 10000
 BLOCK_NAMES = tuple(field.name for field in BLOCK_FIELDS)
@@ -58,7 +59,7 @@ def decode_exchange(content, choices=None):
 
 def validate_exchange(document, choices=None):
     _object(document, ("format", "version", "units", "block", "rule", "parts"), "Exchange file")
-    if document["format"] != FORMAT or type(document["version"]) is not int or document["version"] not in (2, 3, 4, VERSION):
+    if document["format"] != FORMAT or type(document["version"]) is not int or document["version"] not in (2, 3, 4, 5, VERSION):
         _invalid("Unsupported block exchange format or version.")
     if document["units"] != "inch" or document["rule"] not in ("Legacy", "Distinct", "Grouped"):
         _invalid("The file must use inches and a supported fabric rule.")
@@ -85,18 +86,20 @@ def validate_exchange(document, choices=None):
         part = parse_part(values, choices)
         if document["version"] >= 5:
             vertices = item["vertices"]
-            if part["Shape"] == "Custom Triangle":
-                if (not isinstance(vertices, list) or len(vertices) != 3 or
+            if part["Shape"] == "Custom Triangle" or (
+                    document["version"] >= 6 and part["Shape"] in ("Rectangle", "Square") and vertices is not None):
+                count = 3 if part["Shape"] == "Custom Triangle" else 4
+                if (not isinstance(vertices, list) or len(vertices) != count or
                         any(not isinstance(point, list) or len(point) != 2 or
                             any(not isinstance(value, str) for value in point) for point in vertices)):
-                    _invalid(f"Part {index} has invalid triangle vertices.")
+                    _invalid(f"Part {index} has invalid vertices.")
                 def coordinate(value):
                     return 0 if re.fullmatch(r"0(?:\.0{1,6})?", value.strip()) else measurement(value, "Vertices")
                 part["Vertices"] = json.dumps([[coordinate(value) for value in point] for point in vertices],
                                               separators=(",", ":"))
-                custom_triangle_vertices(part)
+                (custom_triangle_vertices if count == 3 else rectangle_vertices)(part)
             elif vertices is not None:
-                _invalid(f"Part {index} does not support triangle vertices.")
+                _invalid(f"Part {index} does not support stored vertices.")
         if not isinstance(item["placements"], list) or len(item["placements"]) != part["NumberInBlock"]:
             _invalid(f"Part {index} must have one placement for each instance.")
         part["ID"] = index
@@ -138,7 +141,9 @@ def encode_template(block, parts, placements, rule):
     block_values = {name: str(block[name]) for name in BLOCK_NAMES}
     for name in ("FinishedWidth", "FinishedLength", "SeamAllowance"):
         block_values[name] = display_measurement(block[name])
-    version = VERSION if any(part["Shape"] == "Custom Triangle" for part in parts) else 4
+    version = (VERSION if any(part["Shape"] in ("Rectangle", "Square") and part.get("Vertices") is not None
+                              for part in parts) else
+               5 if any(part["Shape"] == "Custom Triangle" for part in parts) else 4)
     document = {"format": FORMAT, "version": version, "units": "inch",
                 "block": block_values, "rule": rule["mode"], "parts": []}
     for part in parts:
@@ -154,8 +159,10 @@ def encode_template(block, parts, placements, rule):
                              "group": rule["groups"].get(placement["ID"], "")})
         item = {"values": values, "placements": rows}
         if version >= 5:
-            item["vertices"] = ([[display_measurement(value) for value in point]
-                                 for point in custom_triangle_vertices(part)]
-                                if part["Shape"] == "Custom Triangle" else None)
+            vertices = (custom_triangle_vertices(part) if part["Shape"] == "Custom Triangle" else
+                        rectangle_vertices(part) if part["Shape"] in ("Rectangle", "Square")
+                        and part.get("Vertices") is not None else None)
+            item["vertices"] = ([[display_measurement(value) for value in point] for point in vertices]
+                                if vertices is not None else None)
         document["parts"].append(item)
     return document

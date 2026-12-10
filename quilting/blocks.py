@@ -192,6 +192,8 @@ def finished_shape(part, scale=1):
     shape = part["Shape"]
     unit = scale / UNITS_PER_INCH
     if shape in ("Rectangle", "Square"):
+        if part.get("Vertices") is not None:
+            return Polygon([(x * unit, y * unit) for x, y in rectangle_vertices(part)])
         return box(0, 0, part["PartWidth"] * unit, part["PartLength"] * unit)
     if shape == "Parallelogram":
         base, height, offset = (part[name] * unit for name in ("PartWidth", "PartLength", "SlantOffset"))
@@ -252,6 +254,69 @@ def custom_triangle(region, color, name="Seam triangle"):
     return part, {"X": left, "Y": top, "Rotation": 0, "Mirrored": False, "Instance": 1}
 
 
+def rounded_length(squared):
+    root = math.isqrt(squared)
+    return root + (squared - root * root > root)
+
+
+def rectangle_vertices(part):
+    try:
+        vertices = json.loads(part["Vertices"])
+    except (KeyError, TypeError, json.JSONDecodeError) as error:
+        raise FieldError("Database", "BlockPart", detail="Rectangle vertices are missing or invalid.") from error
+    if (not isinstance(vertices, list) or len(vertices) != 4 or
+            any(not isinstance(point, list) or len(point) != 2 or
+                any(type(value) is not int or not 0 <= value <= MAX_INCHES * UNITS_PER_INCH
+                    for value in point) for point in vertices)):
+        raise FieldError("Database", "BlockPart", detail="Rectangle vertices are invalid.")
+    if min(point[0] for point in vertices) != 0 or min(point[1] for point in vertices) != 0:
+        raise FieldError("Database", "BlockPart", detail="Rectangle vertices must have a zero-based origin.")
+    edges = [(vertices[(i + 1) % 4][0] - vertices[i][0],
+              vertices[(i + 1) % 4][1] - vertices[i][1]) for i in range(4)]
+    if (not Polygon(vertices).is_valid or any(x == y == 0 for x, y in edges)
+            or any(edges[i][0] + edges[(i + 2) % 4][0] or edges[i][1] + edges[(i + 2) % 4][1]
+                   for i in (0, 1))
+            or edges[0][0] * edges[1][0] + edges[0][1] * edges[1][1] != 0):
+        raise FieldError("Database", "BlockPart", detail="The selected area is not a rectangle.")
+    squared = [x * x + y * y for x, y in edges[:2]]
+    expected_shape = "Square" if squared[0] == squared[1] else "Rectangle"
+    if (part["Shape"] != expected_shape or part["PartWidth"] != rounded_length(squared[0])
+            or part["PartLength"] != rounded_length(squared[1])):
+        raise FieldError("Database", "BlockPart", detail="Rectangle dimensions do not match its vertices.")
+    return vertices
+
+
+def rectangular_part(region, color, name="Seam part"):
+    vertices = region_vertices(region, 4)
+    left, top = min(x for x, _ in vertices), min(y for _, y in vertices)
+    normalized = [[x - left, y - top] for x, y in vertices]
+    vectors = [(normalized[(i + 1) % 4][0] - normalized[i][0],
+                normalized[(i + 1) % 4][1] - normalized[i][1]) for i in range(4)]
+    squared = [x * x + y * y for x, y in vectors[:2]]
+    values = {field.name: "" for field in PART_FIELDS}
+    values.update(PartName=name, PartColor=color, Shape="Square" if squared[0] == squared[1] else "Rectangle",
+                  NumberInBlock="1", Applique="No",
+                  PartWidth=display_measurement(rounded_length(squared[0])),
+                  PartLength=display_measurement(rounded_length(squared[1])))
+    part = parse_part(values, {"PartColor": (color,)})
+    part["Vertices"] = json.dumps(normalized, separators=(",", ":"))
+    rectangle_vertices(part)
+    if all(x == 0 or y == 0 for x, y in vectors):
+        part["PartWidth"] = max(x for x, _ in normalized)
+        part["PartLength"] = max(y for _, y in normalized)
+        part["Vertices"] = None
+    return part, {"X": left, "Y": top, "Rotation": 0, "Mirrored": False, "Instance": 1}
+
+
+def gap_part(region, color, name="Seam part"):
+    vertices = region_vertices(region)
+    if len(vertices) == 3:
+        return custom_triangle(region, color, name)
+    if len(vertices) == 4:
+        return rectangular_part(region, color, name)
+    raise FieldError("Database", "Block Sketch", detail="Select a triangle, rectangle, or square.")
+
+
 def placed_shape(part, placement, scale=1):
     geom = finished_shape(part, scale)
     if placement["Mirrored"]:
@@ -307,23 +372,28 @@ def split_empty_region(block, parts, placements, start, end, tolerance):
     return tuple((point.x, point.y) for point in endpoints), regions
 
 
-def triangle_vertices(region):
-    """Return exact integer vertices for a triangular region, or reject it."""
+def region_vertices(region, count=None):
+    """Return representable integer vertices for a straight-sided region."""
     if region.geom_type != "Polygon" or region.is_empty or region.interiors:
-        raise FieldError("Database", "Block Sketch", detail="Select a triangular empty area.")
+        raise FieldError("Database", "Block Sketch", detail="Select a straight-sided empty area without holes.")
     simplified = region.simplify(0.001, preserve_topology=True)
     coordinates = list(simplified.exterior.coords)[:-1]
-    if len(coordinates) != 3:
-        raise FieldError("Database", "Block Sketch", detail="The selected area is not a triangle.")
+    if count is not None and len(coordinates) != count:
+        raise FieldError("Database", "Block Sketch", detail=f"The selected area must have {count} sides.")
     rounded = [(round(x), round(y)) for x, y in coordinates]
     if any(abs(x - rx) > 0.001 or abs(y - ry) > 0.001
            for (x, y), (rx, ry) in zip(coordinates, rounded)):
         raise FieldError("Database", "Block Sketch", detail=(
-            "The triangle vertices cannot be represented to a millionth of an inch."))
-    triangle = Polygon(rounded)
-    if not triangle.is_valid or triangle.area <= 0 or triangle.symmetric_difference(region).area > 1:
-        raise FieldError("Database", "Block Sketch", detail="The selected triangle cannot be represented exactly.")
+            "The selected vertices cannot be represented to a millionth of an inch."))
+    polygon = Polygon(rounded)
+    if not polygon.is_valid or polygon.area <= 0 or polygon.symmetric_difference(region).area > 1:
+        raise FieldError("Database", "Block Sketch", detail="The selected area cannot be represented exactly.")
     return rounded
+
+
+def triangle_vertices(region):
+    """Return exact integer vertices for a triangular region."""
+    return region_vertices(region, 3)
 
 
 def circular_design(width, height, diameter, left, top, shape, circle_color, background_color):

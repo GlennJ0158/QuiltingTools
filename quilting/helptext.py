@@ -125,10 +125,10 @@ SCREEN_HELP = {
                         "and unscaled upper-left position, or drag it. Center and Bottom Center are presets. "
                         "The preview shows fabric colors, a temporary grid and dividing seams through the arc "
                         "center. Accept Design immediately saves the fixed pieces and placements; Cancel saves nothing."),
-    "Draw Seam": ("Create a triangular piece from empty space.", "Click two boundary points of the same "
-                  "empty area to preview a seam, then click the triangular region to fill. Endpoints snap to "
-                  "nearby vertices or the snap grid and boundary. Accept Triangle stages the exact fixed piece. "
-                  "Select Empty Area also fills an existing triangular gap without a seam. Save Changes commits "
+    "Draw Seam": ("Create a part from empty space.", "Click two boundary points of the same "
+                  "empty area to preview a seam, then click a triangle, rectangle or square to fill. Endpoints snap "
+                  "to nearby vertices or the snap grid and boundary. Accept Part stages the exact fixed piece. "
+                  "Select Empty Area can fill an existing gap without a seam. Save Changes commits "
                   "it with other sketch edits; Cancel leaves the sketch unchanged."),
     "Fabric Rules": ("Set fabric selection rules for this block.", "Choose Legacy, Distinct, or Grouped. "
                      "Assign the same group name to positions that must share a fabric name; blank "
@@ -561,12 +561,12 @@ BUTTON_HELP = {
     "Save Changes": ("Save all sketch changes.", "Persist all staged positions, orientations and applique changes together."),
     "Circular Design": ("Design a circle in an empty block.", "Preview a circle or semicircle and the "
                         "surrounding curved pieces before saving them in an otherwise-empty draft block."),
-    "Draw Seam": ("Draw a seam across empty space.", "Choose two boundary points, select a triangular "
-                  "region and stage a fixed custom triangle."),
+    "Draw Seam": ("Draw a seam across empty space.", "Choose two boundary points, select a triangle, "
+                  "rectangle or square and stage a fixed part."),
     "Reset Seam": ("Discard the preview seam.", "Choose new seam endpoints without changing the block."),
-    "Select Empty Area": ("Choose an existing triangular gap.", "Select an existing empty triangle without "
+    "Select Empty Area": ("Choose an existing gap.", "Select an existing supported empty area without "
                           "drawing another seam."),
-    "Accept Triangle": ("Stage the selected triangle.", "Create the fixed part in the working sketch. "
+    "Accept Part": ("Stage the selected part.", "Create the fixed part in the working sketch. "
                         "Save Changes persists it together with other staged edits."),
     "Center": ("Center the curved shape.", "Center the circle or semicircle bounding box within the block."),
     "Bottom Center": ("Place the curved shape at bottom center.", "Center horizontally and align its "
@@ -784,7 +784,7 @@ SCREEN_BUTTONS = {
     "Block Sketch": ("Full Screen", "Partial Screen", "Return to Tray", "Revert Part",
                      "Circular Design", "Draw Seam", "Save Changes", "Print Sketch", "Close"),
     "Circular Design": ("Center", "Bottom Center", "Accept Design", "Cancel"),
-    "Draw Seam": ("Reset Seam", "Select Empty Area", "Accept Triangle", "Cancel"),
+    "Draw Seam": ("Reset Seam", "Select Empty Area", "Accept Part", "Cancel"),
     "Fabric Rules": ("Apply Group", "Save Selection and Return", "Cancel"),
     "Compare Block Sketches": ("Close",),
     "QuiltBlock Filter": ("Apply", "Clear Fields", "Cancel"),

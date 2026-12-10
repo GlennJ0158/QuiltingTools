@@ -7,7 +7,10 @@ from tkinter import ttk
 from tkinter import font as tkfont
 from unittest.mock import patch
 
+from shapely.geometry import Polygon
+
 from quilting.block_ui import display_part_measurement, visible_grid_step
+from quilting.blocks import gap_part
 from quilting.database import Database
 from quilting.model import measurement
 from quilting.ui import Application, Form, RecordList
@@ -73,7 +76,7 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(len(canvas.find_withtag("seam-region")), 2)
         canvas.event_generate("<Button-1>", x=round(left + (right-left)*.25),
                               y=round(top + (bottom-top)*.75), when="now")
-        self.click(dialog, "Accept Triangle")
+        self.click(dialog, "Accept Part")
         self.assertEqual(self.db.block_parts(block_id), [])
         self.click(sketch, "Save Changes")
         saved = self.db.block_parts(block_id)
@@ -91,7 +94,7 @@ class BlockUITests(unittest.TestCase):
         left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
         canvas.event_generate("<Button-1>", x=round(left + (right-left)*.75),
                               y=round(top + (bottom-top)*.25), when="now")
-        self.click(dialog, "Accept Triangle")
+        self.click(dialog, "Accept Part")
         self.assertEqual(len(self.db.block_parts(block_id)), 1)
         self.click(sketch, "Save Changes")
         self.assertEqual(len(self.db.block_parts(block_id)), 2)
@@ -127,7 +130,7 @@ class BlockUITests(unittest.TestCase):
         left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
         for x, y in ((left, top), (right, bottom), (left + (right-left)*.25, top + (bottom-top)*.75)):
             canvas.event_generate("<Button-1>", x=round(x), y=round(y), when="now")
-        self.click(dialog, "Accept Triangle")
+        self.click(dialog, "Accept Part")
         self.click(sketch, "Draw Seam")
         dialog = self.app.dialogs[-1]
         dialog.deiconify()
@@ -137,11 +140,117 @@ class BlockUITests(unittest.TestCase):
         left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
         canvas.event_generate("<Button-1>", x=round(left + (right-left)*.75),
                               y=round(top + (bottom-top)*.25), when="now")
-        self.click(dialog, "Accept Triangle")
+        self.click(dialog, "Accept Part")
         self.assertEqual(self.db.block_parts(block_id), [])
         self.click(sketch, "Save Changes")
         self.assertEqual(len(self.db.block_parts(block_id)), 2)
         self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+        self.errors.assert_not_called()
+
+    def test_create_rectangle_and_square_from_empty_areas(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        center = (left + right) / 2
+        for x, y in ((center, top), (center, bottom), ((left + center) / 2, (top + bottom) / 2)):
+            canvas.event_generate("<Button-1>", x=round(x), y=round(y), when="now")
+        self.assertTrue(any("Selected Rectangle" in w.cget("text") for w in descendants(dialog)
+                            if isinstance(w, ttk.Label)))
+        self.click(dialog, "Accept Part")
+        self.assertEqual(self.db.block_parts(block_id), [])
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        self.click(dialog, "Select Empty Area")
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round(left + (right-left)*.75),
+                              y=round((top + bottom) / 2), when="now")
+        self.click(dialog, "Accept Part")
+        self.click(sketch, "Save Changes")
+        saved = self.db.block_parts(block_id)
+        self.assertEqual([(part["Shape"], part["PartWidth"], part["PartLength"]) for part in saved],
+                         [("Rectangle", 5_000_000, 10_000_000)] * 2)
+        self.assertTrue(any("Layout is valid" in w.cget("text") for w in descendants(sketch)
+                            if isinstance(w, ttk.Label)))
+        self.errors.assert_not_called()
+
+        square_id = self.db.add_block(block(BlockName="Square gap"))
+        self.click(sketch, "Close")
+        self.app.refresh_blocks(square_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        self.click(dialog, "Select Empty Area")
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round((left + right) / 2),
+                              y=round((top + bottom) / 2), when="now")
+        self.click(dialog, "Accept Part")
+        self.click(sketch, "Save Changes")
+        self.assertEqual(self.db.block_parts(square_id)[0]["Shape"], "Square")
+        self.errors.assert_not_called()
+
+    def test_select_rotated_square_and_edit_its_metadata(self):
+        block_id = self.db.add_block(block())
+        corners = (
+            ((0, 0), (5_000_000, 0), (0, 5_000_000)),
+            ((5_000_000, 0), (10_000_000, 0), (10_000_000, 5_000_000)),
+            ((10_000_000, 5_000_000), (10_000_000, 10_000_000), (5_000_000, 10_000_000)),
+            ((0, 5_000_000), (5_000_000, 10_000_000), (0, 10_000_000)),
+        )
+        pending = []
+        for index, points in enumerate(corners, 1):
+            triangle, position = gap_part(Polygon(points), "Red")
+            triangle["ID"] = -index
+            position.update(ID=-index, BlockPartID=-index)
+            pending.append((triangle, position))
+        self.db.save_block_placements(block_id, 1, [], {}, pending)
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        self.click(dialog, "Select Empty Area")
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round((left + right) / 2),
+                              y=round((top + bottom) / 2), when="now")
+        self.assertTrue(any("Selected Square" in w.cget("text") for w in descendants(dialog)
+                            if isinstance(w, ttk.Label)))
+        self.click(dialog, "Accept Part")
+        self.click(sketch, "Save Changes")
+        saved = self.db.block_parts(block_id)[-1]
+        self.assertEqual(saved["Shape"], "Square")
+        self.assertIsNotNone(saved["Vertices"])
+        self.click(sketch, "Close")
+        self.click(self.app.block_page, "Parts")
+        editor = self.app.dialogs[-1]
+        listing = next(w for w in descendants(editor) if isinstance(w, RecordList))
+        listing.tree.selection_set(str(saved["ID"]))
+        listing.tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        form = next(w for w in descendants(editor) if isinstance(w, Form) and "PartName" in w.variables)
+        self.assertEqual(str(form.widgets["PartWidth"].cget("state")), "readonly")
+        self.assertEqual(str(form.widgets["DimensionEntry"].cget("state")), "disabled")
+        self.assertEqual(str(form.widgets["Shape"].cget("state")), "disabled")
+        form.variables["PartName"].set("Diamond")
+        self.click(editor, "Update")
+        self.assertEqual(self.db.block_parts(block_id)[-1]["Vertices"], saved["Vertices"])
+        self.assertEqual(self.db.block_parts(block_id)[-1]["PartName"], "Diamond")
         self.errors.assert_not_called()
 
     def test_circular_design_preview_drag_cancel_and_accept(self):

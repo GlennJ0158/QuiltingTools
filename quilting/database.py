@@ -9,11 +9,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from shapely import affinity
+from shapely.geometry import Polygon
 
 from .backs import MAX_PANELS, MINIMUM_PART, PALETTE
 from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, PART_FIELDS, SKETCH_TRAY_GAP, circular_design, custom_triangle,
                      custom_triangle_vertices, fit_linear_polygon, parse_block, parse_part, placed_shape,
-                     placement_fits, validate_layout)
+                     placement_fits, rectangle_vertices, rectangular_part, validate_layout)
 from .block_templates import BLOCK_TEMPLATES, build_block_template
 from .block_exchange import encode_template, validate_exchange
 from .quilt_planner import plan_quilt
@@ -960,6 +961,15 @@ class Database:
 
     def _update_block_sketch_help(self):
         defaults = default_help()
+        old_seam = ("Create a triangular piece from empty space.",
+                    "Click two boundary points of the same empty area to preview a seam, then click the "
+                    "triangular region to fill. Endpoints snap to nearby vertices or the snap grid and boundary. "
+                    "Accept Triangle stages the exact fixed piece. Select Empty Area also fills an existing "
+                    "triangular gap without a seam. Save Changes commits it with other sketch edits; "
+                    "Cancel leaves the sketch unchanged.")
+        self.connection.execute(
+            "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Draw Seam' AND FieldName='ScreenHelp' "
+            "AND HoverText=? AND FullText=?", (*defaults["Draw Seam", "ScreenHelp"], *old_seam))
         hover, full = defaults["Block Parts", "ScreenHelp"]
         triangle_help = (" Custom triangles are created with Draw Seam. Their side lengths are rounded display "
                          "values and cannot be edited; their exact vertices define the shape.")
@@ -1948,10 +1958,25 @@ class Database:
         for part in source_parts:
             grouped = {}
             for placement in (p for p in source_placements if p["BlockPartID"] == part["ID"]):
-                if part["Shape"] == "Custom Triangle":
-                    target = affinity.scale(placed_shape(part, placement, UNITS_PER_INCH),
-                                            width_ratio, length_ratio, origin=(0, 0))
-                    candidate, position = custom_triangle(target, part["PartColor"], part["PartName"])
+                if part["Shape"] == "Custom Triangle" or (
+                        part["Shape"] in ("Rectangle", "Square") and part.get("Vertices") is not None):
+                    builder = custom_triangle if part["Shape"] == "Custom Triangle" else rectangular_part
+                    if uniform:
+                        numerator, denominator = clean["FinishedWidth"], source["FinishedWidth"]
+                        vertices = (custom_triangle_vertices(part) if part["Shape"] == "Custom Triangle"
+                                    else rectangle_vertices(part))
+                        if any(coordinate * numerator % denominator for point in vertices for coordinate in point):
+                            raise FieldError("Database", "QuiltBlock", detail=(
+                                "The resized vertices cannot be represented to a millionth of an inch."))
+                        target = Polygon([[coordinate * numerator // denominator for coordinate in point]
+                                          for point in vertices])
+                        candidate, _ = builder(target, part["PartColor"], part["PartName"])
+                        position = {**placement, "X": (placement["X"] * numerator + denominator // 2) // denominator,
+                                    "Y": (placement["Y"] * numerator + denominator // 2) // denominator}
+                    else:
+                        target = affinity.scale(placed_shape(part, placement, UNITS_PER_INCH),
+                                                width_ratio, length_ratio, origin=(0, 0))
+                        candidate, position = builder(target, part["PartColor"], part["PartName"])
                     candidate.update({name: part[name] for name in
                                       ("MinimumColorValue", "MaximumColorValue", "Applique")})
                 elif uniform:
@@ -2155,12 +2180,21 @@ class Database:
             self._block_draft(block_id, revision)
             existing = (next((part for part in self.block_parts(block_id) if part["ID"] == part_id), None)
                         if part_id is not None else None)
+            if (existing and existing["Shape"] in ("Rectangle", "Square") and existing["Vertices"] is not None
+                    and clean["Shape"] != existing["Shape"]):
+                raise FieldError("Database", "BlockPart", detail=(
+                    "The shape of this rotated seam part cannot be changed; create a new seam instead."))
+            retained_vertices = (existing["Vertices"] if existing and existing["Shape"] == clean["Shape"] else None)
             if clean["Shape"] == "Custom Triangle":
                 if existing is None or existing["Shape"] != "Custom Triangle":
                     raise FieldError("Database", "BlockPart", detail="Create custom triangles using Draw Seam.")
                 if any(clean[name] != existing[name] for name in ("SideA", "SideB", "SideC")):
                     raise FieldError("Database", "BlockPart", detail=(
                         "The side lengths of a seam triangle cannot be edited; create a new seam instead."))
+            if retained_vertices and clean["Shape"] in ("Rectangle", "Square") and any(
+                    clean[name] != existing[name] for name in ("PartWidth", "PartLength")):
+                raise FieldError("Database", "BlockPart", detail=(
+                    "The dimensions of this rotated seam part cannot be edited; create a new seam instead."))
             if part_id is None:
                 cursor = self.connection.execute(
                     "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
@@ -2174,8 +2208,7 @@ class Database:
                     "PartWidth=?, PartLength=?, SideA=?, SideB=?, SideC=?, Diameter=?, "
                     "MinimumColorValue=?, MaximumColorValue=?, Applique=?, SlantOffset=?, Vertices=? "
                     "WHERE ID=? AND QuiltBlockID=?",
-                    (*clean.values(), existing["Vertices"] if clean["Shape"] == "Custom Triangle" else None,
-                     part_id, block_id))
+                    (*clean.values(), retained_vertices, part_id, block_id))
                 if cursor.rowcount != 1:
                     raise FieldError("MissingRecord", "BlockPart")
             self.connection.execute(
@@ -2195,7 +2228,7 @@ class Database:
                 if next_y:
                     next_y += SKETCH_TRAY_GAP
                 new_geometry = placed_shape(
-                    {**clean, "Vertices": existing["Vertices"] if clean["Shape"] == "Custom Triangle" else None},
+                    {**clean, "Vertices": retained_vertices},
                     {"X": 0, "Y": 0, "Rotation": 0, "Mirrored": False})
                 new_height = max(1, round((new_geometry.bounds[3] - new_geometry.bounds[1]) * UNITS_PER_INCH))
                 existing_instances = {placement["Instance"] for placement in placements
@@ -2274,7 +2307,8 @@ class Database:
             ids = {}
             for part, position in new_parts:
                 if (type(part.get("ID")) is not int or part["ID"] >= 0 or part["ID"] in ids
-                        or part.get("Shape") != "Custom Triangle" or type(part.get("Applique")) is not bool
+                        or part.get("Shape") not in ("Custom Triangle", "Rectangle", "Square")
+                        or type(part.get("Applique")) is not bool
                         or part.get("NumberInBlock") != 1 or type(position.get("ID")) is not int
                         or position["ID"] >= 0 or position.get("BlockPartID") != part["ID"]
                         or position.get("Instance") != 1 or type(position.get("X")) is not int
@@ -2282,19 +2316,22 @@ class Database:
                         or type(position.get("Rotation")) is not int or not 0 <= position["Rotation"] < 360
                         or type(position.get("Mirrored")) is not bool):
                     raise FieldError("Choice", "BlockPartPlacement")
-                custom_triangle_vertices(part)
+                if part["Shape"] == "Custom Triangle":
+                    custom_triangle_vertices(part)
+                elif part.get("Vertices") is not None:
+                    rectangle_vertices(part)
                 values = {field.name: "" if part[field.name] is None else str(part[field.name])
                           for field in PART_FIELDS}
                 values["Applique"] = "Yes" if part["Applique"] else "No"
-                for name in ("SideA", "SideB", "SideC"):
-                    values[name] = display_measurement(part[name])
+                for name in ("SideA", "SideB", "SideC", "PartWidth", "PartLength"):
+                    values[name] = display_measurement(part[name]) if part[name] is not None else ""
                 parsed = parse_part(values, {"PartColor": self.dropdown_items("Block Parts", "PartColor")})
                 current_parts = self.block_parts(block_id)
                 current_positions = self.block_placements(block_id)
                 if (position["X"] < block["FinishedWidth"] + SKETCH_TRAY_GAP and
                         not placement_fits(block, [*current_parts, part], [*current_positions, position], position)):
                     raise FieldError("Database", "Block Sketch", detail=(
-                        "A new triangle overlaps another base part or extends outside the block."))
+                        "A new part overlaps another base part or extends outside the block."))
                 names = ("PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
                          "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
                          "Applique", "SlantOffset")

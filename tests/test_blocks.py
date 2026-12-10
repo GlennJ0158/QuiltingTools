@@ -10,7 +10,7 @@ from shapely.ops import unary_union
 from quilting.blocks import (
     SKETCH_GRID_STEP, align_placement, automatic_grid_step, circular_design, custom_triangle, cutting_shape, finished_shape, fit_linear_polygon,
     parse_part, part_bounding_box,
-    part_from_bounding_box, placed_shape, split_empty_region, triangle_vertices, validate_layout,
+    gap_part, part_from_bounding_box, placed_shape, split_empty_region, triangle_vertices, validate_layout,
 )
 from quilting.block_templates import BLOCK_TEMPLATES
 from quilting.database import Database, UpgradeRequired
@@ -89,6 +89,59 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(len({part["SideA"], part["SideB"], part["SideC"]}), 3)
         with self.assertRaises(FieldError):
             custom_triangle(Polygon(((0, 0), (5_000_000.4, 0), (0, 3_000_000))), "Red")
+
+    def test_gap_filling_recognizes_exact_rectangles_and_squares(self):
+        cases = (
+            (box(1_000_000, 2_000_000, 5_000_000, 7_000_000), "Rectangle", None),
+            (box(1_000_000, 2_000_000, 5_000_000, 6_000_000), "Square", None),
+            (Polygon(((3_000_000, 0), (7_000_000, 3_000_000), (4_000_000, 7_000_000),
+                      (0, 4_000_000))), "Square", True),
+            (Polygon(((6_000_000, 0), (10_000_000, 3_000_000), (4_000_000, 11_000_000),
+                      (0, 8_000_000))), "Rectangle", True),
+        )
+        for area, shape, vertices in cases:
+            with self.subTest(shape=shape, vertices=vertices):
+                part, position = gap_part(area, "Red")
+                self.assertEqual(part["Shape"], shape)
+                self.assertEqual(part["Vertices"] is not None, bool(vertices))
+                self.assertLess(placed_shape(part, position, 1_000_000).symmetric_difference(area).area, 1)
+        for area in (Polygon(((0, 0), (4_000_000, 0), (3_000_000, 3_000_000), (0, 3_000_000))),
+                     Polygon(((0, 0), (4_000_000, 0), (4_000_001, 3_000_000), (0, 3_000_000)))):
+            with self.subTest(area=area), self.assertRaises(FieldError):
+                gap_part(area, "Red")
+
+    def test_rectangle_and_staged_move_save_atomically(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="10", NumberInBlock="1"))
+        original = self.db.block_placements(block_id)[0]
+        moved = {**original, "X": 8_000_000, "Mirrored": False}
+        rectangle, position = gap_part(box(0, 0, 8_000_000, 10_000_000), "White")
+        rectangle["ID"] = -1
+        position.update(ID=-1, BlockPartID=-1)
+        self.db.connection.execute(
+            "CREATE TRIGGER reject_rectangle BEFORE INSERT ON BlockPart WHEN NEW.PartColor='White' "
+            "BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.save_block_placements(block_id, 2, [moved], {}, [(rectangle, position)])
+        self.assertEqual(self.db.block_placements(block_id)[0]["X"], 0)
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+        self.db.connection.execute("DROP TRIGGER reject_rectangle")
+        self.db.save_block_placements(block_id, 2, [moved], {}, [(rectangle, position)])
+        self.assertEqual(validate_layout(self.db.get_block(block_id), self.db.block_parts(block_id),
+                                         self.db.block_placements(block_id)), [])
+
+    def test_rotated_square_shape_cannot_be_changed(self):
+        block_id = self.db.add_block(block())
+        square, position = gap_part(
+            Polygon(((5_000_000, 0), (10_000_000, 5_000_000),
+                     (5_000_000, 10_000_000), (0, 5_000_000))), "Red")
+        square["ID"] = -1
+        position.update(ID=-1, BlockPartID=-1)
+        self.db.save_block_placements(block_id, 1, [], {}, [(square, position)])
+        saved = self.db.block_parts(block_id)[0]
+        with self.assertRaises(FieldError):
+            self.db.save_block_part(block_id, 2, part(NumberInBlock="1"), saved["ID"])
+        self.assertEqual(self.db.block_parts(block_id)[0]["Vertices"], saved["Vertices"])
 
     def test_save_seam_triangles_with_existing_staged_placements_atomically(self):
         block_id = self.db.add_block(block())

@@ -29,7 +29,7 @@ def cutting_list_description(plan, mode):
         key = (part["Shape"], part["PartColor"], dimensions, block["SeamAllowance"],
                item["cut_width"], item["cut_length"], item["mirrored"],
                part.get("MinimumColorValue"), part.get("MaximumColorValue"),
-               part.get("Vertices") if part["Shape"] == "Custom Triangle" else None)
+               part.get("Vertices"))
         if mode == "By Block":
             key = (block["ID"], part["ID"], *key)
         if key not in groups:
