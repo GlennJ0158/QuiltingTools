@@ -43,6 +43,35 @@ class BlockExchangeTests(unittest.TestCase):
         source["block"]["BlockName"] = "Version two"
         template_id = self.db.import_template(decode_exchange(json.dumps(source).encode(), self.choices))
         self.assertTrue(all(part["SlantOffset"] is None for part in self.db.block_parts(template_id)))
+        source = copy.deepcopy(self.document)
+        source["version"] = 3
+        self.assertEqual(decode_exchange(json.dumps(source).encode(), self.choices), source)
+
+    def test_curved_design_exchange_and_proportional_resize(self):
+        template_id = self.db.add_template(block(BlockName="Circular template"))
+        self.db.create_circular_design(template_id, 1, 6_000_000, 2_000_000, 2_000_000,
+                                       "Circle", "Red", "White")
+        document = self.db.template_exchange(template_id)
+        self.assertEqual(document["version"], 4)
+        document["block"]["BlockName"] = "Circular copy"
+        imported = self.db.import_template(decode_exchange(json.dumps(document).encode(), self.choices))
+        resized = self.db.create_block_from_saved_template(imported, block(FinishedWidth="20", FinishedLength="20"))
+        parts = self.db.block_parts(resized)
+        self.assertEqual(sum(p["Shape"] == "Quarter Circle" for p in parts), 4)
+        self.assertEqual(next(p["Diameter"] for p in parts if p["Shape"] == "Curved Corner"), 12_000_000)
+        self.db.approve_block(resized, 1)
+        quilt = self.db.add_quilt("Circular quilt")
+        self.db.set_quilt_use(quilt, 1, resized, 1)
+        plan = self.db.get_quilt_plan(self.db.create_quilt_plan(quilt, 2))
+        from quilting.quilt_report import cutting_list_description
+        report = cutting_list_description(plan, "Entire Quilt")
+        self.assertIn("Curved Corner; finished width 10, length 10, diameter 12", report)
+        self.assertIn("Quarter Circle; finished diameter 12", report)
+        with self.assertRaises(FieldError):
+            self.db.create_block_from_saved_template(imported, block(FinishedWidth="20", FinishedLength="10"))
+        document["version"] = 3
+        with self.assertRaises(FieldError):
+            decode_exchange(json.dumps(document).encode(), self.choices)
 
     def test_svg_parallelogram_round_trip_resize_and_cutting_plan(self):
         content = b'''<svg width="10in" height="10in" viewBox="0 0 10 10">

@@ -20,7 +20,8 @@ def cutting_list_description(plan, mode):
     def add(item, count, source=None):
         block, part = parts[item["part_id"]]
         scale = Decimal(block["Scale"]) / 100
-        fields = (("PartWidth", "PartLength", "SlantOffset") if part["Shape"] == "Parallelogram"
+        fields = (("PartWidth", "PartLength", "Diameter") if part["Shape"] == "Curved Corner"
+                  else ("PartWidth", "PartLength", "SlantOffset") if part["Shape"] == "Parallelogram"
                   else ("PartWidth", "PartLength") if part["Shape"] in ("Rectangle", "Square")
                   else ("SideA", "SideB", "SideC") if "Triangle" in part["Shape"]
                   else ("Diameter",))

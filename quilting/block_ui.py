@@ -11,7 +11,7 @@ from tkinter import font as tkfont
 
 from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_TRAY_GAP,
-    align_placement, automatic_grid_step, cutting_shape, equilateral_height, finished_shape,
+    align_placement, automatic_grid_step, circular_design, cutting_shape, equilateral_height, finished_shape,
     part_from_bounding_box, placed_shape, placement_fits,
     validate_layout,
 )
@@ -473,14 +473,17 @@ class BlockScreenMixin:
                     previous_mode = mode
                     values = form.values()
                 bounding = mode == "Bounding Box"
-                needed = (("PartWidth", "PartLength", "SlantOffset") if shape == "Parallelogram" else
+                needed = (("PartWidth", "PartLength", "Diameter") if shape == "Curved Corner" else
+                          ("PartWidth", "PartLength", "SlantOffset") if shape == "Parallelogram" else
                           ("PartWidth", "PartLength") if shape in ("Rectangle", "Square") else
                           ("SideA", "SideB", "SideC") if "Triangle" in shape else
-                          ("Diameter",) if shape in ("Circle", "Semicircle") else ())
+                          ("Diameter",) if shape in ("Circle", "Semicircle", "Quarter Circle") else ())
                 form.labels["PartWidth"].configure(text="Base Width" if shape == "Parallelogram" else "Part Width")
                 form.labels["PartLength"].configure(text="Height" if shape == "Parallelogram" else "Part Length")
                 for name in PART_MEASUREMENTS:
-                    form.widgets[name].configure(state="normal" if shape == "Parallelogram" and name == "SlantOffset" else
+                    form.widgets[name].configure(state="normal" if bounding and
+                                                 ((shape == "Parallelogram" and name == "SlantOffset") or
+                                                  (shape == "Curved Corner" and name == "Diameter")) else
                                                  "readonly" if bounding and name in needed else
                                                  "normal" if not bounding and name in needed else "disabled")
                 for name in ("BoundingWidth", "BoundingHeight"):
@@ -501,7 +504,8 @@ class BlockScreenMixin:
                             values = form.values()
                         values = part_from_bounding_box(values)
                         for name in PART_MEASUREMENTS:
-                            if name != "SlantOffset" or shape != "Parallelogram":
+                            if not ((name == "SlantOffset" and shape == "Parallelogram") or
+                                    (name == "Diameter" and shape == "Curved Corner")):
                                 form.variables[name].set(values[name])
                     part = {**values, **{name: measurement(values[name], name) for name in needed}}
                     geometry = finished_shape(part)
@@ -521,7 +525,8 @@ class BlockScreenMixin:
                     previous_mode = mode
                     if bounding:
                         for name in PART_MEASUREMENTS:
-                            if name != "SlantOffset" or shape != "Parallelogram":
+                            if not ((name == "SlantOffset" and shape == "Parallelogram") or
+                                    (name == "Diameter" and shape == "Curved Corner")):
                                 form.variables[name].set("")
                         if shape == "Equilateral Triangle":
                             form.variables["BoundingHeight"].set("")
@@ -615,7 +620,8 @@ class BlockScreenMixin:
             elif values["DimensionEntry"] != "Side Dimensions":
                 raise FieldError("Choice", "DimensionEntry")
             values = {field.name: values[field.name] for field in PART_FIELDS}
-            needed = (("PartWidth", "PartLength", "SlantOffset") if values["Shape"] == "Parallelogram" else
+            needed = (("PartWidth", "PartLength", "Diameter") if values["Shape"] == "Curved Corner" else
+                      ("PartWidth", "PartLength", "SlantOffset") if values["Shape"] == "Parallelogram" else
                       ("PartWidth", "PartLength") if values["Shape"] in ("Rectangle", "Square") else
                       ("SideA", "SideB", "SideC") if "Triangle" in values["Shape"] else ("Diameter",))
             for name in PART_MEASUREMENTS:
@@ -773,6 +779,143 @@ class BlockScreenMixin:
         window.protocol("WM_DELETE_WINDOW", self.command(cancel))
         window.bind("<Escape>", lambda _: self.command(cancel)())
         refresh()
+
+    def open_circular_design(self, block, revision, accepted):
+        from .ui import Form, nonnegative_measurement
+
+        colors = self.db.dropdown_items("Block Parts", "PartColor")
+        if not colors:
+            raise FieldError("Required", "PartColor")
+        diameter = min(block["FinishedWidth"], block["FinishedLength"])
+        diameter -= diameter % 2
+        if not diameter:
+            raise FieldError("Database", "Block Sketch", detail="The block is too small for a circular design.")
+        window = self.dialog("Circular Design", "Circular Design")
+        window.geometry(f"{min(950, window.winfo_screenwidth())}x{min(760, window.winfo_screenheight())}")
+        ttk.Label(window, text="Design box: entire block. Dimensions and positions are unscaled inches. "
+                  "Drag the curved shape or enter its upper-left position.",
+                  wraplength=850, padding=8).pack(anchor="w")
+        fields = (
+            Field("Shape", "choice", choices=("Circle", "Semicircle"), default="Circle"),
+            Field("Diameter", required=True, default=display_measurement(diameter)),
+            Field("PositionX", required=True, default=display_measurement((block["FinishedWidth"] - diameter) // 2)),
+            Field("PositionY", required=True, default=display_measurement((block["FinishedLength"] - diameter) // 2)),
+            Field("CircleColor", "choice", choices=tuple(colors), default=colors[0]),
+            Field("BackgroundColor", "choice", choices=tuple(colors), default=colors[-1]),
+        )
+        form = Form(window, fields, columns=3)
+        form.pack(fill="x")
+        controls = ttk.Frame(window, padding=4)
+        controls.pack(fill="x")
+        canvas = tk.Canvas(window, width=650, height=440, background="white", highlightthickness=0)
+        canvas.pack(fill="both", expand=True)
+        status = ttk.Label(window, padding=4, wraplength=850)
+        status.pack(fill="x")
+        actions = ttk.Frame(window, padding=4)
+        actions.pack(fill="x")
+        self.watch_dialog(window, form)
+        drag = None
+
+        def values():
+            data = form.values()
+            if data["CircleColor"] not in colors or data["BackgroundColor"] not in colors:
+                raise FieldError("Choice", "PartColor")
+            return (measurement(data["Diameter"], "Diameter"),
+                    nonnegative_measurement(data["PositionX"], "PositionX"),
+                    nonnegative_measurement(data["PositionY"], "PositionY"),
+                    data["Shape"], data["CircleColor"], data["BackgroundColor"])
+
+        def factor():
+            return min((max(canvas.winfo_width(), 100) - 30) * UNITS_PER_INCH / block["FinishedWidth"],
+                       (max(canvas.winfo_height(), 100) - 30) * UNITS_PER_INCH / block["FinishedLength"])
+
+        def draw(*_):
+            canvas.delete("all")
+            try:
+                diameter, left, top, shape, circle_color, background_color = values()
+                parts, placements = circular_design(block["FinishedWidth"], block["FinishedLength"],
+                                                    diameter, left, top, shape, circle_color, background_color)
+            except FieldError as error:
+                status.configure(text=self.db.error_message(error))
+                return
+            zoom = factor()
+            outlines = []
+            for part, placement in zip(parts, placements):
+                geometry = placed_shape(part, placement)
+                points = [coord for x, y in geometry.exterior.coords
+                          for coord in (15 + x * zoom, 15 + y * zoom)]
+                canvas.create_polygon(*points, fill=part["PartColor"].lower(), outline="")
+                outlines.append(points)
+            step = visible_grid_step(UNITS_PER_INCH // 4, 1, zoom)
+            for size, vertical in ((block["FinishedWidth"], True), (block["FinishedLength"], False)):
+                for position in range(0, size + 1, step):
+                    coordinate = 15 + position / UNITS_PER_INCH * zoom
+                    major = position % UNITS_PER_INCH == 0
+                    ends = ((coordinate, 15, coordinate, 15 + block["FinishedLength"] / UNITS_PER_INCH * zoom)
+                            if vertical else
+                            (15, coordinate, 15 + block["FinishedWidth"] / UNITS_PER_INCH * zoom, coordinate))
+                    canvas.create_line(*ends, fill="#666666" if major else "#aaaaaa",
+                                       dash=(3, 3), tags=("design-grid",))
+            for points in outlines:
+                canvas.create_polygon(*points, fill="", outline="black", width=2, tags=("design-seam",))
+            canvas.create_rectangle(15, 15, 15 + block["FinishedWidth"] / UNITS_PER_INCH * zoom,
+                                    15 + block["FinishedLength"] / UNITS_PER_INCH * zoom,
+                                    outline="black", width=2)
+            status.configure(text=f"{shape}: {len(parts)} fixed pieces; dark outlines are dividing seams. "
+                             "The semicircle's flat edge is at the bottom. Accept saves immediately.")
+
+        def preset(bottom=False):
+            diameter = measurement(form.variables["Diameter"].get(), "Diameter")
+            shape = form.variables["Shape"].get()
+            if shape not in ("Circle", "Semicircle"):
+                raise FieldError("Choice", "Shape")
+            height = diameter if shape == "Circle" else diameter // 2
+            form.variables["PositionX"].set(display_measurement(max(0, (block["FinishedWidth"] - diameter) // 2)))
+            form.variables["PositionY"].set(display_measurement(max(
+                0, block["FinishedLength"] - height if bottom else (block["FinishedLength"] - height) // 2)))
+
+        def start_drag(event):
+            nonlocal drag
+            try:
+                diameter, left, top, shape, _, _ = values()
+                circular_design(block["FinishedWidth"], block["FinishedLength"], *values())
+            except FieldError:
+                return
+            x = (event.x - 15) / factor() * UNITS_PER_INCH
+            y = (event.y - 15) / factor() * UNITS_PER_INCH
+            height = diameter if shape == "Circle" else diameter // 2
+            if left <= x <= left + diameter and top <= y <= top + height:
+                drag = (x - left, y - top)
+
+        def move_drag(event):
+            if drag is None:
+                return
+            diameter, _, _, shape, _, _ = values()
+            height = diameter if shape == "Circle" else diameter // 2
+            x = round((event.x - 15) / factor() * UNITS_PER_INCH - drag[0])
+            y = round((event.y - 15) / factor() * UNITS_PER_INCH - drag[1])
+            form.variables["PositionX"].set(display_measurement(max(0, min(block["FinishedWidth"] - diameter, x))))
+            form.variables["PositionY"].set(display_measurement(max(0, min(block["FinishedLength"] - height, y))))
+
+        def accept():
+            self.db.create_circular_design(block["ID"], revision, *values())
+            accepted(revision + 1)
+            window.destroy()
+
+        for variable in form.variables.values():
+            variable.trace_add("write", draw)
+        self.button(controls, "Center", preset)
+        self.button(controls, "Bottom Center", lambda: preset(True))
+        self.button(actions, "Accept Design", accept)
+        self.button(actions, "Cancel", window.destroy)
+        canvas.bind("<Configure>", draw)
+        canvas.bind("<ButtonPress-1>", start_drag)
+        canvas.bind("<B1-Motion>", move_drag)
+        def end_drag(_):
+            nonlocal drag
+            drag = None
+        canvas.bind("<ButtonRelease-1>", end_drag)
+        draw()
 
     def open_block_sketch(self, block_id=None, on_change=None):
         from .ui import Form
@@ -1136,6 +1279,29 @@ class BlockScreenMixin:
             self.dialog_forms[window] = (form, form.values())
             draw()
 
+        def design_circle():
+            nonlocal revision, original_parts, original_placements
+            if parts or changed_placements() or changed_applique() or preview:
+                raise FieldError("Database", "Block Sketch", detail=(
+                    "Circular Design requires an otherwise empty draft block. Existing parts are not replaced."))
+            if block["Status"] != "Draft":
+                raise FieldError("Conflict", "QuiltBlock", reason="approved")
+
+            def accepted(new_revision):
+                nonlocal revision, original_parts, original_placements
+                revision = new_revision
+                parts.update({p["ID"]: dict(p) for p in self.db.block_parts(block_id)})
+                placements.update({p["ID"]: dict(p) for p in self.db.block_placements(block_id)})
+                original_parts = {key: dict(value) for key, value in parts.items()}
+                original_placements = {key: dict(value) for key, value in placements.items()}
+                if regular_block:
+                    self.block_revision = revision
+                if on_change:
+                    on_change(revision)
+                draw()
+
+            self.open_circular_design(block, revision, accepted)
+
         def placement_at(event):
             hits = []
             for item in reversed(canvas.find_overlapping(event.x - 3, event.y - 3, event.x + 3, event.y + 3)):
@@ -1403,6 +1569,9 @@ class BlockScreenMixin:
         tray.bind("<ButtonRelease-1>", finish_drag)
         self.button(tray_actions, "Return to Tray", return_to_tray)
         self.button(tray_actions, "Revert Part", revert_part)
+        design_actions = ttk.Frame(sidebar_body)
+        design_actions.pack(fill="x")
+        self.button(design_actions, "Circular Design", design_circle)
         self.button(actions, "Save Changes", save)
         self.button(actions, "Print Sketch", print_sketch)
         self.button(actions, "Close", close)

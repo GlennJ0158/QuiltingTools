@@ -11,7 +11,7 @@ from pathlib import Path
 from shapely import affinity
 
 from .backs import MAX_PANELS, MINIMUM_PART, PALETTE
-from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, SKETCH_TRAY_GAP, fit_linear_polygon, parse_block,
+from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, SKETCH_TRAY_GAP, circular_design, fit_linear_polygon, parse_block,
                      parse_part, placed_shape, validate_layout)
 from .block_templates import BLOCK_TEMPLATES, build_block_template
 from .block_exchange import encode_template, validate_exchange
@@ -453,6 +453,11 @@ class Database:
                     "INSERT OR IGNORE INTO Dropdown "
                     "(TableName, FieldName, ListItem, Def, Use, UserModified) "
                     "VALUES ('Block Parts', 'Shape', 'Parallelogram', 0, 1, 0)")
+                self.connection.executemany(
+                    "INSERT OR IGNORE INTO Dropdown "
+                    "(TableName, FieldName, ListItem, Def, Use, UserModified) "
+                    "VALUES ('Block Parts', 'Shape', ?, 0, 1, 0)",
+                    (("Quarter Circle",), ("Curved Corner",)))
                 self._seed_builtin_templates()
                 self._update_fabric_filter_help()
                 self._update_fabric_group_help()
@@ -1919,7 +1924,8 @@ class Database:
         source_parts = self.block_parts(template_id)
         source_placements = self.block_placements(template_id)
         rule = self.block_fabric_rule(template_id)
-        if not uniform and any(part["Shape"] in ("Circle", "Semicircle") for part in source_parts):
+        if not uniform and any(part["Shape"] in ("Circle", "Semicircle", "Quarter Circle", "Curved Corner")
+                               for part in source_parts):
             raise FieldError("Database", "QuiltBlock", detail=(
                 "Templates with curved parts require proportional width and length."))
         source_issues = validate_layout(source, source_parts, source_placements)
@@ -2092,6 +2098,35 @@ class Database:
                     "WHERE old.BlockPartID=?", (result.lastrowid, part["ID"]))
         return new_id
 
+    def create_circular_design(self, block_id, revision, diameter, left, top, shape, circle_color, background_color):
+        with self._write_transaction():
+            block = self._block_draft(block_id, revision)
+            if self.block_parts(block_id):
+                raise FieldError("Database", "Block Sketch", detail=(
+                    "The circular design requires an otherwise empty block."))
+            colors = self.dropdown_items("Block Parts", "PartColor")
+            if circle_color not in colors or background_color not in colors:
+                raise FieldError("Choice", "PartColor")
+            parts, placements = circular_design(block["FinishedWidth"], block["FinishedLength"], diameter,
+                                                left, top, shape, circle_color, background_color)
+            issues = validate_layout(block, parts, placements)
+            if issues:
+                raise FieldError("Database", "Block Sketch", detail=" ".join(issues))
+            for part, placement in zip(parts, placements):
+                cursor = self.connection.execute(
+                    "INSERT INTO BlockPart (QuiltBlockID, PartName, Shape, PartColor, NumberInBlock, "
+                    "PartWidth, PartLength, SideA, SideB, SideC, Diameter, MinimumColorValue, "
+                    "MaximumColorValue, Applique, SlantOffset) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (block_id, *(part[name] for name in (
+                        "PartName", "Shape", "PartColor", "NumberInBlock", "PartWidth", "PartLength",
+                        "SideA", "SideB", "SideC", "Diameter", "MinimumColorValue", "MaximumColorValue",
+                        "Applique", "SlantOffset"))))
+                self.connection.execute(
+                    "INSERT INTO BlockPartPlacement (BlockPartID, Instance, X, Y, Rotation, Mirrored) "
+                    "VALUES (?, 1, ?, ?, ?, ?)",
+                    (cursor.lastrowid, placement["X"], placement["Y"],
+                     placement["Rotation"], int(placement["Mirrored"])))
+            self._touch_block(block_id)
     def save_block_part(self, block_id, revision, values, part_id=None, *, unplaced=False):
         clean = parse_part(values, {
             name: self.dropdown_items("Block Parts", name) for name in ("Shape", "PartColor")

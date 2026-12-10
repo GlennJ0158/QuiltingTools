@@ -9,7 +9,7 @@ from .model import FieldError, display_measurement, measurement
 
 
 FORMAT = "QuiltingTools Block"
-VERSION = 3
+VERSION = 4
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_PLACEMENTS = 10000
 BLOCK_NAMES = tuple(field.name for field in BLOCK_FIELDS)
@@ -58,7 +58,7 @@ def decode_exchange(content, choices=None):
 
 def validate_exchange(document, choices=None):
     _object(document, ("format", "version", "units", "block", "rule", "parts"), "Exchange file")
-    if document["format"] != FORMAT or type(document["version"]) is not int or document["version"] not in (2, VERSION):
+    if document["format"] != FORMAT or type(document["version"]) is not int or document["version"] not in (2, 3, VERSION):
         _invalid("Unsupported block exchange format or version.")
     if document["units"] != "inch" or document["rule"] not in ("Legacy", "Distinct", "Grouped"):
         _invalid("The file must use inches and a supported fabric rule.")
@@ -75,6 +75,8 @@ def validate_exchange(document, choices=None):
         values = _object(item["values"], names, f"Part {index} values")
         if document["version"] == 2:
             values = {**values, "SlantOffset": ""}
+        if document["version"] < 4 and values["Shape"] in ("Quarter Circle", "Curved Corner"):
+            _invalid(f"Part {index} uses a shape introduced in version 4.")
         if any(not isinstance(value, str) for value in values.values()):
             _invalid(f"Part {index} fields must be text values.")
         part = parse_part(values, choices)
