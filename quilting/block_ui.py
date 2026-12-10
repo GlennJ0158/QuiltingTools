@@ -484,7 +484,8 @@ class BlockScreenMixin:
                 form.widgets["DimensionEntry"].configure(state="disabled" if vertex_part else "readonly")
                 needed = (("PartWidth", "PartLength", "Diameter") if shape == "Curved Corner" else
                           ("PartWidth", "PartLength", "SlantOffset") if shape in ("Parallelogram", "Rhomboid") else
-                          ("PartWidth", "PartLength") if shape in ("Rectangle", "Square") else
+                          ("PartWidth", "PartLength") if shape in ("Rectangle", "Square", "Trapezoid",
+                                                                  "Custom Quadrilateral") else
                           ("SideA", "SideB", "SideC") if "Triangle" in shape else
                           ("Diameter",) if shape in ("Circle", "Semicircle", "Quarter Circle") else ())
                 form.labels["PartWidth"].configure(
@@ -641,7 +642,8 @@ class BlockScreenMixin:
             needed = (("PartWidth", "PartLength", "Diameter") if values["Shape"] == "Curved Corner" else
                       ("PartWidth", "PartLength", "SlantOffset")
                       if values["Shape"] in ("Parallelogram", "Rhomboid") else
-                      ("PartWidth", "PartLength") if values["Shape"] in ("Rectangle", "Square") else
+                      ("PartWidth", "PartLength")
+                      if values["Shape"] in ("Rectangle", "Square", "Trapezoid", "Custom Quadrilateral") else
                       ("SideA", "SideB", "SideC") if "Triangle" in values["Shape"] else ("Diameter",))
             for name in PART_MEASUREMENTS:
                 if name not in needed:
@@ -945,7 +947,7 @@ class BlockScreenMixin:
         window = self.dialog("Draw Seam", "Draw Seam")
         window.geometry(f"{min(950, window.winfo_screenwidth())}x{min(760, window.winfo_screenheight())}")
         ttk.Label(window, text="Click two boundary points to draw a seam across one empty area. "
-                  "Then select a supported triangle, rectangle, square, parallelogram, or rhomboid to fill.",
+                  "Then select a triangle or four-sided area to fill.",
                   wraplength=850, padding=8).pack(anchor="w")
         form = Form(window, (Field("PartName", required=True, default="Seam part"),
                              Field("PartColor", "choice", choices=tuple(colors), default=colors[0])), columns=2)

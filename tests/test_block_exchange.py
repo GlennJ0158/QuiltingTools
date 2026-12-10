@@ -181,6 +181,54 @@ class BlockExchangeTests(unittest.TestCase):
         self.assertEqual(validate_layout(self.db.get_block(resized), self.db.block_parts(resized),
                                          self.db.block_placements(resized)), [])
 
+    def test_trapezoid_exchange_and_resize_preserve_vertices(self):
+        template = self.db.add_template(block(BlockName="Trapezoid template"))
+        areas = (
+            Polygon(((0, 0), (10_000_000, 0), (8_000_000, 5_000_000), (2_000_000, 5_000_000))),
+            Polygon(((0, 0), (2_000_000, 5_000_000), (0, 5_000_000))),
+            Polygon(((10_000_000, 0), (10_000_000, 5_000_000), (8_000_000, 5_000_000))),
+            box(0, 5_000_000, 10_000_000, 10_000_000),
+        )
+        pending = []
+        for index, area in enumerate(areas, 1):
+            part, position = gap_part(area, "Red")
+            part["ID"] = -index
+            position.update(ID=-index, BlockPartID=-index)
+            pending.append((part, position))
+        self.db.save_block_placements(template, 1, [], {}, pending)
+        document = self.db.template_exchange(template)
+        self.assertEqual(document["version"], 8)
+        document["block"]["BlockName"] = "Trapezoid copy"
+        copied = self.db.import_template(decode_exchange(json.dumps(document).encode(), self.choices))
+        self.assertEqual(self.db.block_parts(copied)[0]["Vertices"], self.db.block_parts(template)[0]["Vertices"])
+        resized = self.db.create_block_from_saved_template(copied, block(FinishedWidth="20", FinishedLength="10"))
+        self.assertEqual(validate_layout(self.db.get_block(resized), self.db.block_parts(resized),
+                                         self.db.block_placements(resized)), [])
+        malformed = copy.deepcopy(document)
+        malformed["parts"][0]["vertices"][0][0] = "1"
+        with self.assertRaises(FieldError):
+            decode_exchange(json.dumps(malformed).encode(), self.choices)
+
+    def test_custom_quadrilateral_round_trip(self):
+        template = self.db.add_template(block(BlockName="Custom quadrilateral"))
+        self.db.save_block_part(template, 1, part(PartWidth="10", NumberInBlock="1"))
+        area = Polygon(((1_000_000, 1_000_000), (5_000_000, 2_000_000),
+                        (4_000_000, 5_000_000), (1_000_000, 4_000_000)))
+        patch, position = gap_part(area, "Red")
+        self.assertEqual(patch["Shape"], "Custom Quadrilateral")
+        patch.update(ID=-1, Applique=True)
+        position.update(ID=-1, BlockPartID=-1)
+        self.db.save_block_placements(template, 2, [], {}, [(patch, position)])
+        document = self.db.template_exchange(template)
+        self.assertEqual(document["version"], 8)
+        document["block"]["BlockName"] = "Custom quadrilateral copy"
+        copied = self.db.import_template(decode_exchange(json.dumps(document).encode(), self.choices))
+        copied_patch = self.db.block_parts(copied)[1]
+        self.assertEqual(copied_patch["Vertices"], patch["Vertices"])
+        resized = self.db.create_block_from_saved_template(copied, block(FinishedWidth="20", FinishedLength="10"))
+        self.assertEqual(validate_layout(self.db.get_block(resized), self.db.block_parts(resized),
+                                         self.db.block_placements(resized)), [])
+
     def test_vertex_rectangle_keeps_arbitrary_placement_rotation_when_resized(self):
         template = self.db.add_template(block(BlockName="Rotated applique"))
         self.db.save_block_part(template, 1, part(PartWidth="10", PartLength="10", NumberInBlock="1"))

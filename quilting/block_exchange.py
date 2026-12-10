@@ -5,12 +5,12 @@ import re
 from pathlib import Path
 
 from .blocks import (BLOCK_FIELDS, PART_FIELDS, custom_triangle_vertices, parse_block, parse_part,
-                     parallelogram_vertices, rectangle_vertices, validate_layout)
+                     parallelogram_vertices, quadrilateral_vertices, rectangle_vertices, validate_layout)
 from .model import FieldError, display_measurement, measurement
 
 
 FORMAT = "QuiltingTools Block"
-VERSION = 7
+VERSION = 8
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_PLACEMENTS = 10000
 BLOCK_NAMES = tuple(field.name for field in BLOCK_FIELDS)
@@ -60,7 +60,7 @@ def decode_exchange(content, choices=None):
 def validate_exchange(document, choices=None):
     _object(document, ("format", "version", "units", "block", "rule", "parts"), "Exchange file")
     if document["format"] != FORMAT or type(document["version"]) is not int or document["version"] not in (
-            2, 3, 4, 5, 6, VERSION):
+            2, 3, 4, 5, 6, 7, VERSION):
         _invalid("Unsupported block exchange format or version.")
     if document["units"] != "inch" or document["rule"] not in ("Legacy", "Distinct", "Grouped"):
         _invalid("The file must use inches and a supported fabric rule.")
@@ -84,12 +84,14 @@ def validate_exchange(document, choices=None):
             _invalid(f"Part {index} uses a shape introduced in version 5.")
         if document["version"] < 7 and values["Shape"] == "Rhomboid":
             _invalid(f"Part {index} uses a shape introduced in version 7.")
+        if document["version"] < 8 and values["Shape"] in ("Trapezoid", "Custom Quadrilateral"):
+            _invalid(f"Part {index} uses a shape introduced in version 8.")
         if any(not isinstance(value, str) for value in values.values()):
             _invalid(f"Part {index} fields must be text values.")
         part = parse_part(values, choices)
         if document["version"] >= 5:
             vertices = item["vertices"]
-            if part["Shape"] == "Custom Triangle" or (
+            if part["Shape"] in ("Custom Triangle", "Trapezoid", "Custom Quadrilateral") or (
                     document["version"] >= 6 and part["Shape"] in ("Rectangle", "Square") and vertices is not None) or (
                     document["version"] >= 7 and
                     part["Shape"] in ("Parallelogram", "Rhomboid") and vertices is not None):
@@ -103,6 +105,7 @@ def validate_exchange(document, choices=None):
                 part["Vertices"] = json.dumps([[coordinate(value) for value in point] for point in vertices],
                                               separators=(",", ":"))
                 validator = (custom_triangle_vertices if count == 3 else
+                             quadrilateral_vertices if part["Shape"] in ("Trapezoid", "Custom Quadrilateral") else
                              parallelogram_vertices if part["Shape"] in ("Parallelogram", "Rhomboid") else
                              rectangle_vertices)
                 validator(part)
@@ -149,7 +152,8 @@ def encode_template(block, parts, placements, rule):
     block_values = {name: str(block[name]) for name in BLOCK_NAMES}
     for name in ("FinishedWidth", "FinishedLength", "SeamAllowance"):
         block_values[name] = display_measurement(block[name])
-    version = (VERSION if any(part["Shape"] == "Rhomboid" or
+    version = (VERSION if any(part["Shape"] in ("Trapezoid", "Custom Quadrilateral") for part in parts) else
+               7 if any(part["Shape"] == "Rhomboid" or
                               (part["Shape"] in ("Parallelogram", "Rhomboid")
                                and part.get("Vertices") is not None) for part in parts) else
                6 if any(part["Shape"] in ("Rectangle", "Square") and part.get("Vertices") is not None
@@ -171,6 +175,7 @@ def encode_template(block, parts, placements, rule):
         item = {"values": values, "placements": rows}
         if version >= 5:
             vertices = (custom_triangle_vertices(part) if part["Shape"] == "Custom Triangle" else
+                        quadrilateral_vertices(part) if part["Shape"] in ("Trapezoid", "Custom Quadrilateral") else
                         parallelogram_vertices(part) if part["Shape"] in ("Parallelogram", "Rhomboid")
                         and part.get("Vertices") is not None else
                         rectangle_vertices(part) if part["Shape"] in ("Rectangle", "Square")
