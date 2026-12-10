@@ -470,6 +470,35 @@ def empty_regions(block, parts, placements):
     return [region for region in regions if not region.is_empty and region.geom_type == "Polygon"]
 
 
+def snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance):
+    """Snap a seam endpoint to a nearby empty-region boundary, otherwise to the grid."""
+    point_geometry = Point(point)
+    nearest = []
+    corners = []
+    for region in empty_regions(block, parts, placements):
+        boundary_point = nearest_points(point_geometry, region.boundary)[1]
+        nearest.append((point_geometry.distance(boundary_point), boundary_point.x, boundary_point.y))
+        for ring in (region.exterior, *region.interiors):
+            coordinates = list(ring.coords)[:-1]
+            for index, vertex in enumerate(coordinates):
+                previous, following = coordinates[index - 1], coordinates[(index + 1) % len(coordinates)]
+                incoming = (vertex[0] - previous[0], vertex[1] - previous[1])
+                outgoing = (following[0] - vertex[0], following[1] - vertex[1])
+                angle = abs(math.atan2(incoming[0] * outgoing[1] - incoming[1] * outgoing[0],
+                                       incoming[0] * outgoing[0] + incoming[1] * outgoing[1]))
+                if angle > math.radians(5):
+                    corners.append((point_geometry.distance(Point(vertex)), vertex[0], vertex[1]))
+    corner = min(corners, default=None)
+    if corner is not None and corner[0] <= max(0, tolerance):
+        return round(corner[1]), round(corner[2])
+    if nearest:
+        distance, x, y = min(nearest)
+        if distance <= max(0, tolerance):
+            return round(x), round(y)
+    step = max(1, int(grid_step))
+    return tuple(round(value / step) * step for value in point)
+
+
 def split_empty_region(block, parts, placements, start, end, tolerance):
     """Split one empty region with a seam, using unscaled millionths of an inch."""
     regions = empty_regions(block, parts, placements)

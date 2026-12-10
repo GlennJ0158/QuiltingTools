@@ -10,7 +10,8 @@ from shapely.ops import unary_union
 from quilting.blocks import (
     SKETCH_GRID_STEP, align_placement, automatic_grid_step, circular_design, custom_triangle, cutting_shape, finished_shape, fit_linear_polygon,
     parse_part, part_bounding_box,
-    gap_part, part_from_bounding_box, placed_shape, split_empty_region, triangle_vertices, validate_layout,
+    gap_part, part_from_bounding_box, placed_shape, snap_seam_endpoint, split_empty_region, triangle_vertices,
+    validate_layout,
 )
 from quilting.block_templates import BLOCK_TEMPLATES
 from quilting.database import Database, UpgradeRequired
@@ -54,6 +55,15 @@ class BlockTests(unittest.TestCase):
             vertices = triangle_vertices(region)
             self.assertEqual(len(vertices), 3)
             self.assertTrue(all(isinstance(coordinate, int) for point in vertices for coordinate in point))
+
+    def test_seam_endpoint_snaps_to_nearest_edge_or_corner_then_grid(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        self.assertEqual(snap_seam_endpoint(target, [], [], (400_000, 30_000), 125_000, 50_000),
+                         (400_000.0, 0.0))
+        self.assertEqual(snap_seam_endpoint(target, [], [], (-30_000, -40_000), 125_000, 50_000),
+                         (0.0, 0.0))
+        self.assertEqual(snap_seam_endpoint(target, [], [], (450_000, 450_000), 125_000, 50_000),
+                         (500_000, 500_000))
 
     def test_seam_rejects_crossing_parts_and_non_triangles(self):
         block_id = self.db.add_block(block())

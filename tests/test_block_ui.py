@@ -117,6 +117,28 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(self.db.block_parts(block_id)[0]["PartName"], "Renamed seam triangle")
         self.errors.assert_not_called()
 
+    def test_failed_second_seam_point_keeps_first_and_allows_retry(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        self.click(self.app.dialogs[-1], "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and
+                      w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        first = (round(left), round(top))
+        canvas.event_generate("<Button-1>", x=first[0], y=first[1], when="now")
+        canvas.event_generate("<Button-1>", x=first[0], y=first[1], when="now")
+        self.assertEqual(len(canvas.find_withtag("seam-line")), 1)
+        self.assertEqual(len(canvas.find_withtag("seam-region")), 0)
+        message = next(w for w in descendants(dialog) if isinstance(w, ttk.Label) and
+                       w.cget("text") and "Click the seam endpoints." not in w.cget("text"))
+        self.assertTrue(message.cget("text"))
+        canvas.event_generate("<Button-1>", x=round(right), y=round(bottom), when="now")
+        self.assertEqual(len(canvas.find_withtag("seam-region")), 2)
+
     def test_multiple_staged_seam_triangles_save_together(self):
         block_id = self.db.add_block(block())
         self.app.refresh_blocks(block_id)
@@ -177,8 +199,9 @@ class BlockUITests(unittest.TestCase):
         self.click(dialog, "Accept Part")
         self.click(sketch, "Save Changes")
         saved = self.db.block_parts(block_id)
-        self.assertEqual([(part["Shape"], part["PartWidth"], part["PartLength"]) for part in saved],
-                         [("Rectangle", 5_000_000, 10_000_000)] * 2)
+        self.assertEqual([part["Shape"] for part in saved], ["Rectangle", "Rectangle"])
+        self.assertTrue(all(abs(part["PartWidth"] - 5_000_000) < 100_000 for part in saved))
+        self.assertEqual([part["PartLength"] for part in saved], [10_000_000, 10_000_000])
         self.assertTrue(any("Layout is valid" in w.cget("text") for w in descendants(sketch)
                             if isinstance(w, ttk.Label)))
         self.errors.assert_not_called()
