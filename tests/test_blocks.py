@@ -714,6 +714,18 @@ class BlockTests(unittest.TestCase):
                                   4_110_000, 4_120_000, SKETCH_GRID_STEP, .1)
         self.assertNotEqual((too_far["X"], too_far["Y"]), (4_030_000, 4_040_000))
 
+    def test_snap_combines_block_edge_with_adjacent_part(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        fixed_part = {**parse_part(part(PartWidth="2", PartLength="2", NumberInBlock="1")), "ID": 1}
+        moving_part = {**parse_part(part(PartWidth="2", PartLength="2", NumberInBlock="1")), "ID": 2}
+        fixed = {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 1_000_000, "Y": 2_030_000,
+                 "Rotation": 0, "Mirrored": False}
+        moving = {"ID": 2, "BlockPartID": 2, "Instance": 1, "X": 40_000, "Y": 4_070_000,
+                  "Rotation": 0, "Mirrored": False}
+        result = align_placement(target, [fixed_part, moving_part], [fixed, moving], moving,
+                                 moving["X"], moving["Y"], SKETCH_GRID_STEP, .1)
+        self.assertEqual((result["X"], result["Y"]), (0, 4_030_000))
+
     def test_corner_snap_prefers_nearest_part_and_respects_rotation(self):
         target = self.db.get_block(self.db.add_block(block()))
         fixed_part = {**parse_part(part(PartWidth="2", PartLength="2", NumberInBlock="1")), "ID": 1}

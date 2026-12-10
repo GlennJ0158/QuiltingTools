@@ -656,6 +656,9 @@ def align_placement(block, parts, placements, placement, x, y, grid_step, tolera
                  if abs(value) <= max(0, tolerance) + 1e-12]
     y_offsets = [value for value in (-bottom, block["FinishedLength"] * factor - top)
                  if abs(value) <= max(0, tolerance) + 1e-12]
+    # Block edges join the neighbor constraints; infinite extents always overlap the moving edge.
+    constraints.extend(("block-x", 1, 0, dx, 0, 1, -math.inf, math.inf, 0) for dx in x_offsets)
+    constraints.extend(("block-y", 0, 1, dy, 1, 0, -math.inf, math.inf, 0) for dy in y_offsets)
     for dx in x_offsets:
         edge_candidates.add((round(proposed["X"] + dx / factor), base_y))
     for dy in y_offsets:
