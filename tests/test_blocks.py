@@ -10,8 +10,8 @@ from shapely.ops import unary_union
 from quilting.blocks import (
     SKETCH_GRID_STEP, align_placement, automatic_grid_step, circular_design, custom_triangle, cutting_shape, finished_shape, fit_linear_polygon,
     parse_part, part_bounding_box,
-    gap_part, part_from_bounding_box, placed_shape, snap_seam_endpoint, split_empty_region, triangle_vertices,
-    validate_layout,
+    gap_part, part_from_bounding_box, placed_shape, seam_corner_targets, snap_seam_endpoint,
+    split_empty_region, triangle_vertices, validate_layout,
 )
 from quilting.block_templates import BLOCK_TEMPLATES
 from quilting.database import Database, UpgradeRequired
@@ -64,6 +64,37 @@ class BlockTests(unittest.TestCase):
                          (0.0, 0.0))
         self.assertEqual(snap_seam_endpoint(target, [], [], (450_000, 450_000), 125_000, 50_000),
                          (500_000, 500_000))
+
+    def test_seam_targets_exclude_edges_crossings_and_start(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        self.assertEqual(seam_corner_targets(target, [], [], (0, 0)), [(10_000_000, 10_000_000)])
+        self.db.save_block_part(target["ID"], 1, part(PartWidth="2", PartLength="10", NumberInBlock="1"))
+        parts, positions = self.db.block_parts(target["ID"]), self.db.block_placements(target["ID"])
+        targets = seam_corner_targets(target, parts, positions, (2_000_000, 0))
+        self.assertEqual(targets, [(10_000_000, 10_000_000)])
+
+    def test_seam_preserves_nonintegral_triangle_corner_and_splits_from_it(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        triangle = {**parse_part(part(Shape="Right Triangle", PartWidth="", PartLength="",
+                                      SideA="4", SideB="4", SideC="5.656854", NumberInBlock="1")), "ID": 1}
+        position = {"ID": 1, "BlockPartID": 1, "X": 0, "Y": 0, "Rotation": 0, "Mirrored": False}
+        corner = list(placed_shape(triangle, position, 1_000_000).exterior.coords)[2]
+        start = snap_seam_endpoint(target, [triangle], [position], corner, 125_000, 1000)
+        self.assertEqual(start, corner)
+        self.assertIn((10_000_000, 10_000_000),
+                      seam_corner_targets(target, [triangle], [position], start))
+        endpoints, regions = split_empty_region(
+            target, [triangle], [position], start, (10_000_000, 10_000_000), 1000)
+        self.assertEqual(endpoints[0], corner)
+        self.assertEqual(len(regions), 2)
+
+    def test_seam_target_circle_boundary_is_inclusive(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        end = (10_000_000, 10_000_000)
+        for offset, expected in ((50_000, end), (50_001, (9_949_999, 10_000_000))):
+            point = (end[0] - offset, end[1])
+            self.assertEqual(snap_seam_endpoint(target, [], [], point, 1, 50_000, corner_targets=[end]),
+                             expected)
 
     def test_seam_rejects_crossing_parts_and_non_triangles(self):
         block_id = self.db.add_block(block())

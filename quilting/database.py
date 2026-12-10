@@ -964,6 +964,11 @@ class Database:
 
     def _update_block_sketch_help(self):
         defaults = default_help()
+        hover, full = defaults["Draw Seam", "ScreenHelp"]
+        previous_seam = full.split(" After the first point, blue circles")[0]
+        self.connection.execute(
+            "UPDATE HelpText SET FullText=? WHERE TableName='Draw Seam' AND FieldName='ScreenHelp' "
+            "AND HoverText=? AND FullText=?", (full, hover, previous_seam))
         old_seam = ("Create a part from empty space.",
                     "Click two boundary points of the same empty area to preview a seam, then click a triangle, "
                     "rectangle or square to fill. Endpoints snap to nearby vertices or the snap grid and boundary. "
@@ -1765,6 +1770,10 @@ class Database:
             return f"{caption(error.field)}: {message}\n\n{resolution}\n\nError ID: {row['ErrorTextID']}"
         if error.key == "Database" and error.field == "Quilt" and error.details.get("reason") == "planning":
             return f"Quilt: {error.details['detail']}\n\nError ID: {row['ErrorTextID']}"
+        if error.key == "Choice" and error.details.get("reason") == "seam_geometry":
+            return (f"Draw Seam: {error.details['detail']}\n\n"
+                    "Choose another corner target or boundary point, or use Reset Seam to start again.\n\n"
+                    f"Error ID: {row['ErrorTextID']}")
         if error.key == "Choice" and error.field == "Rotation":
             return ("Rotation must be a whole number between 0 and 359 degrees.\n\n"
                     "Use 270 instead of -90.\n\n"

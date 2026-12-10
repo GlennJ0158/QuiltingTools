@@ -133,9 +133,9 @@ class BlockUITests(unittest.TestCase):
         canvas.event_generate("<Button-1>", x=first[0], y=first[1], when="now")
         self.assertEqual(len(canvas.find_withtag("seam-line")), 1)
         self.assertEqual(len(canvas.find_withtag("seam-region")), 0)
-        message = next(w for w in descendants(dialog) if isinstance(w, ttk.Label) and
-                       w.cget("text") and "Click the seam endpoints." not in w.cget("text"))
-        self.assertTrue(message.cget("text"))
+        message = next(w for w in descendants(dialog) if isinstance(w, tk.Text))
+        self.assertIn("without crossing a part", message.get("1.0", "end"))
+        self.assertNotIn("permissions", message.get("1.0", "end"))
         canvas.event_generate("<Button-1>", x=round(right), y=round(bottom), when="now")
         self.assertEqual(len(canvas.find_withtag("seam-region")), 2)
 
@@ -151,17 +151,69 @@ class BlockUITests(unittest.TestCase):
                       w.find_withtag("block-outline"))
         left, top, _, _ = canvas.coords(canvas.find_withtag("block-outline")[0])
         canvas.event_generate("<Button-1>", x=round(left), y=round(top), when="now")
+        target = canvas.coords(canvas.find_withtag("seam-target")[0])
+        target_diameter = target[2] - target[0]
+        self.assertAlmostEqual(target_diameter, canvas.winfo_fpixels("0.25i"))
+        self.assertGreaterEqual(target[0], 0)
+        self.assertGreaterEqual(target[1], 0)
+        self.assertLessEqual(target[2], canvas.winfo_width())
+        self.assertLessEqual(target[3], canvas.winfo_height())
         original_geometry = dialog.geometry()
         self.click(dialog, "Full Screen")
         self.assertEqual(dialog.winfo_width(), int((dialog.winfo_screenwidth() - 16) * .9))
         self.assertEqual(dialog.winfo_height(), int((dialog.winfo_screenheight() - 48) * .9))
         self.assertEqual(len(canvas.find_withtag("seam-line")), 1)
         self.assertEqual(canvas.type(canvas.find_withtag("seam-line")[0]), "oval")
+        target = canvas.coords(canvas.find_withtag("seam-target")[0])
+        self.assertAlmostEqual(target[2] - target[0], target_diameter)
         self.click(dialog, "Partial Screen")
         self.assertEqual(dialog.geometry(), original_geometry)
         _, _, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
         canvas.event_generate("<Button-1>", x=round(right), y=round(bottom), when="now")
         self.assertEqual(len(canvas.find_withtag("seam-region")), 2)
+        self.errors.assert_not_called()
+
+    def test_seam_circle_size_boundary_click_and_error_do_not_shift_grid(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        self.click(self.app.dialogs[-1], "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and
+                      w.find_withtag("block-outline"))
+        with patch.object(canvas, "winfo_fpixels", side_effect=lambda distance: float(distance[:-1]) * 96):
+            canvas.event_generate("<Configure>", when="now")
+            self.root.update()
+            left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+            canvas.event_generate("<Button-1>", x=round(left), y=round(top), when="now")
+            self.root.update()
+            targets = canvas.find_withtag("seam-target")
+            self.assertEqual(len(targets), 1)
+            x1, y1, x2, y2 = canvas.coords(targets[0])
+            self.assertAlmostEqual(x2 - x1, 24)
+            self.assertAlmostEqual(y2 - y1, 24)
+            self.assertAlmostEqual((x1 + x2) / 2, right)
+            self.assertAlmostEqual((y1 + y2) / 2, bottom)
+            before = (dialog.geometry(), canvas.winfo_geometry(),
+                      canvas.coords(canvas.find_withtag("block-outline")[0]))
+            canvas.event_generate("<Button-1>", x=round(left), y=round(top), when="now")
+            self.root.update()
+            self.assertEqual(before, (dialog.geometry(), canvas.winfo_geometry(),
+                                     canvas.coords(canvas.find_withtag("block-outline")[0])))
+            self.assertEqual(len(canvas.find_withtag("seam-target")), 1)
+            message = next(w for w in descendants(dialog) if isinstance(w, tk.Text))
+            self.assertIn("without crossing a part", message.get("1.0", "end"))
+            self.assertNotIn("permissions", message.get("1.0", "end"))
+            self.assertNotIn("Error ID: 13", message.get("1.0", "end"))
+            canvas.event_generate("<Button-1>", x=round(right - 13), y=round(bottom), when="now")
+            self.root.update()
+            self.assertEqual(len(canvas.find_withtag("seam-region")), 2)
+            self.assertEqual(len(canvas.find_withtag("seam-target")), 0)
+            coords = canvas.coords(canvas.find_withtag("seam-line")[0])
+            self.assertAlmostEqual(coords[2], right)
+            self.assertAlmostEqual(coords[3], bottom)
         self.errors.assert_not_called()
 
     def test_multiple_staged_seam_triangles_save_together(self):
@@ -208,8 +260,8 @@ class BlockUITests(unittest.TestCase):
         center = (left + right) / 2
         for x, y in ((center, top), (center, bottom), ((left + center) / 2, (top + bottom) / 2)):
             canvas.event_generate("<Button-1>", x=round(x), y=round(y), when="now")
-        self.assertTrue(any("Selected Rectangle" in w.cget("text") for w in descendants(dialog)
-                            if isinstance(w, ttk.Label)))
+        self.assertTrue(any("Selected Rectangle" in w.get("1.0", "end") for w in descendants(dialog)
+                            if isinstance(w, tk.Text)))
         self.click(dialog, "Accept Part")
         self.assertEqual(self.db.block_parts(block_id), [])
         self.click(sketch, "Draw Seam")
@@ -277,8 +329,8 @@ class BlockUITests(unittest.TestCase):
         left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
         canvas.event_generate("<Button-1>", x=round((left + right) / 2),
                               y=round((top + bottom) / 2), when="now")
-        self.assertTrue(any("Selected Square" in w.cget("text") for w in descendants(dialog)
-                            if isinstance(w, ttk.Label)))
+        self.assertTrue(any("Selected Square" in w.get("1.0", "end") for w in descendants(dialog)
+                            if isinstance(w, tk.Text)))
         self.click(dialog, "Accept Part")
         self.click(sketch, "Save Changes")
         saved = self.db.block_parts(block_id)[-1]
@@ -346,8 +398,8 @@ class BlockUITests(unittest.TestCase):
         left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
         canvas.event_generate("<Button-1>", x=round(left + (right-left)*.7),
                               y=round(top + (bottom-top)*.5), when="now")
-        self.assertTrue(any("Selected Trapezoid" in w.cget("text") for w in descendants(dialog)
-                            if isinstance(w, ttk.Label)))
+        self.assertTrue(any("Selected Trapezoid" in w.get("1.0", "end") for w in descendants(dialog)
+                            if isinstance(w, tk.Text)))
         self.click(dialog, "Accept Part")
         self.click(sketch, "Save Changes")
         saved = self.db.block_parts(block_id)[-1]

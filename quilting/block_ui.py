@@ -15,7 +15,7 @@ from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_TRAY_GAP,
     align_placement, automatic_grid_step, circular_design, cutting_shape, empty_regions, equilateral_height,
     finished_shape, gap_part, part_from_bounding_box, placed_shape, placement_fits, snap_seam_endpoint,
-    split_empty_region, validate_layout,
+    seam_corner_targets, split_empty_region, validate_layout,
 )
 from .model import (
     Field, FieldError, UNITS_PER_INCH, caption, display_fractional_measurement, display_measurement,
@@ -995,10 +995,16 @@ class BlockScreenMixin:
                              Field("PartColor", "choice", choices=tuple(colors), default=colors[0])), columns=2)
         form.pack(fill="x")
         canvas = tk.Canvas(window, width=650, height=440, background="white", highlightthickness=0)
-        message = ttk.Label(window, padding=4, wraplength=850)
+        message_frame = ttk.Frame(window, padding=4)
+        message = tk.Text(message_frame, height=4, width=1, wrap="word", state="disabled",
+                          font="TkDefaultFont", takefocus=False)
+        message_scroll = ttk.Scrollbar(message_frame, orient="vertical", command=message.yview)
+        message.configure(yscrollcommand=message_scroll.set)
+        message_scroll.pack(side="right", fill="y")
+        message.pack(side="left", fill="both", expand=True)
         controls = ttk.Frame(window, padding=4)
         controls.pack(side="bottom", fill="x")
-        message.pack(side="bottom", fill="x")
+        message_frame.pack(side="bottom", fill="x")
         canvas.pack(fill="both", expand=True)
         self.watch_dialog(window, form)
         preview_block = {**block, "Scale": "100"}
@@ -1006,20 +1012,40 @@ class BlockScreenMixin:
         endpoints, regions, chosen = [], [], None
         selecting_existing = False
         error_text = ""
+        targets = []
+
+        def target_radius():
+            return canvas.winfo_fpixels("0.125i")
+
+        def drawing_margin():
+            return max(15, math.ceil(target_radius()) + 2)
 
         def zoom():
-            return sketch_factor(canvas, preview_block, part_lookup,
-                                 [p for p in placements if not is_in_tray(block, p)], 1)
+            _, _, width, height = sketch_extent(
+                preview_block, part_lookup, [p for p in placements if not is_in_tray(block, p)], 1)
+            margin = drawing_margin()
+            return min((max(canvas.winfo_width(), 2 * margin + 1) - 2 * margin) / width,
+                       (max(canvas.winfo_height(), 2 * margin + 1) - 2 * margin) / height)
 
         def draw(*_):
+            nonlocal targets
             canvas.delete("all")
             factor = zoom()
             draw_block_sketch(canvas, preview_block, part_lookup,
                               [p for p in placements if not is_in_tray(block, p)],
                               grid_step=grid_step, factor=factor)
+            margin = drawing_margin()
+            canvas.move("all", margin - 15, margin - 15)
+            targets = (seam_corner_targets(block, parts, placements, endpoints[0])
+                       if len(endpoints) == 1 and not selecting_existing else [])
+            radius = target_radius()
+            for x, y in targets:
+                cx, cy = margin + x / UNITS_PER_INCH * factor, margin + y / UNITS_PER_INCH * factor
+                canvas.create_oval(cx - radius, cy - radius, cx + radius, cy + radius,
+                                   outline="#005a99", width=2, tags=("seam-target",))
             for index, region in enumerate(regions):
                 points = [coord for x, y in region.exterior.coords
-                          for coord in (15 + x / UNITS_PER_INCH * factor, 15 + y / UNITS_PER_INCH * factor)]
+                          for coord in (margin + x / UNITS_PER_INCH * factor, margin + y / UNITS_PER_INCH * factor)]
                 canvas.create_polygon(*points,
                                       fill=("" if region.interiors else
                                             form.variables["PartColor"].get().lower() if index == chosen else "#fff6bd"),
@@ -1027,36 +1053,46 @@ class BlockScreenMixin:
                                       outline="#005a99", width=2, tags=("seam-region",))
             if endpoints:
                 coords = [coord for x, y in endpoints
-                          for coord in (15 + x / UNITS_PER_INCH * factor, 15 + y / UNITS_PER_INCH * factor)]
+                          for coord in (margin + x / UNITS_PER_INCH * factor, margin + y / UNITS_PER_INCH * factor)]
                 if len(endpoints) == 1:
                     canvas.create_oval(coords[0] - 4, coords[1] - 4, coords[0] + 4, coords[1] + 4,
                                        fill="red", tags=("seam-line",))
                 else:
                     canvas.create_line(*coords, fill="red", width=3, tags=("seam-line",))
             if error_text:
-                message.configure(text=error_text)
+                text = error_text
             elif chosen is not None:
                 part, _ = gap_part(regions[chosen], form.variables["PartColor"].get())
                 names = (("SideA", "SideB", "SideC") if part["Shape"] == "Custom Triangle" else
                          ("PartWidth", "PartLength", "SlantOffset")
                          if part["Shape"] in ("Parallelogram", "Rhomboid") else ("PartWidth", "PartLength"))
-                message.configure(text=f"Selected {part['Shape']}: " + " x ".join(
+                text = (f"Selected {part['Shape']}: " + " x ".join(
                     display_measurement(part[name]) for name in names) +
                     " in (rounded to millionths). Accept stages the part; Save Changes persists it.")
             else:
-                message.configure(text="Click an existing empty area." if selecting_existing else
-                                  "Click the seam endpoints." if len(endpoints) < 2 else
-                                  "Click one of the highlighted areas.")
+                text = ("Click an existing empty area." if selecting_existing else
+                        "Click on or inside a corner circle, or choose another boundary point."
+                        if len(endpoints) == 1 else "Click the first seam endpoint." if not endpoints else
+                        "Click one of the highlighted areas.")
+            if message.get("1.0", "end-1c") != text:
+                message.configure(state="normal")
+                message.delete("1.0", "end")
+                message.insert("1.0", text)
+                message.configure(state="disabled")
 
         def click(event):
             nonlocal endpoints, regions, chosen, error_text
             factor = zoom()
-            point = ((event.x - 15) / factor * UNITS_PER_INCH, (event.y - 15) / factor * UNITS_PER_INCH)
+            margin = drawing_margin()
+            point = ((event.x - margin) / factor * UNITS_PER_INCH,
+                     (event.y - margin) / factor * UNITS_PER_INCH)
             error_text = ""
             if len(endpoints) < 2 and not selecting_existing:
-                tolerance = 10 / factor * UNITS_PER_INCH
+                # Include the outer pixel of the two-pixel circle outline in its hit area.
+                tolerance = (target_radius() + 1) / factor * UNITS_PER_INCH
                 try:
-                    point = snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance)
+                    point = snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance,
+                                               corner_targets=targets if endpoints else None)
                     endpoints.append(point)
                     if len(endpoints) == 2:
                         snapped, regions = split_empty_region(block, parts, placements, *endpoints, tolerance)
@@ -1092,7 +1128,7 @@ class BlockScreenMixin:
 
         def accept():
             if chosen is None:
-                raise FieldError("Database", "Block Sketch", detail="Select an area first.")
+                raise FieldError("Choice", "Draw Seam", reason="seam_geometry", detail="Select an area first.")
             color, name = form.variables["PartColor"].get(), form.variables["PartName"].get().strip()
             if color not in colors:
                 raise FieldError("Choice", "PartColor")
