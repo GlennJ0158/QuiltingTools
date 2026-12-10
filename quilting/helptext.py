@@ -127,8 +127,7 @@ SCREEN_HELP = {
                         "The preview shows fabric colors, a temporary grid and dividing seams through the arc "
                         "center. Accept Design immediately saves the fixed pieces and placements; Cancel saves nothing."),
     "Draw Seam": ("Create a part from empty space.", "Click two boundary points of the same "
-                  "empty area to preview a seam, then click a supported triangle, rectangle, square, parallelogram "
-                  "or rhomboid to fill. Endpoints snap "
+                  "empty area to preview a seam, then click a triangular or four-sided area to fill. Endpoints snap "
                   "to nearby vertices or the snap grid and boundary. Accept Part stages the exact fixed piece. "
                   "Select Empty Area can fill an existing gap without a seam. Save Changes commits "
                   "it with other sketch edits; Cancel leaves the sketch unchanged."),
@@ -563,8 +562,8 @@ BUTTON_HELP = {
     "Save Changes": ("Save all sketch changes.", "Persist all staged positions, orientations and applique changes together."),
     "Circular Design": ("Design a circle in an empty block.", "Preview a circle or semicircle and the "
                         "surrounding curved pieces before saving them in an otherwise-empty draft block."),
-    "Draw Seam": ("Draw a seam across empty space.", "Choose two boundary points, select a triangle, "
-                  "rectangle or square and stage a fixed part."),
+    "Draw Seam": ("Draw a seam across empty space.", "Choose two boundary points, select a triangle "
+                  "or four-sided area and stage a fixed part."),
     "Reset Seam": ("Discard the preview seam.", "Choose new seam endpoints without changing the block."),
     "Select Empty Area": ("Choose an existing gap.", "Select an existing supported empty area without "
                           "drawing another seam."),

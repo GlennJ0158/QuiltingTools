@@ -102,6 +102,12 @@ class BlockTests(unittest.TestCase):
              "Rhomboid", True),
             (Polygon(((0, 0), (4_000_000, 3_000_000), (7_000_000, 7_000_000), (3_000_000, 4_000_000))),
              "Parallelogram", True),
+            (Polygon(((0, 0), (4_000_000, 0), (3_000_000, 3_000_000), (0, 3_000_000))),
+             "Trapezoid", True),
+            (Polygon(((0, 0), (4_000_000, 1_000_000), (3_000_000, 3_000_000), (0, 3_000_000))),
+             "Custom Quadrilateral", True),
+            (Polygon(((0, 0), (4_000_000, 0), (1_000_000, 1_000_000), (0, 4_000_000))),
+             "Custom Quadrilateral", True),
         )
         for area, shape, vertices in cases:
             with self.subTest(shape=shape, vertices=vertices):
@@ -109,10 +115,9 @@ class BlockTests(unittest.TestCase):
                 self.assertEqual(part["Shape"], shape)
                 self.assertEqual(part["Vertices"] is not None, bool(vertices))
                 self.assertLess(placed_shape(part, position, 1_000_000).symmetric_difference(area).area, 1)
-        for area in (Polygon(((0, 0), (4_000_000, 0), (3_000_000, 3_000_000), (0, 3_000_000))),
-                     Polygon(((0, 0), (4_000_000, 0), (4_000_001, 3_000_000), (0, 3_000_000)))):
-            with self.subTest(area=area), self.assertRaises(FieldError):
-                gap_part(area, "Red")
+        with self.assertRaises(FieldError):
+            gap_part(Polygon(((0, 0), (4_000_000, 0), (5_000_000, 2_000_000),
+                              (3_000_000, 4_000_000), (0, 3_000_000))), "Red")
 
     def test_rectangle_and_staged_move_save_atomically(self):
         block_id = self.db.add_block(block())

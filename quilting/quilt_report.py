@@ -23,7 +23,8 @@ def cutting_list_description(plan, mode):
         fields = (("PartWidth", "PartLength", "Diameter") if part["Shape"] == "Curved Corner"
                   else ("PartWidth", "PartLength", "SlantOffset")
                   if part["Shape"] in ("Parallelogram", "Rhomboid")
-                  else ("PartWidth", "PartLength") if part["Shape"] in ("Rectangle", "Square")
+                  else ("PartWidth", "PartLength")
+                  if part["Shape"] in ("Rectangle", "Square", "Trapezoid", "Custom Quadrilateral")
                   else ("SideA", "SideB", "SideC") if "Triangle" in part["Shape"]
                   else ("Diameter",))
         dimensions = tuple(Decimal(part[field]) * scale for field in fields)

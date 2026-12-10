@@ -15,6 +15,7 @@ from .backs import MAX_PANELS, MINIMUM_PART, PALETTE
 from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, PART_FIELDS, SKETCH_TRAY_GAP, circular_design, custom_triangle,
                      custom_triangle_vertices, fit_linear_polygon, gap_part, parallelogram_vertices,
                      parse_block, parse_part, placed_shape, placement_fits, rectangle_vertices, rectangular_part,
+                     quadrilateral_vertices,
                      validate_layout)
 from .block_templates import BLOCK_TEMPLATES, build_block_template
 from .block_exchange import encode_template, validate_exchange
@@ -461,7 +462,8 @@ class Database:
                     "INSERT OR IGNORE INTO Dropdown "
                     "(TableName, FieldName, ListItem, Def, Use, UserModified) "
                     "VALUES ('Block Parts', 'Shape', ?, 0, 1, 0)",
-                    (("Quarter Circle",), ("Curved Corner",), ("Custom Triangle",), ("Rhomboid",)))
+                    (("Quarter Circle",), ("Curved Corner",), ("Custom Triangle",), ("Rhomboid",),
+                     ("Trapezoid",), ("Custom Quadrilateral",)))
                 self._seed_builtin_templates()
                 self._update_fabric_filter_help()
                 self._update_fabric_group_help()
@@ -970,6 +972,16 @@ class Database:
         self.connection.execute(
             "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Draw Seam' AND FieldName='ScreenHelp' "
             "AND HoverText=? AND FullText=?", (*defaults["Draw Seam", "ScreenHelp"], *old_seam))
+        old_quadrilateral_help = (
+            "Create a part from empty space.",
+            "Click two boundary points of the same empty area to preview a seam, then click a supported triangle, "
+            "rectangle, square, parallelogram or rhomboid to fill. Endpoints snap to nearby vertices or the snap grid "
+            "and boundary. Accept Part stages the exact fixed piece. Select Empty Area can fill an existing gap "
+            "without a seam. Save Changes commits it with other sketch edits; Cancel leaves the sketch unchanged.",
+        )
+        self.connection.execute(
+            "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Draw Seam' AND FieldName='ScreenHelp' "
+            "AND HoverText=? AND FullText=?", (*defaults["Draw Seam", "ScreenHelp"], *old_quadrilateral_help))
         old_button = ("Draw a seam across empty space.",
                       "Choose two boundary points, select a triangle, rectangle or square and stage a fixed part.")
         self.connection.execute(
@@ -1982,13 +1994,16 @@ class Database:
             grouped = {}
             for placement in (p for p in source_placements if p["BlockPartID"] == part["ID"]):
                 if part["Shape"] == "Custom Triangle" or (
-                        part["Shape"] in ("Rectangle", "Square", "Parallelogram", "Rhomboid")
+                        part["Shape"] in ("Rectangle", "Square", "Parallelogram", "Rhomboid", "Trapezoid",
+                                          "Custom Quadrilateral")
                         and part.get("Vertices") is not None):
                     builder = custom_triangle if part["Shape"] == "Custom Triangle" else gap_part
                     if uniform:
                         numerator, denominator = clean["FinishedWidth"], source["FinishedWidth"]
                         vertices = (custom_triangle_vertices(part) if part["Shape"] == "Custom Triangle"
                                     else parallelogram_vertices(part) if part["Shape"] in ("Parallelogram", "Rhomboid")
+                                    else quadrilateral_vertices(part)
+                                    if part["Shape"] in ("Trapezoid", "Custom Quadrilateral")
                                     else rectangle_vertices(part))
                         if any(coordinate * numerator % denominator for point in vertices for coordinate in point):
                             raise FieldError("Database", "QuiltBlock", detail=(
@@ -2205,7 +2220,8 @@ class Database:
             self._block_draft(block_id, revision)
             existing = (next((part for part in self.block_parts(block_id) if part["ID"] == part_id), None)
                         if part_id is not None else None)
-            if (existing and existing["Shape"] in ("Rectangle", "Square", "Parallelogram", "Rhomboid")
+            if (existing and existing["Shape"] in ("Rectangle", "Square", "Parallelogram", "Rhomboid", "Trapezoid",
+                                                  "Custom Quadrilateral")
                     and existing["Vertices"] is not None
                     and clean["Shape"] != existing["Shape"]):
                 raise FieldError("Database", "BlockPart", detail=(
@@ -2217,8 +2233,10 @@ class Database:
                 if any(clean[name] != existing[name] for name in ("SideA", "SideB", "SideC")):
                     raise FieldError("Database", "BlockPart", detail=(
                         "The side lengths of a seam triangle cannot be edited; create a new seam instead."))
+            if clean["Shape"] in ("Trapezoid", "Custom Quadrilateral") and not retained_vertices:
+                raise FieldError("Database", "BlockPart", detail="Create this part using Draw Seam.")
             if retained_vertices and clean["Shape"] in (
-                    "Rectangle", "Square", "Parallelogram", "Rhomboid") and any(
+                    "Rectangle", "Square", "Parallelogram", "Rhomboid", "Trapezoid", "Custom Quadrilateral") and any(
                     clean[name] != existing[name] for name in ("PartWidth", "PartLength", "SlantOffset")):
                 raise FieldError("Database", "BlockPart", detail=(
                     "The dimensions of this seam part cannot be edited; create a new seam instead."))
@@ -2335,7 +2353,7 @@ class Database:
             for part, position in new_parts:
                 if (type(part.get("ID")) is not int or part["ID"] >= 0 or part["ID"] in ids
                         or part.get("Shape") not in ("Custom Triangle", "Rectangle", "Square",
-                                                     "Parallelogram", "Rhomboid")
+                                                     "Parallelogram", "Rhomboid", "Trapezoid", "Custom Quadrilateral")
                         or type(part.get("Applique")) is not bool
                         or part.get("NumberInBlock") != 1 or type(position.get("ID")) is not int
                         or position["ID"] >= 0 or position.get("BlockPartID") != part["ID"]
@@ -2346,6 +2364,8 @@ class Database:
                     raise FieldError("Choice", "BlockPartPlacement")
                 if part["Shape"] == "Custom Triangle":
                     custom_triangle_vertices(part)
+                elif part["Shape"] in ("Trapezoid", "Custom Quadrilateral"):
+                    quadrilateral_vertices(part)
                 elif part.get("Vertices") is not None:
                     (parallelogram_vertices(part) if part["Shape"] in ("Parallelogram", "Rhomboid")
                      else rectangle_vertices(part))

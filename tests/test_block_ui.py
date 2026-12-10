@@ -280,6 +280,33 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(self.db.block_parts(block_id)[0]["PartName"], "Slanted patch")
         self.errors.assert_not_called()
 
+    def test_select_and_save_trapezoid_gap(self):
+        block_id = self.db.add_block(block())
+        triangle, position = gap_part(Polygon(((0, 0), (4_000_000, 0), (0, 10_000_000))), "Red")
+        triangle["ID"] = -1
+        position.update(ID=-1, BlockPartID=-1)
+        self.db.save_block_placements(block_id, 1, [], {}, [(triangle, position)])
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        self.click(dialog, "Select Empty Area")
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round(left + (right-left)*.7),
+                              y=round(top + (bottom-top)*.5), when="now")
+        self.assertTrue(any("Selected Trapezoid" in w.cget("text") for w in descendants(dialog)
+                            if isinstance(w, ttk.Label)))
+        self.click(dialog, "Accept Part")
+        self.click(sketch, "Save Changes")
+        saved = self.db.block_parts(block_id)[-1]
+        self.assertEqual(saved["Shape"], "Trapezoid")
+        self.assertIsNotNone(saved["Vertices"])
+        self.errors.assert_not_called()
+
     def test_circular_design_preview_drag_cancel_and_accept(self):
         block_id = self.db.add_block(block(FinishedWidth="10", FinishedLength="12"))
         self.app.refresh_blocks(block_id)

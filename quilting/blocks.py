@@ -13,7 +13,8 @@ from shapely.ops import nearest_points, split, unary_union
 from .model import (COLOR_VALUES, MAX_INCHES, Field, FieldError, UNITS_PER_INCH, display_measurement,
                     measurement, validate_fields)
 
-SHAPES = ("Rectangle", "Square", "Parallelogram", "Rhomboid", "Right Triangle", "Isosceles Triangle", "Equilateral Triangle",
+SHAPES = ("Rectangle", "Square", "Parallelogram", "Rhomboid", "Trapezoid", "Custom Quadrilateral",
+          "Right Triangle", "Isosceles Triangle", "Equilateral Triangle",
           "Circle", "Semicircle", "Quarter Circle", "Curved Corner", "Custom Triangle")
 COLORS = ("Red", "Yellow", "Blue", "Green", "Orange", "Purple", "Black", "White", "Gray")
 BLOCK_FIELDS = (
@@ -91,7 +92,7 @@ def parse_part(values, choices=None):
     shape = clean["Shape"]
     required = (("PartWidth", "PartLength", "Diameter") if shape == "Curved Corner"
                 else ("PartWidth", "PartLength", "SlantOffset") if shape in ("Parallelogram", "Rhomboid")
-                else ("PartWidth", "PartLength") if shape in ("Rectangle", "Square")
+                else ("PartWidth", "PartLength") if shape in ("Rectangle", "Square", "Trapezoid", "Custom Quadrilateral")
                 else ("SideA", "SideB", "SideC") if "Triangle" in shape else ("Diameter",))
     for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter", "SlantOffset"):
         if name in required:
@@ -143,7 +144,9 @@ def part_from_bounding_box(values):
               measurement(height_text, "BoundingHeight"))
     dimensions = {name: "" for name in ("PartWidth", "PartLength", "SideA", "SideB", "SideC", "Diameter",
                                          "SlantOffset")}
-    if shape in ("Rectangle", "Square"):
+    if shape in ("Rectangle", "Square", "Trapezoid", "Custom Quadrilateral"):
+        if shape in ("Trapezoid", "Custom Quadrilateral"):
+            raise FieldError("Choice", "Shape")
         if shape == "Square" and width != height:
             raise FieldError("Choice", "BoundingHeight")
         dimensions.update(PartWidth=display_measurement(width), PartLength=display_measurement(height))
@@ -191,6 +194,8 @@ def finished_shape(part, scale=1):
     """Triangle a is the horizontal base; b and c meet its left and right ends."""
     shape = part["Shape"]
     unit = scale / UNITS_PER_INCH
+    if shape in ("Trapezoid", "Custom Quadrilateral"):
+        return Polygon([(x * unit, y * unit) for x, y in quadrilateral_vertices(part)])
     if shape in ("Rectangle", "Square"):
         if part.get("Vertices") is not None:
             return Polygon([(x * unit, y * unit) for x, y in rectangle_vertices(part)])
@@ -373,6 +378,53 @@ def parallelogram_part(region, color, name="Seam part"):
     return part, {"X": left, "Y": top, "Rotation": 0, "Mirrored": False, "Instance": 1}
 
 
+def quadrilateral_vertices(part):
+    try:
+        vertices = json.loads(part["Vertices"])
+    except (KeyError, TypeError, json.JSONDecodeError) as error:
+        raise FieldError("Database", "BlockPart", detail="Quadrilateral vertices are missing or invalid.") from error
+    if (not isinstance(vertices, list) or len(vertices) != 4 or
+            any(not isinstance(point, list) or len(point) != 2 or
+                any(type(value) is not int or not 0 <= value <= MAX_INCHES * UNITS_PER_INCH
+                    for value in point) for point in vertices)):
+        raise FieldError("Database", "BlockPart", detail="Quadrilateral vertices are invalid.")
+    if min(x for x, _ in vertices) != 0 or min(y for _, y in vertices) != 0:
+        raise FieldError("Database", "BlockPart", detail="Quadrilateral vertices must have a zero-based origin.")
+    polygon = Polygon(vertices)
+    edges = [(vertices[(i + 1) % 4][0] - vertices[i][0],
+              vertices[(i + 1) % 4][1] - vertices[i][1]) for i in range(4)]
+    parallel = [edges[i][0] * edges[i + 2][1] == edges[i][1] * edges[i + 2][0] for i in (0, 1)]
+    if (not polygon.is_valid or polygon.area <= 0 or any(x == y == 0 for x, y in edges)
+            or any(edges[i][0] * edges[(i + 1) % 4][1] == edges[i][1] * edges[(i + 1) % 4][0]
+                   for i in range(4))):
+        raise FieldError("Database", "BlockPart", detail="The selected area is not a valid quadrilateral.")
+    trapezoid = polygon.equals(polygon.convex_hull) and sum(parallel) == 1
+    if (part["Shape"] == "Trapezoid") != trapezoid:
+        raise FieldError("Database", "BlockPart", detail="Quadrilateral shape does not match its vertices.")
+    if (part["PartWidth"] != max(x for x, _ in vertices)
+            or part["PartLength"] != max(y for _, y in vertices)):
+        raise FieldError("Database", "BlockPart", detail="Quadrilateral dimensions do not match its vertices.")
+    return vertices
+
+
+def quadrilateral_part(region, color, name="Seam part"):
+    vertices = region_vertices(region, 4)
+    left, top = min(x for x, _ in vertices), min(y for _, y in vertices)
+    normalized = [[x - left, y - top] for x, y in vertices]
+    values = {field.name: "" for field in PART_FIELDS}
+    edges = [(normalized[(i + 1) % 4][0] - normalized[i][0],
+              normalized[(i + 1) % 4][1] - normalized[i][1]) for i in range(4)]
+    parallel = sum(edges[i][0] * edges[i + 2][1] == edges[i][1] * edges[i + 2][0] for i in (0, 1))
+    shape = "Trapezoid" if parallel == 1 and region.equals(region.convex_hull) else "Custom Quadrilateral"
+    values.update(PartName=name, PartColor=color, Shape=shape, NumberInBlock="1", Applique="No",
+                  PartWidth=display_measurement(max(x for x, _ in normalized)),
+                  PartLength=display_measurement(max(y for _, y in normalized)))
+    part = parse_part(values, {"PartColor": (color,)})
+    part["Vertices"] = json.dumps(normalized, separators=(",", ":"))
+    quadrilateral_vertices(part)
+    return part, {"X": left, "Y": top, "Rotation": 0, "Mirrored": False, "Instance": 1}
+
+
 def gap_part(region, color, name="Seam part"):
     vertices = region_vertices(region)
     if len(vertices) == 3:
@@ -381,9 +433,12 @@ def gap_part(region, color, name="Seam part"):
         try:
             return rectangular_part(region, color, name)
         except FieldError:
-            return parallelogram_part(region, color, name)
+            try:
+                return parallelogram_part(region, color, name)
+            except FieldError:
+                return quadrilateral_part(region, color, name)
     raise FieldError("Database", "Block Sketch", detail=(
-        "Select a triangle, rectangle, square, parallelogram, or rhomboid."))
+        "Select a triangle or four-sided area."))
 
 
 def placed_shape(part, placement, scale=1):

@@ -342,6 +342,10 @@ Draw Seam also recognizes parallelograms and rhomboids in selected empty areas.
 Their exact vertices are retained; rhomboids have unequal adjacent sides, and
 their displayed base, height and slant offset are rounded to the nearest
 millionth and read-only.
+Trapezoids are created in Draw Seam from a gap with exactly one pair of parallel
+sides. Their exact vertices are retained; the displayed width and length are the
+unrotated bounding dimensions and cannot be edited. Other four-sided gaps can
+be created as Custom Quadrilateral parts with the same vertex-based representation.
 
 **Sketch** shows every part instance using finished dimensions; choose an instance
 and edit its unscaled position from the top left of the block, rotation in whole
@@ -422,13 +426,13 @@ On a draft sketch, **Draw Seam** opens a preview of the current working layout,
 including unsaved placement changes. Click two points on the boundary of the
 same empty area; the seam cannot cross existing parts. Endpoints snap to nearby
 part or block vertices, otherwise to the selected snap grid and nearest
-boundary. Select a triangular, rectangular, square, parallelogram or rhomboid
-side of the seam, enter its name and color, and choose **Accept Part**.
+boundary. Select a triangular or four-sided area, enter its name and color, and
+choose **Accept Part**.
 Alternatively, **Select Empty Area**
 fills a supported gap without another seam. **Reset Seam** starts over, and
 **Cancel** changes nothing. The new part and other sketch edits remain staged
 until **Save Changes**; **Revert Part** removes a newly staged part.
-Only straight-sided triangles, rectangles, squares, parallelograms and rhomboids
+Only straight-sided triangles and four-sided shapes
 with vertices representable to a millionth of an inch can be accepted. A seam is
 a preview boundary, not a separately saved object.
 
@@ -443,12 +447,12 @@ Existing parts are never replaced. Diameter must have a half expressible to
 one millionth of an inch.
 
 Width and length may scale independently for straight-sided parts when every
-transformed piece is still a supported square, rectangle, parallelogram, rhomboid,
+transformed piece is still a supported square, rectangle, parallelogram, rhomboid, quadrilateral,
 right triangle or isosceles triangle. A square may become a rectangle, parallelogram
 or rhomboid.
 Custom triangles retain their vertices through resizing when the transformed
 vertices can be represented to a millionth of an inch. The same applies to
-vertex-based rectangles, squares, parallelograms and rhomboids. A resized
+vertex-based rectangles, squares, parallelograms, rhomboids and quadrilaterals. A resized
 quadrilateral is reclassified from its new geometry. Nonrepresentable vertices
 are rejected without creating a block. Templates
 containing circular shapes or curved corners require a single proportional scale factor;
@@ -461,10 +465,10 @@ file; existing files are never replaced. The UTF-8 JSON exchange
 format uses inches and carries the name, description, dimensions, scale, seam
 allowance, part definitions including the Applique setting, placements, colors,
 value limits, rule mode and fabric groups; database IDs and inventory are not included. **Import Block**
-accepts version 2 through 7 files or an assembled SVG of up to 5 MiB. Exports
-use version 7 for rhomboids or vertex-backed parallelograms, version 6 for
+accepts version 2 through 8 files or an assembled SVG of up to 5 MiB. Exports
+use version 8 for trapezoids and custom quadrilaterals, version 7 for rhomboids or vertex-backed parallelograms, version 6 for
 vertex-based rectangles and squares, version 5 for custom triangles, and otherwise
-version 4; older releases cannot open version 7 files.
+version 4; older releases cannot open version 8 files.
 Import shows a sketch and
 the dimensions, parts, colors, placements, and groups for review before
 creating an independent draft. Choose a unique template name; colors must exist
