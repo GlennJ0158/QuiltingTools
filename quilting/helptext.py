@@ -97,8 +97,9 @@ SCREEN_HELP = {
                     "finished dimensions, color, applique setting and number per block. Applique parts "
                     "are layered above and must be fully supported by base parts. Triangle a is the horizontal base; "
                     "b and c meet its left and right ends. Circles and semicircles use diameter. "
-                    "Parallelograms use base width, perpendicular height and a positive horizontal slant offset; "
-                    "use Square or Rectangle for zero offset. Mirror reverses the slant. "
+                    "Parallelograms and rhomboids use base width, perpendicular height and a positive horizontal "
+                    "slant offset; rhomboids have unequal adjacent sides. Use Square or Rectangle for zero offset. "
+                    "Mirror reverses the slant. "
                     "The list rounds sizes up to 1/8 inch for display only. Fabric Rules edits "
                     "the block's placement grouping. Optional Bounding Box entry calculates triangle "
                     "sides or diameter from finished, unscaled width and height before rotation, without "
@@ -126,7 +127,8 @@ SCREEN_HELP = {
                         "The preview shows fabric colors, a temporary grid and dividing seams through the arc "
                         "center. Accept Design immediately saves the fixed pieces and placements; Cancel saves nothing."),
     "Draw Seam": ("Create a part from empty space.", "Click two boundary points of the same "
-                  "empty area to preview a seam, then click a triangle, rectangle or square to fill. Endpoints snap "
+                  "empty area to preview a seam, then click a supported triangle, rectangle, square, parallelogram "
+                  "or rhomboid to fill. Endpoints snap "
                   "to nearby vertices or the snap grid and boundary. Accept Part stages the exact fixed piece. "
                   "Select Empty Area can fill an existing gap without a seam. Save Changes commits "
                   "it with other sketch edits; Cancel leaves the sketch unchanged."),

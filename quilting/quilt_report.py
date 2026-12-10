@@ -21,7 +21,8 @@ def cutting_list_description(plan, mode):
         block, part = parts[item["part_id"]]
         scale = Decimal(block["Scale"]) / 100
         fields = (("PartWidth", "PartLength", "Diameter") if part["Shape"] == "Curved Corner"
-                  else ("PartWidth", "PartLength", "SlantOffset") if part["Shape"] == "Parallelogram"
+                  else ("PartWidth", "PartLength", "SlantOffset")
+                  if part["Shape"] in ("Parallelogram", "Rhomboid")
                   else ("PartWidth", "PartLength") if part["Shape"] in ("Rectangle", "Square")
                   else ("SideA", "SideB", "SideC") if "Triangle" in part["Shape"]
                   else ("Diameter",))
@@ -67,7 +68,7 @@ def cutting_list_description(plan, mode):
         labels = {"PartWidth": "width", "PartLength": "length",
                   "SideA": "a", "SideB": "b", "SideC": "c", "Diameter": "diameter",
                   "SlantOffset": "slant offset"}
-        if part["Shape"] == "Parallelogram":
+        if part["Shape"] in ("Parallelogram", "Rhomboid"):
             labels.update(PartWidth="base", PartLength="height")
         finished = ", ".join(f"{labels[field]} {_measurement(value)}"
                              for field, value in zip(group["fields"], group["dimensions"]))

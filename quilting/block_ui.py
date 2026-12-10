@@ -480,19 +480,20 @@ class BlockScreenMixin:
                 saved = (next((p for p in self.db.block_parts(block_id)
                                if p["ID"] == int(selected_rows[0])), None) if selected_rows else None)
                 vertex_part = bool(saved and saved["Shape"] == shape and saved.get("Vertices") is not None)
-                form.widgets["Shape"].configure(state="disabled" if vertex_part and
-                                                shape in ("Rectangle", "Square") else "readonly")
+                form.widgets["Shape"].configure(state="disabled" if vertex_part else "readonly")
                 form.widgets["DimensionEntry"].configure(state="disabled" if vertex_part else "readonly")
                 needed = (("PartWidth", "PartLength", "Diameter") if shape == "Curved Corner" else
-                          ("PartWidth", "PartLength", "SlantOffset") if shape == "Parallelogram" else
+                          ("PartWidth", "PartLength", "SlantOffset") if shape in ("Parallelogram", "Rhomboid") else
                           ("PartWidth", "PartLength") if shape in ("Rectangle", "Square") else
                           ("SideA", "SideB", "SideC") if "Triangle" in shape else
                           ("Diameter",) if shape in ("Circle", "Semicircle", "Quarter Circle") else ())
-                form.labels["PartWidth"].configure(text="Base Width" if shape == "Parallelogram" else "Part Width")
-                form.labels["PartLength"].configure(text="Height" if shape == "Parallelogram" else "Part Length")
+                form.labels["PartWidth"].configure(
+                    text="Base Width" if shape in ("Parallelogram", "Rhomboid") else "Part Width")
+                form.labels["PartLength"].configure(
+                    text="Height" if shape in ("Parallelogram", "Rhomboid") else "Part Length")
                 for name in PART_MEASUREMENTS:
                     form.widgets[name].configure(state="normal" if bounding and
-                                                 ((shape == "Parallelogram" and name == "SlantOffset") or
+                                                 ((shape in ("Parallelogram", "Rhomboid") and name == "SlantOffset") or
                                                   (shape == "Curved Corner" and name == "Diameter")) else
                                                  "readonly" if vertex_part and name in needed else
                                                  "readonly" if bounding and name in needed else
@@ -517,7 +518,7 @@ class BlockScreenMixin:
                             values = form.values()
                         values = part_from_bounding_box(values)
                         for name in PART_MEASUREMENTS:
-                            if not ((name == "SlantOffset" and shape == "Parallelogram") or
+                            if not ((name == "SlantOffset" and shape in ("Parallelogram", "Rhomboid")) or
                                     (name == "Diameter" and shape == "Curved Corner")):
                                 form.variables[name].set(values[name])
                     part = {**values, **{name: measurement(values[name], name) for name in needed}}
@@ -542,7 +543,7 @@ class BlockScreenMixin:
                     previous_mode = mode
                     if bounding:
                         for name in PART_MEASUREMENTS:
-                            if not ((name == "SlantOffset" and shape == "Parallelogram") or
+                            if not ((name == "SlantOffset" and shape in ("Parallelogram", "Rhomboid")) or
                                     (name == "Diameter" and shape == "Curved Corner")):
                                 form.variables[name].set("")
                         if shape == "Equilateral Triangle":
@@ -638,7 +639,8 @@ class BlockScreenMixin:
                 raise FieldError("Choice", "DimensionEntry")
             values = {field.name: values[field.name] for field in PART_FIELDS}
             needed = (("PartWidth", "PartLength", "Diameter") if values["Shape"] == "Curved Corner" else
-                      ("PartWidth", "PartLength", "SlantOffset") if values["Shape"] == "Parallelogram" else
+                      ("PartWidth", "PartLength", "SlantOffset")
+                      if values["Shape"] in ("Parallelogram", "Rhomboid") else
                       ("PartWidth", "PartLength") if values["Shape"] in ("Rectangle", "Square") else
                       ("SideA", "SideB", "SideC") if "Triangle" in values["Shape"] else ("Diameter",))
             for name in PART_MEASUREMENTS:
@@ -943,7 +945,8 @@ class BlockScreenMixin:
         window = self.dialog("Draw Seam", "Draw Seam")
         window.geometry(f"{min(950, window.winfo_screenwidth())}x{min(760, window.winfo_screenheight())}")
         ttk.Label(window, text="Click two boundary points to draw a seam across one empty area. "
-                  "Then select a triangle, rectangle, or square to fill.", wraplength=850, padding=8).pack(anchor="w")
+                  "Then select a supported triangle, rectangle, square, parallelogram, or rhomboid to fill.",
+                  wraplength=850, padding=8).pack(anchor="w")
         form = Form(window, (Field("PartName", required=True, default="Seam part"),
                              Field("PartColor", "choice", choices=tuple(colors), default=colors[0])), columns=2)
         form.pack(fill="x")
@@ -990,7 +993,9 @@ class BlockScreenMixin:
                 message.configure(text=error_text)
             elif chosen is not None:
                 part, _ = gap_part(regions[chosen], form.variables["PartColor"].get())
-                names = ("SideA", "SideB", "SideC") if part["Shape"] == "Custom Triangle" else ("PartWidth", "PartLength")
+                names = (("SideA", "SideB", "SideC") if part["Shape"] == "Custom Triangle" else
+                         ("PartWidth", "PartLength", "SlantOffset")
+                         if part["Shape"] in ("Parallelogram", "Rhomboid") else ("PartWidth", "PartLength"))
                 message.configure(text=f"Selected {part['Shape']}: " + " x ".join(
                     display_measurement(part[name]) for name in names) +
                     " in (rounded to millionths). Accept stages the part; Save Changes persists it.")

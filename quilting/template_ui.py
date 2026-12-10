@@ -218,7 +218,7 @@ class TemplateScreenMixin:
             listing.column(column, width=80, anchor="w")
         for placement in parsed["placements"]:
             part = parts[placement["BlockPartID"]]
-            if part["Shape"] == "Parallelogram":
+            if part["Shape"] in ("Parallelogram", "Rhomboid"):
                 sizes = "base / height / offset: " + " / ".join(
                     display_measurement(part[name]) for name in ("PartWidth", "PartLength", "SlantOffset"))
             else:

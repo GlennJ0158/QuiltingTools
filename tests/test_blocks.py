@@ -98,6 +98,10 @@ class BlockTests(unittest.TestCase):
                       (0, 4_000_000))), "Square", True),
             (Polygon(((6_000_000, 0), (10_000_000, 3_000_000), (4_000_000, 11_000_000),
                       (0, 8_000_000))), "Rectangle", True),
+            (Polygon(((0, 0), (4_000_000, 0), (7_000_000, 4_000_000), (3_000_000, 4_000_000))),
+             "Rhomboid", True),
+            (Polygon(((0, 0), (4_000_000, 3_000_000), (7_000_000, 7_000_000), (3_000_000, 4_000_000))),
+             "Parallelogram", True),
         )
         for area, shape, vertices in cases:
             with self.subTest(shape=shape, vertices=vertices):
@@ -280,8 +284,17 @@ class BlockTests(unittest.TestCase):
                 position = {"X": 4_000_000, "Y": 4_000_000, "Rotation": rotation, "Mirrored": mirror}
                 shape = placed_shape(parsed, position)
                 recovered, recovered_position = fit_linear_polygon(shape, parsed, position)
-                self.assertEqual(recovered["Shape"], "Parallelogram")
+                self.assertEqual(recovered["Shape"], "Rhomboid")
                 self.assertLess(shape.symmetric_difference(placed_shape(recovered, recovered_position)).area, 1e-5)
+
+    def test_vertex_backed_rhomboid_fit_keeps_millionth_inch_position(self):
+        source = part(PartWidth="4", PartLength="3", NumberInBlock="1")
+        target = Polygon(((2, 1), (6, 2), (7, 5), (3, 4)))
+        recovered, position = fit_linear_polygon(target, source)
+        self.assertEqual(recovered["Shape"], "Rhomboid")
+        self.assertIsNotNone(recovered["Vertices"])
+        self.assertEqual((position["X"], position["Y"]), (2_000_000, 1_000_000))
+        self.assertLess(target.symmetric_difference(placed_shape(recovered, position)).area, 1e-5)
 
     def test_version_20_upgrade_preserves_parts_and_adds_parallelogram(self):
         block_id = self.db.add_block(block())
@@ -300,6 +313,7 @@ class BlockTests(unittest.TestCase):
         self.assertTrue(self.db.upgrade_backup.exists())
         self.assertEqual(self.db.block_parts(block_id), original)
         self.assertIn("Parallelogram", self.db.dropdown_choices("Shape", "Block Parts"))
+        self.assertIn("Rhomboid", self.db.dropdown_choices("Shape", "Block Parts"))
 
     def test_bounding_box_calculates_dimensions_and_retains_precision(self):
         cases = (
