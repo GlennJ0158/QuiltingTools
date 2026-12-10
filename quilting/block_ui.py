@@ -14,8 +14,8 @@ from shapely.geometry import Point
 from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_TRAY_GAP,
     align_placement, automatic_grid_step, circular_design, cutting_shape, empty_regions, equilateral_height,
-    finished_shape, gap_part, part_from_bounding_box, placed_shape, placement_fits, split_empty_region,
-    validate_layout,
+    finished_shape, gap_part, part_from_bounding_box, placed_shape, placement_fits, snap_seam_endpoint,
+    split_empty_region, validate_layout,
 )
 from .model import (
     Field, FieldError, UNITS_PER_INCH, caption, display_fractional_measurement, display_measurement,
@@ -1012,26 +1012,18 @@ class BlockScreenMixin:
             point = ((event.x - 15) / factor * UNITS_PER_INCH, (event.y - 15) / factor * UNITS_PER_INCH)
             error_text = ""
             if len(endpoints) < 2 and not selecting_existing:
-                candidates = [(0, 0), (block["FinishedWidth"], 0),
-                              (0, block["FinishedLength"]), (block["FinishedWidth"], block["FinishedLength"])]
-                for position in placements:
-                    if not is_in_tray(block, position):
-                        candidates.extend(placed_shape(part_lookup[position["BlockPartID"]], position,
-                                                       UNITS_PER_INCH).exterior.coords[:-1])
-                nearest = min(candidates, key=lambda value: math.dist(point, value))
                 tolerance = 10 / factor * UNITS_PER_INCH
-                if math.dist(point, nearest) <= tolerance:
-                    point = nearest
-                else:
-                    point = tuple(round(value / grid_step) * grid_step for value in point)
-                endpoints.append(point)
-                if len(endpoints) == 2:
-                    try:
+                try:
+                    point = snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance)
+                    endpoints.append(point)
+                    if len(endpoints) == 2:
                         snapped, regions = split_empty_region(block, parts, placements, *endpoints, tolerance)
                         endpoints = list(snapped)
-                    except FieldError as error:
-                        endpoints, regions = [], []
-                        error_text = self.db.error_message(error)
+                except FieldError as error:
+                    if len(endpoints) == 2:
+                        endpoints = endpoints[:1]
+                    regions, chosen = [], None
+                    error_text = self.db.error_message(error)
             else:
                 selected = next((index for index, region in enumerate(regions)
                                  if region.covers(Point(point))), None)
