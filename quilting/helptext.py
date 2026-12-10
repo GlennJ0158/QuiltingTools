@@ -786,7 +786,7 @@ SCREEN_BUTTONS = {
     "Block Sketch": ("Full Screen", "Partial Screen", "Return to Tray", "Revert Part",
                      "Circular Design", "Draw Seam", "Save Changes", "Print Sketch", "Close"),
     "Circular Design": ("Center", "Bottom Center", "Accept Design", "Cancel"),
-    "Draw Seam": ("Reset Seam", "Select Empty Area", "Accept Part", "Cancel"),
+    "Draw Seam": ("Full Screen", "Partial Screen", "Reset Seam", "Select Empty Area", "Accept Part", "Cancel"),
     "Fabric Rules": ("Apply Group", "Save Selection and Return", "Cancel"),
     "Compare Block Sketches": ("Close",),
     "QuiltBlock Filter": ("Apply", "Clear Fields", "Cancel"),
