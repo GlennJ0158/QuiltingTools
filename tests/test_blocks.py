@@ -10,7 +10,7 @@ from shapely.ops import unary_union
 from quilting.blocks import (
     SKETCH_GRID_STEP, align_placement, automatic_grid_step, circular_design, custom_triangle, cutting_shape, finished_shape, fit_linear_polygon,
     parse_part, part_bounding_box,
-    gap_part, part_from_bounding_box, placed_shape, seam_corner_targets, snap_seam_endpoint,
+    empty_regions, gap_part, part_from_bounding_box, placed_shape, seam_corner_targets, snap_seam_endpoint,
     split_empty_region, triangle_vertices, validate_layout,
 )
 from quilting.block_templates import BLOCK_TEMPLATES
@@ -128,8 +128,76 @@ class BlockTests(unittest.TestCase):
         part, position = custom_triangle(area, "Red")
         self.assertEqual(placed_shape(part, position, 1_000_000).symmetric_difference(area).area, 0)
         self.assertEqual(len({part["SideA"], part["SideB"], part["SideC"]}), 3)
-        with self.assertRaises(FieldError):
-            custom_triangle(Polygon(((0, 0), (5_000_000.4, 0), (0, 3_000_000))), "Red")
+        fractional = Polygon(((0, 0), (5_000_000.4, 0), (0, 3_000_000)))
+        rounded, position = custom_triangle(fractional, "Red")
+        self.assertEqual(placed_shape(rounded, position, 1_000_000).bounds, (0, 0, 5_000_000, 3_000_000))
+        with self.assertRaises(FieldError) as error:
+            custom_triangle(Polygon(((0, 0), (0.4, 0), (0, 0.4))), "Red")
+        self.assertIn("too small or irregular", error.exception.details["detail"])
+
+    def test_fractional_corner_seam_survives_save_reopen_and_later_seam(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(
+            Shape="Right Triangle", PartWidth="", PartLength="", SideA="4", SideB="4",
+            SideC="5.656854", NumberInBlock="1"))
+        current = self.db.get_block(block_id)
+        parts, positions = self.db.block_parts(block_id), self.db.block_placements(block_id)
+        corner = list(placed_shape(parts[0], positions[0], 1_000_000).exterior.coords)[2]
+        _, regions = split_empty_region(current, parts, positions, corner, (10_000_000, 10_000_000), 1000)
+        first, position = gap_part(regions[0], "Red")
+        first["ID"] = -1
+        position.update(ID=-1, BlockPartID=-1)
+        self.db.save_block_placements(block_id, 2, [], {}, [(first, position)])
+        self.db.close()
+        self.db = Database(self.path)
+        current = self.db.get_block(block_id)
+        parts, positions = self.db.block_parts(block_id), self.db.block_placements(block_id)
+        self.assertNotIn((10_000_000, 10_000_000),
+                         seam_corner_targets(current, parts, positions, corner))
+        _, later = split_empty_region(current, parts, positions, (4_000_000, 0),
+                                      (10_000_000, 10_000_000), 0.001)
+        pending = []
+        for index, region in enumerate(later, 1):
+            new_part, new_position = gap_part(region, "Red")
+            new_part["ID"] = -index
+            new_position.update(ID=-index, BlockPartID=-index)
+            pending.append((new_part, new_position))
+        self.db.save_block_placements(block_id, 3, [], {}, pending)
+        parts, positions = self.db.block_parts(block_id), self.db.block_placements(block_id)
+        self.assertEqual(validate_layout(self.db.get_block(block_id), parts, positions), [])
+        self.assertEqual(empty_regions(current, parts, positions), [])
+
+    def test_fractional_corner_other_area_can_be_saved_and_completed(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(
+            Shape="Right Triangle", PartWidth="", PartLength="", SideA="4", SideB="4",
+            SideC="5.656854", NumberInBlock="1"))
+        current = self.db.get_block(block_id)
+        parts, positions = self.db.block_parts(block_id), self.db.block_placements(block_id)
+        corner = list(placed_shape(parts[0], positions[0], 1_000_000).exterior.coords)[2]
+        _, regions = split_empty_region(current, parts, positions, corner, (10_000_000, 10_000_000), 1000)
+        new_part, position = gap_part(regions[1], "Red")
+        new_part["ID"] = -1
+        position.update(ID=-1, BlockPartID=-1)
+        self.db.save_block_placements(block_id, 2, [], {}, [(new_part, position)])
+        parts, positions = self.db.block_parts(block_id), self.db.block_placements(block_id)
+        remaining = empty_regions(current, parts, positions)
+        self.assertEqual(len(remaining), 1)
+        new_part, position = gap_part(remaining[0], "Red")
+        new_part["ID"] = -1
+        position.update(ID=-1, BlockPartID=-1)
+        self.db.save_block_placements(block_id, 3, [], {}, [(new_part, position)])
+        self.assertEqual(validate_layout(current, self.db.block_parts(block_id),
+                                         self.db.block_placements(block_id)), [])
+
+    def test_narrow_representable_empty_region_is_not_discarded(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(
+            PartWidth="9.999998", PartLength="10", NumberInBlock="1"))
+        regions = empty_regions(self.db.get_block(block_id), self.db.block_parts(block_id),
+                                self.db.block_placements(block_id))
+        self.assertEqual(len(regions), 1)
+        self.assertEqual(regions[0].bounds, (9_999_998, 0, 10_000_000, 10_000_000))
 
     def test_gap_filling_recognizes_exact_rectangles_and_squares(self):
         cases = (

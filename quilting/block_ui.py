@@ -1020,6 +1020,18 @@ class BlockScreenMixin:
         def drawing_margin():
             return max(15, math.ceil(target_radius()) + 2)
 
+        def part_for_region(region, color, name="Seam part"):
+            part, position = gap_part(region, color, name)
+            part_id = min([0, *(item["ID"] for item in parts)]) - 1
+            placement_id = min([0, *(item["ID"] for item in placements)]) - 1
+            candidate = {**position, "ID": placement_id, "BlockPartID": part_id}
+            if not placement_fits(block, [*parts, {**part, "ID": part_id}],
+                                  [*placements, candidate], candidate):
+                raise FieldError("Choice", "Draw Seam", reason="seam_geometry", detail=(
+                    "This area cannot be saved without overlapping another part or extending "
+                    "outside the block. Try a different seam or select another area."))
+            return part, position
+
         def zoom():
             _, _, width, height = sketch_extent(
                 preview_block, part_lookup, [p for p in placements if not is_in_tray(block, p)], 1)
@@ -1068,7 +1080,7 @@ class BlockScreenMixin:
                          if part["Shape"] in ("Parallelogram", "Rhomboid") else ("PartWidth", "PartLength"))
                 text = (f"Selected {part['Shape']}: " + " x ".join(
                     display_measurement(part[name]) for name in names) +
-                    " in (rounded to millionths). Accept stages the part; Save Changes persists it.")
+                    " in. Accept stages the part; Save Changes persists it.")
             else:
                 text = ("Click an existing empty area." if selecting_existing else
                         "Click on or inside a corner circle, or choose another boundary point."
@@ -1107,7 +1119,7 @@ class BlockScreenMixin:
                                  if region.covers(Point(point))), None)
                 if selected is not None:
                     try:
-                        gap_part(regions[selected], form.variables["PartColor"].get())
+                        part_for_region(regions[selected], form.variables["PartColor"].get())
                         chosen = selected
                     except FieldError as error:
                         chosen = None
@@ -1134,7 +1146,7 @@ class BlockScreenMixin:
                 raise FieldError("Choice", "PartColor")
             if not name:
                 raise FieldError("Required", "PartName")
-            part, position = gap_part(regions[chosen], color, name)
+            part, position = part_for_region(regions[chosen], color, name)
             accepted(part, position)
             window.destroy()
 

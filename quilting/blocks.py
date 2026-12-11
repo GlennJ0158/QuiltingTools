@@ -6,7 +6,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from itertools import combinations, permutations
 
-from shapely import affinity
+from shapely import affinity, make_valid
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import nearest_points, split, unary_union
 
@@ -415,7 +415,8 @@ def quadrilateral_part(region, color, name="Seam part"):
     edges = [(normalized[(i + 1) % 4][0] - normalized[i][0],
               normalized[(i + 1) % 4][1] - normalized[i][1]) for i in range(4)]
     parallel = sum(edges[i][0] * edges[i + 2][1] == edges[i][1] * edges[i + 2][0] for i in (0, 1))
-    shape = "Trapezoid" if parallel == 1 and region.equals(region.convex_hull) else "Custom Quadrilateral"
+    polygon = Polygon(vertices)
+    shape = "Trapezoid" if parallel == 1 and polygon.equals(polygon.convex_hull) else "Custom Quadrilateral"
     values.update(PartName=name, PartColor=color, Shape=shape, NumberInBlock="1", Applique="No",
                   PartWidth=display_measurement(max(x for x, _ in normalized)),
                   PartLength=display_measurement(max(y for _, y in normalized)))
@@ -451,6 +452,11 @@ def placed_shape(part, placement, scale=1):
                               yoff=placement["Y"] / UNITS_PER_INCH * scale - miny)
 
 
+def precision_sliver(region):
+    """Identify sub-unit remnants left by rounding shared boundaries."""
+    return region.area <= region.length * 0.5 and region.minimum_clearance < 1
+
+
 def empty_regions(block, parts, placements):
     """Return empty base regions in unscaled millionths of an inch."""
     target = box(0, 0, block["FinishedWidth"], block["FinishedLength"])
@@ -467,7 +473,8 @@ def empty_regions(block, parts, placements):
     filled = unary_union([geometry for _, geometry in positioned])
     empty = target.difference(filled)
     regions = [empty] if empty.geom_type == "Polygon" else list(empty.geoms)
-    return [region for region in regions if not region.is_empty and region.geom_type == "Polygon"]
+    return [region for region in regions if not region.is_empty and region.geom_type == "Polygon"
+            and not precision_sliver(region)]
 
 
 def seam_boundary_corners(regions):
@@ -524,7 +531,7 @@ def split_seam_region(region, start, end, tolerance):
                            endpoints[0], endpoints[1],
                            (endpoints[1].x + dx * 0.1, endpoints[1].y + dy * 0.1)))
     result = split(region, extended)
-    if len(result.geoms) == 2:
+    if len(result.geoms) == 2 and not any(precision_sliver(piece) for piece in result.geoms):
         return sum(distances), endpoints, list(result.geoms)
     return None
 
@@ -557,19 +564,30 @@ def region_vertices(region, count=None):
                          detail="Select a straight-sided empty area without holes.")
     simplified = region.simplify(0.001, preserve_topology=True)
     coordinates = list(simplified.exterior.coords)[:-1]
-    if count is not None and len(coordinates) != count:
+    rounded = [(round(x), round(y)) for x, y in coordinates]
+    polygon = Polygon(rounded)
+    if not polygon.is_valid:
+        repaired = make_valid(polygon)
+        polygons = ([repaired] if repaired.geom_type == "Polygon" else
+                    [item for item in repaired.geoms if item.geom_type == "Polygon"]
+                    if repaired.geom_type == "GeometryCollection" else [])
+        if len(polygons) == 1:
+            polygon = polygons[0]
+    # Each coordinate moves at most half a stored unit; bound the resulting
+    # area change by the perimeter swept by that displacement.
+    displacement = math.sqrt(0.5) + 0.001
+    if (not polygon.is_valid or polygon.area <= 0 or polygon.interiors
+            or any(x != round(x) or y != round(y) for x, y in polygon.exterior.coords)
+            or polygon.symmetric_difference(region).area > region.length * displacement + 2):
+        raise FieldError("Choice", "Draw Seam", reason="seam_geometry",
+                         detail="The selected area is too small or irregular to save as a part. "
+                                "Try a different seam or select another area.")
+    polygon = polygon.simplify(0, preserve_topology=True)
+    vertices = [(round(x), round(y)) for x, y in list(polygon.exterior.coords)[:-1]]
+    if count is not None and len(vertices) != count:
         raise FieldError("Choice", "Draw Seam", reason="seam_geometry",
                          detail=f"The selected area must have {count} sides.")
-    rounded = [(round(x), round(y)) for x, y in coordinates]
-    if any(abs(x - rx) > 0.001 or abs(y - ry) > 0.001
-           for (x, y), (rx, ry) in zip(coordinates, rounded)):
-        raise FieldError("Choice", "Draw Seam", reason="seam_geometry", detail=(
-            "The selected vertices cannot be represented to a millionth of an inch."))
-    polygon = Polygon(rounded)
-    if not polygon.is_valid or polygon.area <= 0 or polygon.symmetric_difference(region).area > 1:
-        raise FieldError("Choice", "Draw Seam", reason="seam_geometry",
-                         detail="The selected area cannot be represented exactly.")
-    return rounded
+    return vertices
 
 
 def triangle_vertices(region):
