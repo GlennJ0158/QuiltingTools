@@ -964,6 +964,29 @@ class Database:
 
     def _update_block_sketch_help(self):
         defaults = default_help()
+        circular_help = {
+            ("Circular Design", "ScreenHelp"): (
+                "Preview a circular block design.", "The design box is the entire empty draft block. "
+                "Choose a circle or a semicircle with its flat edge at the bottom, enter its diameter "
+                "and unscaled upper-left position, or drag it. Center and Bottom Center are presets. "
+                "The preview shows fabric colors, a temporary grid and dividing seams through the arc "
+                "center. Accept Design immediately saves the fixed pieces and placements; Cancel saves nothing."),
+            ("Block Sketch", "Button:Circular Design"): (
+                "Design a circle in an empty block.", "Preview a circle or semicircle and the "
+                "surrounding curved pieces before saving them in an otherwise-empty draft block."),
+            ("Circular Design", "Button:Center"): (
+                "Center the curved shape.", "Center the circle or semicircle bounding box within the block."),
+            ("Circular Design", "Button:Bottom Center"): (
+                "Place the curved shape at bottom center.", "Center horizontally and align its "
+                "bounding box with the block's bottom edge."),
+            ("Circular Design", "Button:Accept Design"): (
+                "Save the previewed pieces.", "Create the fixed pieces and placements immediately "
+                "in the still-empty draft block. Cancel makes no changes."),
+        }
+        for key, previous in circular_help.items():
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=? "
+                "AND HoverText=? AND FullText=?", (*defaults[key], *key, *previous))
         hover, full = defaults["Draw Seam", "ScreenHelp"]
         previous_seam = full.split(" After the first point, blue circles")[0]
         self.connection.execute(
@@ -1782,6 +1805,10 @@ class Database:
             return (f"Draw Seam: {error.details['detail']}\n\n"
                     "Choose another corner target or boundary point, or use Reset Seam to start again.\n\n"
                     f"Error ID: {row['ErrorTextID']}")
+        if error.key == "Choice" and error.details.get("reason") == "circular_design":
+            return (f"Circular Design: {error.details['detail']}\n\n"
+                    "Reduce Design Width or Design Length and try again.\n\n"
+                    f"Error ID: {row['ErrorTextID']}")
         if error.key == "Choice" and error.field == "Rotation":
             return ("Rotation must be a whole number between 0 and 359 degrees.\n\n"
                     "Use 270 instead of -90.\n\n"
@@ -2374,7 +2401,8 @@ class Database:
             for part, position in new_parts:
                 if (type(part.get("ID")) is not int or part["ID"] >= 0 or part["ID"] in ids
                         or part.get("Shape") not in ("Custom Triangle", "Rectangle", "Square",
-                                                     "Parallelogram", "Rhomboid", "Trapezoid", "Custom Quadrilateral")
+                                                     "Parallelogram", "Rhomboid", "Trapezoid", "Custom Quadrilateral",
+                                                     "Quarter Circle", "Curved Corner")
                         or type(part.get("Applique")) is not bool
                         or part.get("NumberInBlock") != 1 or type(position.get("ID")) is not int
                         or position["ID"] >= 0 or position.get("BlockPartID") != part["ID"]
@@ -2393,7 +2421,7 @@ class Database:
                 values = {field.name: "" if part[field.name] is None else str(part[field.name])
                           for field in PART_FIELDS}
                 values["Applique"] = "Yes" if part["Applique"] else "No"
-                for name in ("SideA", "SideB", "SideC", "PartWidth", "PartLength", "SlantOffset"):
+                for name in ("SideA", "SideB", "SideC", "PartWidth", "PartLength", "SlantOffset", "Diameter"):
                     values[name] = display_measurement(part[name]) if part[name] is not None else ""
                 parsed = parse_part(values, {"PartColor": self.dropdown_items("Block Parts", "PartColor")})
                 current_parts = self.block_parts(block_id)

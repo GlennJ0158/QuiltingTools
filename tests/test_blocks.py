@@ -405,6 +405,27 @@ class BlockTests(unittest.TestCase):
                 with self.assertRaises(FieldError):
                     self.db.create_circular_design(block_id, 2, 6_000_000, left, top, shape, "Red", "White")
                 self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+                self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
+
+    def test_circular_tray_additions_save_atomically_with_existing_parts(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="10", NumberInBlock="1"))
+        generated, positions = circular_design(4_000_000, 6_000_000, 3_000_000,
+                                               500_000, 1_500_000, "Circle", "Red", "White")
+        for index, (piece, position) in enumerate(zip(generated, positions), 1):
+            piece.update(ID=-index, Vertices=None)
+            position.update(ID=-index, BlockPartID=-index, X=10_250_000, Y=index * 10_000_000)
+        pending = list(zip(generated, positions))
+        self.db.connection.execute(
+            "CREATE TRIGGER reject_arc BEFORE INSERT ON BlockPart WHEN NEW.Shape='Quarter Circle' "
+            "BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.save_block_placements(block_id, 2, [], {}, pending)
+        self.assertEqual(len(self.db.block_parts(block_id)), 1)
+        self.db.connection.execute("DROP TRIGGER reject_arc")
+        self.db.save_block_placements(block_id, 2, [], {}, pending)
+        self.assertEqual(len(self.db.block_parts(block_id)), 9)
+        self.assertTrue(all(piece["Diameter"] == 3_000_000 for piece in self.db.block_parts(block_id)[1:]))
 
     def test_circular_design_matches_circle_and_covers_block_at_edges(self):
         cases = (("Circle", 10, 10, 10, 0, 0), ("Circle", 10, 12, 6, 1, 2),

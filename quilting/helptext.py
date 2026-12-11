@@ -122,11 +122,14 @@ SCREEN_HELP = {
                      "and defaults to 1/8 inch. All four block edges are snap targets. Settings last for this sketch session. "
                      "Base parts cannot overlap and must cover the block. Applique parts are layered above "
                      "base parts and must be fully supported. Invalid drops are rejected."),
-    "Circular Design": ("Preview a circular block design.", "The design box is the entire empty draft block. "
+    "Circular Design": ("Preview a circular block design.", "Set Design Width and Design Length no larger "
+                        "than the draft block's unscaled dimensions. Existing parts and staged edits are retained. "
                         "Choose a circle or a semicircle with its flat edge at the bottom, enter its diameter "
-                        "and unscaled upper-left position, or drag it. Center and Bottom Center are presets. "
+                        "and unscaled upper-left position within the design box, or drag it. "
+                        "Center and Bottom Center are presets within that box. "
                         "The preview shows fabric colors, a temporary grid and dividing seams through the arc "
-                        "center. Accept Design immediately saves the fixed pieces and placements; Cancel saves nothing."),
+                        "center. Accept Design stages all pieces in the tray for individual placement. "
+                        "Save Changes persists them; Cancel adds nothing."),
     "Draw Seam": ("Create a part from empty space.", "Click two boundary points of the same "
                   "empty area to preview a seam, then click a triangular or four-sided area to fill. Endpoints snap "
                   "to nearby vertices or the snap grid and boundary. Accept Part stages the exact fixed piece. "
@@ -381,6 +384,10 @@ SCREEN_HELP = {
 
 FIELD_HELP = {
     "CircleColor": ("Choose the circle color.", "Apply this color to the circle or semicircle pieces."),
+    "DesignWidth": ("Set the circular design box width.", "Enter a positive unscaled width in inches, "
+                    "no larger than the block width. The circle and its background must fit inside the box."),
+    "DesignLength": ("Set the circular design box length.", "Enter a positive unscaled length in inches, "
+                     "no larger than the block length. The circle and its background must fit inside the box."),
     "BackgroundColor": ("Choose the background color.", "Apply this color to the surrounding pieces."),
     "FabricRule": ("Choose a fabric selection rule.", "Legacy retains existing behavior; Distinct "
                    "prefers unique fabrics and Grouped enforces matching groups."),
@@ -581,8 +588,9 @@ BUTTON_HELP = {
                     "then apply the same name to share fabric; leave blank to remove their groups."),
     "Approve": ("Approve a complete layout.", "Approval requires all instances and no gaps, overlap or overflow."),
     "Save Changes": ("Save all sketch changes.", "Persist all staged positions, orientations and applique changes together."),
-    "Circular Design": ("Design a circle in an empty block.", "Preview a circle or semicircle and the "
-                        "surrounding curved pieces before saving them in an otherwise-empty draft block."),
+    "Circular Design": ("Design circular pieces in a box.", "Preview a circle or semicircle and its "
+                        "background inside a box no larger than the block. Stage the pieces in the tray "
+                        "without replacing existing parts; Save Changes persists them."),
     "Draw Seam": ("Draw a seam across empty space.", "Choose two boundary points, select a triangle "
                   "or four-sided area and stage a fixed part."),
     "Reset Seam": ("Discard the preview seam.", "Choose new seam endpoints without changing the block."),
@@ -594,11 +602,12 @@ BUTTON_HELP = {
                    "completed endpoint, without changing the block."),
     "Accept Part": ("Stage the selected part.", "Create the fixed part in the working sketch. "
                         "Save Changes persists it together with other staged edits."),
-    "Center": ("Center the curved shape.", "Center the circle or semicircle bounding box within the block."),
+    "Center": ("Center the curved shape.", "Center the circle or semicircle within the design box."),
     "Bottom Center": ("Place the curved shape at bottom center.", "Center horizontally and align its "
-                      "bounding box with the block's bottom edge."),
-    "Accept Design": ("Save the previewed pieces.", "Create the fixed pieces and placements immediately "
-                      "in the still-empty draft block. Cancel makes no changes."),
+                      "bounding box with the design box's bottom edge."),
+    "Accept Design": ("Stage the previewed pieces in the tray.", "Add the circular design pieces to the "
+                      "working sketch's tray without moving existing parts. Place them individually "
+                      "and use Save Changes to persist them. Cancel adds nothing."),
     "Return to Tray": ("Lift the selected part into the tray.", "Move the selected instance to the tray "
                        "so it can be rotated before placing it. Save Changes persists the staged move."),
     "Revert Part": ("Restore the selected part's saved placement.", "Discard staged changes for the selected "
@@ -719,7 +728,7 @@ SCREEN_FIELDS = {
     "Block Parts": (*PART_ENTRY_FIELDS, Field("PartDimensionPreview")),
     "Block Sketch": (Field("BlockSketch"), Field("Placement"), Field("PositionX"), Field("PositionY"),
                      Field("Rotation"), Field("Mirror"), Field("GridSize"), Field("SnapSize")),
-    "Circular Design": (Field("Shape"), Field("Diameter"), Field("PositionX"), Field("PositionY"),
+    "Circular Design": (Field("DesignWidth"), Field("DesignLength"), Field("Shape"), Field("Diameter"), Field("PositionX"), Field("PositionY"),
                         Field("CircleColor"), Field("BackgroundColor")),
     "Draw Seam": (Field("PartName"), Field("PartColor"), Field("GapSize"), Field("ConnectedSeam")),
     "Fabric Rules": (Field("FabricRule"), Field("FabricGroup")),

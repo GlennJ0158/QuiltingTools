@@ -844,7 +844,7 @@ class BlockScreenMixin:
         window.bind("<Escape>", lambda _: self.command(cancel)())
         refresh()
 
-    def open_circular_design(self, block, revision, accepted):
+    def open_circular_design(self, block, accepted):
         from .ui import Form, nonnegative_measurement
 
         colors = self.db.dropdown_items("Block Parts", "PartColor")
@@ -855,30 +855,40 @@ class BlockScreenMixin:
         if not diameter:
             raise FieldError("Database", "Block Sketch", detail="The block is too small for a circular design.")
         window = self.dialog("Circular Design", "Circular Design")
-        window.geometry(f"{min(950, window.winfo_screenwidth())}x{min(760, window.winfo_screenheight())}")
-        ttk.Label(window, text="Design box: entire block. Dimensions and positions are unscaled inches. "
+        self.show_partial_sketch_window(window, 950, 760)
+        ttk.Label(window, text="Set a design box no larger than the block. Dimensions and positions are unscaled inches. "
                   "Drag the curved shape or enter its upper-left position.",
                   wraplength=850, padding=8).pack(anchor="w")
         fields = (
-            Field("Shape", "choice", choices=("Circle", "Semicircle"), default="Circle"),
-            Field("Diameter", required=True, default=display_measurement(diameter)),
-            Field("PositionX", required=True, default=display_measurement((block["FinishedWidth"] - diameter) // 2)),
-            Field("PositionY", required=True, default=display_measurement((block["FinishedLength"] - diameter) // 2)),
-            Field("CircleColor", "choice", choices=tuple(colors), default=colors[0]),
-            Field("BackgroundColor", "choice", choices=tuple(colors), default=colors[-1]),
+            Field("DesignWidth", "length", required=True, default=display_measurement(block["FinishedWidth"]), width=8),
+            Field("DesignLength", "length", required=True, default=display_measurement(block["FinishedLength"]), width=8),
+            Field("Shape", "choice", choices=("Circle", "Semicircle"), default="Circle", width=10),
+            Field("Diameter", required=True, default=display_measurement(diameter), width=8),
+            Field("PositionX", required=True, default=display_measurement((block["FinishedWidth"] - diameter) // 2), width=8),
+            Field("PositionY", required=True, default=display_measurement((block["FinishedLength"] - diameter) // 2), width=8),
+            Field("CircleColor", "choice", choices=tuple(colors), default=colors[0], width=10),
+            Field("BackgroundColor", "choice", choices=tuple(colors), default=colors[-1], width=10),
         )
-        form = Form(window, fields, columns=3)
+        form = Form(window, fields, columns=2)
         form.pack(fill="x")
         controls = ttk.Frame(window, padding=4)
         controls.pack(fill="x")
+        actions = ttk.Frame(window, padding=4)
+        actions.pack(side="bottom", fill="x")
+        status = ttk.Label(window, padding=4, wraplength=850)
+        status.pack(side="bottom", fill="x")
         canvas = tk.Canvas(window, width=650, height=440, background="white", highlightthickness=0)
         canvas.pack(fill="both", expand=True)
-        status = ttk.Label(window, padding=4, wraplength=850)
-        status.pack(fill="x")
-        actions = ttk.Frame(window, padding=4)
-        actions.pack(fill="x")
         self.watch_dialog(window, form)
         drag = None
+
+        def dimensions():
+            width = measurement(form.variables["DesignWidth"].get(), "DesignWidth")
+            length = measurement(form.variables["DesignLength"].get(), "DesignLength")
+            if width > block["FinishedWidth"] or length > block["FinishedLength"]:
+                raise FieldError("Choice", "Circular Design", reason="circular_design", detail=(
+                    "The design box must not exceed the block's width or length."))
+            return width, length
 
         def values():
             data = form.values()
@@ -890,14 +900,16 @@ class BlockScreenMixin:
                     data["Shape"], data["CircleColor"], data["BackgroundColor"])
 
         def factor():
-            return min((max(canvas.winfo_width(), 100) - 30) * UNITS_PER_INCH / block["FinishedWidth"],
-                       (max(canvas.winfo_height(), 100) - 30) * UNITS_PER_INCH / block["FinishedLength"])
+            width, length = dimensions()
+            return min((max(canvas.winfo_width(), 100) - 30) * UNITS_PER_INCH / width,
+                       (max(canvas.winfo_height(), 100) - 30) * UNITS_PER_INCH / length)
 
         def draw(*_):
             canvas.delete("all")
             try:
                 diameter, left, top, shape, circle_color, background_color = values()
-                parts, placements = circular_design(block["FinishedWidth"], block["FinishedLength"],
+                width, length = dimensions()
+                parts, placements = circular_design(width, length,
                                                     diameter, left, top, shape, circle_color, background_color)
             except FieldError as error:
                 status.configure(text=self.db.error_message(error))
@@ -911,38 +923,39 @@ class BlockScreenMixin:
                 canvas.create_polygon(*points, fill=part["PartColor"].lower(), outline="")
                 outlines.append(points)
             step = visible_grid_step(UNITS_PER_INCH // 4, 1, zoom)
-            for size, vertical in ((block["FinishedWidth"], True), (block["FinishedLength"], False)):
+            for size, vertical in ((width, True), (length, False)):
                 for position in range(0, size + 1, step):
                     coordinate = 15 + position / UNITS_PER_INCH * zoom
                     major = position % UNITS_PER_INCH == 0
-                    ends = ((coordinate, 15, coordinate, 15 + block["FinishedLength"] / UNITS_PER_INCH * zoom)
+                    ends = ((coordinate, 15, coordinate, 15 + length / UNITS_PER_INCH * zoom)
                             if vertical else
-                            (15, coordinate, 15 + block["FinishedWidth"] / UNITS_PER_INCH * zoom, coordinate))
+                            (15, coordinate, 15 + width / UNITS_PER_INCH * zoom, coordinate))
                     canvas.create_line(*ends, fill="#666666" if major else "#aaaaaa",
                                        dash=(3, 3), tags=("design-grid",))
             for points in outlines:
                 canvas.create_polygon(*points, fill="", outline="black", width=2, tags=("design-seam",))
-            canvas.create_rectangle(15, 15, 15 + block["FinishedWidth"] / UNITS_PER_INCH * zoom,
-                                    15 + block["FinishedLength"] / UNITS_PER_INCH * zoom,
+            canvas.create_rectangle(15, 15, 15 + width / UNITS_PER_INCH * zoom,
+                                    15 + length / UNITS_PER_INCH * zoom,
                                     outline="black", width=2)
             status.configure(text=f"{shape}: {len(parts)} fixed pieces; dark outlines are dividing seams. "
-                             "The semicircle's flat edge is at the bottom. Accept saves immediately.")
+                             "The semicircle's flat edge is at the bottom. Accept stages pieces in the tray.")
 
         def preset(bottom=False):
+            width, length = dimensions()
             diameter = measurement(form.variables["Diameter"].get(), "Diameter")
             shape = form.variables["Shape"].get()
             if shape not in ("Circle", "Semicircle"):
                 raise FieldError("Choice", "Shape")
             height = diameter if shape == "Circle" else diameter // 2
-            form.variables["PositionX"].set(display_measurement(max(0, (block["FinishedWidth"] - diameter) // 2)))
+            form.variables["PositionX"].set(display_measurement(max(0, (width - diameter) // 2)))
             form.variables["PositionY"].set(display_measurement(max(
-                0, block["FinishedLength"] - height if bottom else (block["FinishedLength"] - height) // 2)))
+                0, length - height if bottom else (length - height) // 2)))
 
         def start_drag(event):
             nonlocal drag
             try:
                 diameter, left, top, shape, _, _ = values()
-                circular_design(block["FinishedWidth"], block["FinishedLength"], *values())
+                circular_design(*dimensions(), *values())
             except FieldError:
                 return
             x = (event.x - 15) / factor() * UNITS_PER_INCH
@@ -955,15 +968,15 @@ class BlockScreenMixin:
             if drag is None:
                 return
             diameter, _, _, shape, _, _ = values()
+            width, length = dimensions()
             height = diameter if shape == "Circle" else diameter // 2
             x = round((event.x - 15) / factor() * UNITS_PER_INCH - drag[0])
             y = round((event.y - 15) / factor() * UNITS_PER_INCH - drag[1])
-            form.variables["PositionX"].set(display_measurement(max(0, min(block["FinishedWidth"] - diameter, x))))
-            form.variables["PositionY"].set(display_measurement(max(0, min(block["FinishedLength"] - height, y))))
+            form.variables["PositionX"].set(display_measurement(max(0, min(width - diameter, x))))
+            form.variables["PositionY"].set(display_measurement(max(0, min(length - height, y))))
 
         def accept():
-            self.db.create_circular_design(block["ID"], revision, *values())
-            accepted(revision + 1)
+            accepted(*circular_design(*dimensions(), *values()))
             window.destroy()
 
         for variable in form.variables.values():
@@ -1639,27 +1652,27 @@ class BlockScreenMixin:
                                   measurement(grid_form.variables["SnapSize"].get(), "SnapSize"), accepted)
 
         def design_circle():
-            nonlocal revision, original_parts, original_placements
-            if parts or changed_placements() or changed_applique() or preview:
-                raise FieldError("Database", "Block Sketch", detail=(
-                    "Circular Design requires an otherwise empty draft block. Existing parts are not replaced."))
             if block["Status"] != "Draft":
                 raise FieldError("Conflict", "QuiltBlock", reason="approved")
+            if not stage_current():
+                return
 
-            def accepted(new_revision):
-                nonlocal revision, original_parts, original_placements
-                revision = new_revision
-                parts.update({p["ID"]: dict(p) for p in self.db.block_parts(block_id)})
-                placements.update({p["ID"]: dict(p) for p in self.db.block_placements(block_id)})
-                original_parts = {key: dict(value) for key, value in parts.items()}
-                original_placements = {key: dict(value) for key, value in placements.items()}
-                if regular_block:
-                    self.block_revision = revision
-                if on_change:
-                    on_change(revision)
+            def accepted(new_parts, new_positions):
+                bottom = max((math.ceil(placed_shape(parts[p["BlockPartID"]], p).bounds[3] * UNITS_PER_INCH)
+                              + SKETCH_TRAY_GAP for p in placements.values() if is_in_tray(block, p)), default=0)
+                for part, position in zip(new_parts, new_positions):
+                    part_id = min([0, *parts]) - 1
+                    placement_id = min([0, *placements]) - 1
+                    part["ID"] = part_id
+                    part["Vertices"] = None
+                    position.update(ID=placement_id, BlockPartID=part_id,
+                                    X=block["FinishedWidth"] + SKETCH_TRAY_GAP, Y=bottom)
+                    parts[part_id] = part
+                    placements[placement_id] = position
+                    bottom = math.ceil(placed_shape(part, position).bounds[3] * UNITS_PER_INCH) + SKETCH_TRAY_GAP
                 draw()
 
-            self.open_circular_design(block, revision, accepted)
+            self.open_circular_design(block, accepted)
 
         def placement_at(event):
             hits = []
