@@ -117,6 +117,34 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(self.db.block_parts(block_id)[0]["PartName"], "Renamed seam triangle")
         self.errors.assert_not_called()
 
+    def test_check_gaps_marks_uncovered_area_and_respects_threshold(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="9.875", PartLength="10", NumberInBlock="1"))
+        before = self.db.block_placements(block_id)
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        self.click(self.app.dialogs[-1], "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        gap_form = next(w for w in descendants(dialog) if isinstance(w, Form) and "GapSize" in w.variables)
+        message = next(w for w in descendants(dialog) if isinstance(w, tk.Text))
+        self.assertEqual(gap_form.variables["GapSize"].get(), "1/16")
+        self.click(dialog, "Check Gaps")
+        self.assertEqual(len(canvas.find_withtag("gap-marker")), 1)
+        self.assertIn("1 uncovered area", message.get("1.0", "end"))
+        gap_form.variables["GapSize"].set("1/8")
+        self.root.update()
+        self.assertEqual(len(canvas.find_withtag("gap-marker")), 0)
+        self.click(dialog, "Check Gaps")
+        self.assertEqual(len(canvas.find_withtag("gap-marker")), 0)
+        self.assertIn("0 uncovered areas", message.get("1.0", "end"))
+        gap_form.variables["GapSize"].set("bad")
+        self.click(dialog, "Check Gaps")
+        self.errors.assert_called_once()
+        self.assertEqual(self.db.block_placements(block_id), before)
+
     def test_draw_seam_at_fractional_part_corner_saves_and_fills_after_reopening(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(
@@ -2098,7 +2126,7 @@ class BlockUITests(unittest.TestCase):
         seam.deiconify()
         self.root.update()
         check_window(seam, 950, 760,
-                     ("Full Screen", "Partial Screen", "Screen Help", "Reset Seam", "Select Empty Area",
+                     ("Full Screen", "Partial Screen", "Screen Help", "Check Gaps", "Reset Seam", "Select Empty Area",
                       "Accept Part", "Cancel"))
 
     def test_sketch_maximize_restore_expands_proportionally_and_preserves_edits(self):
