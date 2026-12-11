@@ -613,13 +613,98 @@ class BlockUITests(unittest.TestCase):
         canvas.event_generate("<ButtonRelease-1>", x=round(x + zoom), y=y, when="now")
         self.assertGreater(measurement(form.variables["PositionX"].get(), "PositionX"), 2_500_000)
         self.click(dialog, "Accept Design")
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 1)
+        self.assertEqual(self.db.block_parts(block_id), [])
+        self.click(sketch, "Save Changes")
         self.assertEqual(self.db.get_block(block_id)["Revision"], 2)
         self.assertEqual(len(self.db.block_parts(block_id)), 8)
-        self.assertTrue(any("Layout is valid" in w.cget("text") for w in descendants(sketch)
-                            if isinstance(w, ttk.Label)))
+        self.assertTrue(all(p["X"] == 10_250_000 for p in self.db.block_placements(block_id)))
         self.click(sketch, "Circular Design")
-        self.assertEqual(len(self.app.dialogs), 1)
-        self.assertTrue(self.errors.called)
+        self.assertEqual(len(self.app.dialogs), 2)
+        self.click(self.app.dialogs[-1], "Cancel")
+        self.errors.assert_not_called()
+
+    def test_circular_design_box_stages_in_existing_sketch_and_preserves_edits(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="10", NumberInBlock="1"))
+        original = self.db.block_placements(block_id)[0]
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        sketch.deiconify()
+        self.root.update()
+        self.click(sketch, "1")
+        placement_form = next(w for w in descendants(sketch) if isinstance(w, Form) and "Placement" in w.variables)
+        placement_form.variables["PositionX"].set("1")
+        self.click(sketch, "Circular Design")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        form = next(w for w in descendants(dialog) if isinstance(w, Form) and "DesignWidth" in w.variables)
+        form.variables["DesignWidth"].set("4")
+        form.variables["DesignLength"].set("6")
+        form.variables["Diameter"].set("3")
+        self.click(dialog, "Center")
+        self.assertEqual(form.variables["PositionX"].get(), "1/2")
+        self.assertEqual(form.variables["PositionY"].get(), "1 1/2")
+        self.click(dialog, "Accept Design")
+        self.assertEqual(len(self.db.block_parts(block_id)), 1)
+        self.assertEqual(self.db.block_placements(block_id)[0], original)
+        self.click(sketch, "Save Changes")
+        self.assertEqual(len(self.db.block_parts(block_id)), 9)
+        positions = self.db.block_placements(block_id)
+        self.assertEqual(positions[0]["X"], 1_000_000)
+        self.assertTrue(all(p["X"] == 10_250_000 for p in positions[1:]))
+        self.assertEqual(self.db.get_block(block_id)["Revision"], 3)
+        self.click(sketch, "Close")
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        reopened = self.app.dialogs[-1]
+        reopened.deiconify()
+        self.root.update()
+        self.click(reopened, "3")
+        placement_form = next(w for w in descendants(reopened) if isinstance(w, Form) and "Placement" in w.variables)
+        placement_form.variables["PositionX"].set("4")
+        placement_form.variables["PositionY"].set("0")
+        self.click(reopened, "Save Changes")
+        self.assertEqual(self.db.block_placements(block_id)[2]["X"], 4_000_000)
+        self.errors.assert_not_called()
+
+    def test_circular_design_actions_fit_small_screen(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        self.click(self.app.dialogs[-1], "Circular Design")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        for label in ("Accept Design", "Cancel", "Center", "Bottom Center"):
+            button = next(w for w in descendants(dialog) if isinstance(w, ttk.Button) and w.cget("text") == label)
+            self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),
+                                 dialog.winfo_rooty() + dialog.winfo_height())
+            self.assertLessEqual(button.winfo_rootx() + button.winfo_width(),
+                                 dialog.winfo_rootx() + dialog.winfo_width())
+        form = next(w for w in descendants(dialog) if isinstance(w, Form) and "DesignWidth" in w.variables)
+        for widget in form.widgets.values():
+            self.assertLessEqual(widget.winfo_rootx() + widget.winfo_width(),
+                                 dialog.winfo_rootx() + dialog.winfo_width())
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas))
+        self.assertGreater(canvas.winfo_height(), 50)
+
+    def test_circular_design_rejects_box_larger_than_block(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Circular Design")
+        dialog = self.app.dialogs[-1]
+        form = next(w for w in descendants(dialog) if isinstance(w, Form) and "DesignWidth" in w.variables)
+        form.variables["DesignWidth"].set("11")
+        self.click(dialog, "Accept Design")
+        self.errors.assert_called_once()
+        self.assertIn("must not exceed", self.errors.call_args.args[1])
+        self.assertEqual(self.db.block_parts(block_id), [])
+        self.click(dialog, "Cancel")
 
     def test_bounding_box_entry_saves_and_reopens_in_both_parts_editors(self):
         for screen in ("QuiltBlock", "Block Template"):

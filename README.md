@@ -459,14 +459,16 @@ value. Unfinished areas and gaps at the block edge are included; applique does
 not fill a base gap, and a preview seam is not yet a part. Changing the threshold
 clears the marks until checked again.
 
-For an otherwise-empty draft block, **Circular Design** opens a temporary preview
-of the entire block as a design box. Choose a circle or a semicircle (flat edge
+For a draft block, **Circular Design** opens a temporary preview inside a design
+box. Set **Design Width** and **Design Length** no larger than the block's
+unscaled dimensions. Choose a circle or a semicircle (flat edge
 at the bottom), diameter and colors; enter its unscaled upper-left position, drag
 it, or use **Center** and **Bottom Center**. The temporary grid and automatic
 seams through the arc center show the resulting quarter-circle and curved
 background pieces. The curved shape must fit inside the box. **Accept Design**
-immediately saves fixed pieces and placements; **Cancel** changes nothing.
-Existing parts are never replaced. Diameter must have a half expressible to
+stages these pieces in the tray for individual placement; **Save Changes**
+persists them, including pieces still in the tray. **Cancel** adds nothing.
+Existing parts and staged edits are retained. Diameter must have a half expressible to
 one millionth of an inch.
 
 Width and length may scale independently for straight-sided parts when every

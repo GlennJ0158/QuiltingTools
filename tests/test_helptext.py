@@ -34,6 +34,24 @@ class HelpTextTests(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
+    def test_circular_box_help_updates_previous_default_but_keeps_custom_help(self):
+        key = ("Circular Design", "Button:Accept Design")
+        previous = ("Save the previewed pieces.", "Create the fixed pieces and placements immediately "
+                    "in the still-empty draft block. Cancel makes no changes.")
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                (*previous, *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key), default_help()[key])
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='Custom circular help' WHERE TableName=? AND FieldName=?", key)
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key)[1], "Custom circular help")
+
     def test_seam_corner_help_updates_old_default_and_preserves_custom_text(self):
         key = ("Draw Seam", "ScreenHelp")
         hover, full = default_help()[key]
