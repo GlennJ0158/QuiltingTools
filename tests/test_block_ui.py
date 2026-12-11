@@ -117,6 +117,47 @@ class BlockUITests(unittest.TestCase):
         self.assertEqual(self.db.block_parts(block_id)[0]["PartName"], "Renamed seam triangle")
         self.errors.assert_not_called()
 
+    def test_draw_seam_at_fractional_part_corner_saves_and_fills_after_reopening(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(
+            Shape="Right Triangle", PartWidth="", PartLength="", SideA="4", SideB="4",
+            SideC="5.656854", NumberInBlock="1"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        for x, y in ((left, top + (bottom - top) * .4), (right, bottom),
+                     (left + (right - left) * .1, top + (bottom - top) * .8)):
+            canvas.event_generate("<Button-1>", x=round(x), y=round(y), when="now")
+        message = next(w for w in descendants(dialog) if isinstance(w, tk.Text))
+        self.assertIn("Selected Custom Triangle", message.get("1.0", "end"))
+        self.click(dialog, "Accept Part")
+        self.click(sketch, "Save Changes")
+        self.click(sketch, "Close")
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        self.click(dialog, "Select Empty Area")
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round(left + (right - left) * .8),
+                              y=round(top + (bottom - top) * .2), when="now")
+        self.click(dialog, "Accept Part")
+        self.click(sketch, "Save Changes")
+        self.assertEqual(len(self.db.block_parts(block_id)), 3)
+        self.assertTrue(any("Layout is valid" in w.cget("text") for w in descendants(sketch)
+                            if isinstance(w, ttk.Label)))
+        self.errors.assert_not_called()
+
     def test_failed_second_seam_point_keeps_first_and_allows_retry(self):
         block_id = self.db.add_block(block())
         self.app.refresh_blocks(block_id)

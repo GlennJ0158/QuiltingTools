@@ -332,7 +332,7 @@ Existing parts, placements, imports and exports are not converted automatically.
 **Custom Triangle** parts are created in Sketch with **Draw Seam**, not by
 entering sides. Their displayed side lengths are rounded to the nearest
 millionth of an inch; the stored vertices, rather than those rounded lengths,
-define the exact geometry. The part name, color, count and applique setting can
+define the geometry. The part name, color, count and applique setting can
 be edited, but changing its shape requires creating a new seam triangle.
 Rotated seam rectangles and squares also retain exact vertices; their displayed
 width and length are rounded to the nearest millionth and are read-only. Their
@@ -440,9 +440,10 @@ Alternatively, **Select Empty Area**
 fills a supported gap without another seam. **Reset Seam** starts over, and
 **Cancel** changes nothing. The new part and other sketch edits remain staged
 until **Save Changes**; **Revert Part** removes a newly staged part.
-Only straight-sided triangles and four-sided shapes
-with vertices representable to a millionth of an inch can be accepted. A seam is
-a preview boundary, not a separately saved object.
+Only straight-sided triangles and four-sided shapes can be accepted. Calculated
+vertices are rounded to the nearest millionth of an inch for storage; the
+resulting part must still fit its neighbors. A seam is a preview boundary, not
+a separately saved object.
 
 For an otherwise-empty draft block, **Circular Design** opens a temporary preview
 of the entire block as a design box. Choose a circle or a semicircle (flat edge
