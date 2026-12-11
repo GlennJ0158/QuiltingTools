@@ -8,7 +8,8 @@ from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
 
 from quilting.blocks import (
-    SKETCH_GRID_STEP, align_placement, automatic_grid_step, circular_design, custom_triangle, cutting_shape, finished_shape, fit_linear_polygon,
+    SKETCH_GRID_STEP, align_placement, automatic_grid_step, circular_design, connected_seam_region,
+    connected_seam_targets, custom_triangle, cutting_shape, finished_shape, fit_linear_polygon,
     parse_part, part_bounding_box,
     empty_regions, gap_part, part_from_bounding_box, placed_shape, seam_corner_targets, snap_seam_endpoint,
     split_empty_region, triangle_vertices, uncovered_gaps, validate_layout,
@@ -55,6 +56,47 @@ class BlockTests(unittest.TestCase):
             vertices = triangle_vertices(region)
             self.assertEqual(len(vertices), 3)
             self.assertTrue(all(isinstance(coordinate, int) for point in vertices for coordinate in point))
+
+    def test_connected_seam_creates_area_against_existing_neighbor(self):
+        area = box(2_000_000, 0, 10_000_000, 10_000_000)
+        path = [(2_000_000, 0), (5_000_000, 3_000_000), (2_000_000, 6_000_000)]
+        self.assertEqual(connected_seam_region(area, path[:2]), [])
+        result = connected_seam_region(area, path, complete=True)
+        self.assertEqual(len(result), 2)
+        triangle = min(result, key=lambda region: region.area)
+        seam_part, position = gap_part(triangle, "Red")
+        self.assertEqual(seam_part["Shape"], "Custom Triangle")
+        self.assertEqual(placed_shape(seam_part, position, 1_000_000).symmetric_difference(triangle).area, 0)
+
+    def test_connected_seam_multiple_bends_forms_quadrilateral(self):
+        area = box(0, 0, 10_000_000, 10_000_000)
+        path = [(0, 0), (4_000_000, 2_000_000), (4_000_000, 6_000_000), (0, 8_000_000)]
+        result = connected_seam_region(area, path, complete=True)
+        self.assertEqual(len(result), 2)
+        selected = min(result, key=lambda region: region.area)
+        seam_part, position = gap_part(selected, "Red")
+        self.assertIn(seam_part["Shape"], ("Trapezoid", "Custom Quadrilateral", "Rhomboid", "Parallelogram"))
+        self.assertEqual(placed_shape(seam_part, position, 1_000_000).symmetric_difference(selected).area, 0)
+
+    def test_connected_seam_accepts_nonintegral_neighbor_corner(self):
+        target = self.db.get_block(self.db.add_block(block()))
+        triangle = {**parse_part(part(Shape="Right Triangle", PartWidth="", PartLength="",
+                                      SideA="4", SideB="4", SideC="5.656854", NumberInBlock="1")), "ID": 1}
+        position = {"ID": 1, "BlockPartID": 1, "X": 0, "Y": 0, "Rotation": 0, "Mirrored": False}
+        corner = list(placed_shape(triangle, position, 1_000_000).exterior.coords)[2]
+        area = empty_regions(target, [triangle], [position])[0]
+        path = [corner, (6_000_000, 5_000_000), (10_000_000, 10_000_000)]
+        self.assertIn(path[-1], connected_seam_targets([area], path[:-1]))
+        self.assertEqual(len(connected_seam_region(area, path, complete=True)), 2)
+
+    def test_connected_seam_rejects_crossings_boundary_runs_and_false_targets(self):
+        area = box(0, 0, 10_000_000, 10_000_000)
+        path = [(0, 0), (6_000_000, 6_000_000), (2_000_000, 6_000_000)]
+        self.assertEqual(connected_seam_region(area, path), [])
+        self.assertIsNone(connected_seam_region(area, [*path, (8_000_000, 0)], complete=True))
+        self.assertIsNone(connected_seam_region(area, [(0, 0), (10_000_000, 0)], complete=True))
+        self.assertIsNone(connected_seam_region(area, [(0, 0), (12_000_000, 4_000_000)]))
+        self.assertNotIn((10_000_000, 0), connected_seam_targets([area], path))
 
     def test_gap_check_uses_inscribed_circle_diameter_and_inclusive_threshold(self):
         current = self.db.get_block(self.db.add_block(block(FinishedWidth="1", FinishedLength="1")))

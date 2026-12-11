@@ -445,6 +445,13 @@ vertices are rounded to the nearest millionth of an inch for storage; the
 resulting part must still fit its neighbors. A seam is a preview boundary, not
 a separately saved object.
 
+For a seam with bends, enable **Connected Seam** before starting. Click an empty
+area's boundary, then one or more bend points inside it, and finally another
+boundary point. The path cannot cross itself, existing parts or the boundary
+before its endpoint. **Undo Point** removes the last point, even after finishing;
+**Reset Seam** clears the path. Select and accept a supported area as above.
+Turn off Connected Seam before starting to use the original two-click method.
+
 **Check Gaps** marks and outlines uncovered base areas without changing the
 sketch. Set **Gap Size** in finished inches (default 1/16); an area is reported
 only when the diameter of the largest circle that fits inside it exceeds that

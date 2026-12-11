@@ -10,10 +10,12 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 from shapely.geometry import Point
+from shapely.ops import nearest_points
 
 from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_TRAY_GAP,
-    align_placement, automatic_grid_step, circular_design, cutting_shape, empty_regions, equilateral_height,
+    align_placement, automatic_grid_step, circular_design, connected_seam_region, connected_seam_targets,
+    cutting_shape, empty_regions, equilateral_height,
     finished_shape, gap_part, part_from_bounding_box, placed_shape, placement_fits, snap_seam_endpoint,
     seam_corner_targets, split_empty_region, uncovered_gaps, validate_layout,
 )
@@ -988,7 +990,7 @@ class BlockScreenMixin:
         window = self.dialog("Draw Seam", "Draw Seam")
         self.show_partial_sketch_window(window, 950, 760)
         self.add_sketch_window_controls(window)
-        ttk.Label(window, text="Choose two boundary points, then select an area to fill.",
+        ttk.Label(window, text="Draw a seam, then select an area to fill.",
                   wraplength=700, padding=4).pack(anchor="w")
         form = Form(window, (Field("PartName", required=True, default="Seam part"),
                              Field("PartColor", "choice", choices=tuple(colors), default=colors[0])), columns=2)
@@ -998,6 +1000,10 @@ class BlockScreenMixin:
         gap_form = Form(gap_controls, (Field("GapSize", "length", default="1/16", width=8),), columns=1)
         gap_form.configure(padding=0)
         gap_form.pack(side="left")
+        connected_mode = tk.BooleanVar(master=window, value=False)
+        mode = ttk.Checkbutton(gap_controls, text="Connected Seam", variable=connected_mode)
+        mode.pack(side="left", padx=(5, 5))
+        self.attach_help(mode, "ConnectedSeam")
         canvas = tk.Canvas(window, width=650, height=440, background="white", highlightthickness=0)
         message_frame = ttk.Frame(window, padding=4)
         message = tk.Text(message_frame, height=4, width=1, wrap="word", state="disabled",
@@ -1019,6 +1025,7 @@ class BlockScreenMixin:
         targets = []
         gaps = []
         gap_summary = ""
+        path_regions = []
 
         def target_radius():
             return canvas.winfo_fpixels("0.125i")
@@ -1054,8 +1061,13 @@ class BlockScreenMixin:
                               grid_step=grid_step, factor=factor)
             margin = drawing_margin()
             canvas.move("all", margin - 15, margin - 15)
-            targets = (seam_corner_targets(block, parts, placements, endpoints[0])
-                       if len(endpoints) == 1 and not selecting_existing else [])
+            if connected_mode.get() and endpoints and not regions and not selecting_existing:
+                targets = connected_seam_targets(path_regions, endpoints)
+            else:
+                targets = (seam_corner_targets(block, parts, placements, endpoints[0])
+                           if len(endpoints) == 1 and not selecting_existing and not connected_mode.get() else [])
+            mode.configure(state="disabled" if endpoints or selecting_existing else "normal")
+            undo_button.configure(state="normal" if endpoints and connected_mode.get() else "disabled")
             radius = target_radius()
             for x, y in targets:
                 cx, cy = margin + x / UNITS_PER_INCH * factor, margin + y / UNITS_PER_INCH * factor
@@ -1103,6 +1115,11 @@ class BlockScreenMixin:
                     " in. Accept stages the part; Save Changes persists it.")
             else:
                 text = ("Click an existing empty area." if selecting_existing else
+                        "Click a highlighted area." if regions else
+                        "Click a bend or a boundary to finish; Undo Point removes the last point."
+                        if connected_mode.get() and endpoints else
+                        "Click a boundary to start the connected seam."
+                        if connected_mode.get() else
                         "Click on or inside a corner circle, or choose another boundary point."
                         if len(endpoints) == 1 else "Click the first seam endpoint." if not endpoints else
                         "Click one of the highlighted areas.")
@@ -1115,13 +1132,54 @@ class BlockScreenMixin:
                 message.configure(state="disabled")
 
         def click(event):
-            nonlocal endpoints, regions, chosen, error_text
+            nonlocal endpoints, regions, chosen, error_text, path_regions
             factor = zoom()
             margin = drawing_margin()
             point = ((event.x - margin) / factor * UNITS_PER_INCH,
                      (event.y - margin) / factor * UNITS_PER_INCH)
             error_text = ""
-            if len(endpoints) < 2 and not selecting_existing:
+            if connected_mode.get() and not regions and not selecting_existing:
+                tolerance = (target_radius() + 1) / factor * UNITS_PER_INCH
+                try:
+                    point = snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance,
+                                               corner_targets=targets if endpoints else None)
+                    if not endpoints:
+                        choices = []
+                        for region in empty_regions(block, parts, placements):
+                            boundary_point = nearest_points(Point(point), region.boundary)[1]
+                            distance = Point(point).distance(boundary_point)
+                            if distance <= 1:
+                                choices.append((distance, region, (boundary_point.x, boundary_point.y)))
+                        if not choices:
+                            raise FieldError("Choice", "Draw Seam", reason="seam_geometry",
+                                             detail="Start the connected seam on an empty area's boundary.")
+                        _, _, point = min(choices, key=lambda item: item[0])
+                        path_regions = [region for _, region, boundary in choices
+                                        if math.dist(boundary, point) <= 0.001]
+                        endpoints = [point]
+                    else:
+                        options = []
+                        for region in path_regions:
+                            boundary = nearest_points(Point(point), region.boundary)[1]
+                            complete = Point(point).distance(boundary) <= 1
+                            candidate = (boundary.x, boundary.y) if complete else point
+                            result = connected_seam_region(region, [*endpoints, candidate], complete)
+                            if result is not None:
+                                options.append((region, candidate, complete, result))
+                        if not options:
+                            raise FieldError("Choice", "Draw Seam", reason="seam_geometry", detail=(
+                                "The seam must stay inside one empty area without crossing itself or a part. "
+                                "Choose another point or use Undo Point."))
+                        _, point, complete, result = options[0]
+                        endpoints.append(point)
+                        if complete:
+                            regions = result
+                        else:
+                            path_regions = [region for region, candidate, is_complete, _ in options
+                                            if not is_complete and math.dist(candidate, point) <= 0.001]
+                except FieldError as error:
+                    error_text = self.db.error_message(error)
+            elif len(endpoints) < 2 and not selecting_existing and not connected_mode.get():
                 # Include the outer pixel of the two-pixel circle outline in its hit area.
                 tolerance = (target_radius() + 1) / factor * UNITS_PER_INCH
                 try:
@@ -1149,15 +1207,28 @@ class BlockScreenMixin:
             draw()
 
         def reset():
-            nonlocal endpoints, regions, chosen, error_text, selecting_existing
+            nonlocal endpoints, regions, chosen, error_text, selecting_existing, path_regions
             endpoints, regions, chosen, error_text = [], [], None, ""
             selecting_existing = False
+            path_regions = []
             draw()
 
         def select_existing():
-            nonlocal endpoints, regions, chosen, error_text, selecting_existing
+            nonlocal endpoints, regions, chosen, error_text, selecting_existing, path_regions
             endpoints, regions, chosen, error_text = [], empty_regions(block, parts, placements), None, ""
             selecting_existing = True
+            path_regions = []
+            draw()
+
+        def undo_point():
+            nonlocal endpoints, regions, chosen, error_text, path_regions
+            if endpoints:
+                endpoints = endpoints[:-1]
+                regions, chosen, error_text = [], None, ""
+                path_regions = [region for region in empty_regions(block, parts, placements)
+                                if endpoints and Point(endpoints[0]).distance(region.boundary) <= 0.001
+                                and (len(endpoints) == 1 or
+                                     connected_seam_region(region, endpoints) is not None)]
             draw()
 
         def check_gaps():
@@ -1188,6 +1259,7 @@ class BlockScreenMixin:
             window.destroy()
 
         self.button(gap_controls, "Check Gaps", check_gaps)
+        undo_button = self.button(gap_controls, "Undo Point", undo_point)
         self.button(controls, "Reset Seam", reset)
         self.button(controls, "Select Empty Area", select_existing)
         self.button(controls, "Accept Part", accept)
@@ -1196,6 +1268,7 @@ class BlockScreenMixin:
         canvas.bind("<Button-1>", lambda event: self.command(lambda: click(event))())
         form.variables["PartColor"].trace_add("write", draw)
         gap_form.variables["GapSize"].trace_add("write", clear_gap_check)
+        connected_mode.trace_add("write", draw)
         draw()
 
     def open_block_sketch(self, block_id=None, on_change=None):
