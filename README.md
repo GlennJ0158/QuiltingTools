@@ -445,6 +445,13 @@ vertices are rounded to the nearest millionth of an inch for storage; the
 resulting part must still fit its neighbors. A seam is a preview boundary, not
 a separately saved object.
 
+**Check Gaps** marks and outlines uncovered base areas without changing the
+sketch. Set **Gap Size** in finished inches (default 1/16); an area is reported
+only when the diameter of the largest circle that fits inside it exceeds that
+value. Unfinished areas and gaps at the block edge are included; applique does
+not fill a base gap, and a preview seam is not yet a part. Changing the threshold
+clears the marks until checked again.
+
 For an otherwise-empty draft block, **Circular Design** opens a temporary preview
 of the entire block as a design box. Choose a circle or a semicircle (flat edge
 at the bottom), diameter and colors; enter its unscaled upper-left position, drag

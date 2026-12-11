@@ -15,7 +15,7 @@ from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_TRAY_GAP,
     align_placement, automatic_grid_step, circular_design, cutting_shape, empty_regions, equilateral_height,
     finished_shape, gap_part, part_from_bounding_box, placed_shape, placement_fits, snap_seam_endpoint,
-    seam_corner_targets, split_empty_region, validate_layout,
+    seam_corner_targets, split_empty_region, uncovered_gaps, validate_layout,
 )
 from .model import (
     Field, FieldError, UNITS_PER_INCH, caption, display_fractional_measurement, display_measurement,
@@ -988,12 +988,16 @@ class BlockScreenMixin:
         window = self.dialog("Draw Seam", "Draw Seam")
         self.show_partial_sketch_window(window, 950, 760)
         self.add_sketch_window_controls(window)
-        ttk.Label(window, text="Click two boundary points to draw a seam across one empty area. "
-                  "Then select a triangle or four-sided area to fill.",
-                  wraplength=850, padding=8).pack(anchor="w")
+        ttk.Label(window, text="Choose two boundary points, then select an area to fill.",
+                  wraplength=700, padding=4).pack(anchor="w")
         form = Form(window, (Field("PartName", required=True, default="Seam part"),
                              Field("PartColor", "choice", choices=tuple(colors), default=colors[0])), columns=2)
         form.pack(fill="x")
+        gap_controls = ttk.Frame(window)
+        gap_controls.pack(fill="x")
+        gap_form = Form(gap_controls, (Field("GapSize", "length", default="1/16", width=8),), columns=1)
+        gap_form.configure(padding=0)
+        gap_form.pack(side="left")
         canvas = tk.Canvas(window, width=650, height=440, background="white", highlightthickness=0)
         message_frame = ttk.Frame(window, padding=4)
         message = tk.Text(message_frame, height=4, width=1, wrap="word", state="disabled",
@@ -1013,6 +1017,8 @@ class BlockScreenMixin:
         selecting_existing = False
         error_text = ""
         targets = []
+        gaps = []
+        gap_summary = ""
 
         def target_radius():
             return canvas.winfo_fpixels("0.125i")
@@ -1071,6 +1077,20 @@ class BlockScreenMixin:
                                        fill="red", tags=("seam-line",))
                 else:
                     canvas.create_line(*coords, fill="red", width=3, tags=("seam-line",))
+            for gap in gaps:
+                coordinates = [coord for x, y in gap.exterior.coords
+                               for coord in (margin + x / UNITS_PER_INCH * factor,
+                                             margin + y / UNITS_PER_INCH * factor)]
+                canvas.create_line(*coordinates, fill="#d00000", width=2, tags=("gap-outline",))
+                for ring in gap.interiors:
+                    coordinates = [coord for x, y in ring.coords
+                                   for coord in (margin + x / UNITS_PER_INCH * factor,
+                                                 margin + y / UNITS_PER_INCH * factor)]
+                    canvas.create_line(*coordinates, fill="#d00000", width=2, tags=("gap-outline",))
+                point = gap.representative_point()
+                cx, cy = margin + point.x / UNITS_PER_INCH * factor, margin + point.y / UNITS_PER_INCH * factor
+                canvas.create_oval(cx - radius, cy - radius, cx + radius, cy + radius,
+                                   outline="#d00000", width=2, tags=("gap-marker",))
             if error_text:
                 text = error_text
             elif chosen is not None:
@@ -1086,6 +1106,8 @@ class BlockScreenMixin:
                         "Click on or inside a corner circle, or choose another boundary point."
                         if len(endpoints) == 1 else "Click the first seam endpoint." if not endpoints else
                         "Click one of the highlighted areas.")
+            if gap_summary:
+                text += "\n" + gap_summary
             if message.get("1.0", "end-1c") != text:
                 message.configure(state="normal")
                 message.delete("1.0", "end")
@@ -1138,6 +1160,21 @@ class BlockScreenMixin:
             selecting_existing = True
             draw()
 
+        def check_gaps():
+            nonlocal gaps, gap_summary
+            minimum = measurement(gap_form.variables["GapSize"].get(), "GapSize")
+            gaps = uncovered_gaps(block, parts, placements, minimum)
+            gap_summary = (f"Check Gaps: {len(gaps)} uncovered "
+                           f"{'area' if len(gaps) == 1 else 'areas'} above "
+                           f"{display_measurement(minimum)} in (finished size). "
+                           "Unfinished areas are included; red marks indicate their locations.")
+            draw()
+
+        def clear_gap_check(*_):
+            nonlocal gaps, gap_summary
+            gaps, gap_summary = [], ""
+            draw()
+
         def accept():
             if chosen is None:
                 raise FieldError("Choice", "Draw Seam", reason="seam_geometry", detail="Select an area first.")
@@ -1150,6 +1187,7 @@ class BlockScreenMixin:
             accepted(part, position)
             window.destroy()
 
+        self.button(gap_controls, "Check Gaps", check_gaps)
         self.button(controls, "Reset Seam", reset)
         self.button(controls, "Select Empty Area", select_existing)
         self.button(controls, "Accept Part", accept)
@@ -1157,6 +1195,7 @@ class BlockScreenMixin:
         canvas.bind("<Configure>", draw)
         canvas.bind("<Button-1>", lambda event: self.command(lambda: click(event))())
         form.variables["PartColor"].trace_add("write", draw)
+        gap_form.variables["GapSize"].trace_add("write", clear_gap_check)
         draw()
 
     def open_block_sketch(self, block_id=None, on_change=None):

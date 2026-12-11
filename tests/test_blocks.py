@@ -11,7 +11,7 @@ from quilting.blocks import (
     SKETCH_GRID_STEP, align_placement, automatic_grid_step, circular_design, custom_triangle, cutting_shape, finished_shape, fit_linear_polygon,
     parse_part, part_bounding_box,
     empty_regions, gap_part, part_from_bounding_box, placed_shape, seam_corner_targets, snap_seam_endpoint,
-    split_empty_region, triangle_vertices, validate_layout,
+    split_empty_region, triangle_vertices, uncovered_gaps, validate_layout,
 )
 from quilting.block_templates import BLOCK_TEMPLATES
 from quilting.database import Database, UpgradeRequired
@@ -55,6 +55,51 @@ class BlockTests(unittest.TestCase):
             vertices = triangle_vertices(region)
             self.assertEqual(len(vertices), 3)
             self.assertTrue(all(isinstance(coordinate, int) for point in vertices for coordinate in point))
+
+    def test_gap_check_uses_inscribed_circle_diameter_and_inclusive_threshold(self):
+        current = self.db.get_block(self.db.add_block(block(FinishedWidth="1", FinishedLength="1")))
+        triangle = Polygon(((0, 0), (1_000_000, 125_000), (1_000_000, 1_000_000), (0, 1_000_000)))
+        occupied, placement = gap_part(triangle, "Red")
+        occupied["ID"] = -1
+        placement.update(ID=-1, BlockPartID=-1)
+        # The triangular opening has diameter 1 + 1/8 - sqrt(1 + (1/8)^2) inches.
+        self.assertEqual(len(uncovered_gaps(current, [occupied], [placement], 117_217)), 1)
+        self.assertEqual(uncovered_gaps(current, [occupied], [placement], 117_218), [])
+        self.assertEqual(uncovered_gaps(current, [occupied], [placement], 125_000), [])
+
+    def test_gap_check_handles_threshold_scale_edges_applique_and_tray(self):
+        current = self.db.get_block(self.db.add_block(block(Scale="200")))
+        occupied = {**parse_part(part(PartWidth="9.9375", PartLength="10", NumberInBlock="1")), "ID": 1}
+        applique = {**parse_part(part(PartWidth="1", PartLength="10", NumberInBlock="1",
+                                      Applique="Yes")), "ID": 2}
+        positions = [
+            {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 0, "Y": 0, "Rotation": 0, "Mirrored": False},
+            {"ID": 2, "BlockPartID": 2, "Instance": 1, "X": 9_000_000, "Y": 0,
+             "Rotation": 0, "Mirrored": False},
+        ]
+        self.assertEqual(uncovered_gaps(current, [occupied, applique], positions, 125_000), [])
+        self.assertEqual(len(uncovered_gaps(current, [occupied, applique], positions, 124_999)), 1)
+        self.assertEqual(uncovered_gaps(current, [occupied, applique], positions, 125_001), [])
+        positions[0]["X"] = current["FinishedWidth"] + 1_000_000
+        self.assertEqual(len(uncovered_gaps(current, [occupied, applique], positions, 125_000)), 1)
+
+    def test_gap_check_verifies_threshold_around_interior_part(self):
+        current = self.db.get_block(self.db.add_block(block()))
+        occupied = {**parse_part(part(PartWidth="3.1", PartLength="3.1", NumberInBlock="1")), "ID": 1}
+        position = {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 3_000_000, "Y": 4_200_000,
+                    "Rotation": 0, "Mirrored": False}
+        self.assertEqual(len(uncovered_gaps(current, [occupied], [position], 4_752_729)), 1)
+        self.assertEqual(uncovered_gaps(current, [occupied], [position], 4_752_730), [])
+
+    def test_gap_check_reports_each_separate_uncovered_area(self):
+        current = self.db.get_block(self.db.add_block(block()))
+        occupied = {**parse_part(part(PartWidth="2", PartLength="10", NumberInBlock="1")), "ID": 1}
+        position = {"ID": 1, "BlockPartID": 1, "Instance": 1, "X": 4_000_000, "Y": 0,
+                    "Rotation": 0, "Mirrored": False}
+        gaps = uncovered_gaps(current, [occupied], [position], 62_500)
+        self.assertEqual(len(gaps), 2)
+        self.assertEqual(sorted(region.bounds for region in gaps),
+                         [(0, 0, 4_000_000, 10_000_000), (6_000_000, 0, 10_000_000, 10_000_000)])
 
     def test_seam_endpoint_snaps_to_nearest_edge_or_corner_then_grid(self):
         target = self.db.get_block(self.db.add_block(block()))

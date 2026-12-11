@@ -135,7 +135,12 @@ SCREEN_HELP = {
                   "After the first point, blue circles mark corners that can form a valid seam. "
                   "Each circle is 1/4 inch in diameter on screen using the display's reported scaling. "
                   "Clicks on or inside a circle select its exact corner. Other boundary points remain available. "
-                  "An invalid second point keeps the first point and displays drawing-specific advice."),
+                  "An invalid second point keeps the first point and displays drawing-specific advice. "
+                  "Check Gaps outlines and marks uncovered base areas larger than Gap Size, including "
+                  "unfinished areas; a preview seam is not a part. Gap Size is the diameter of the largest "
+                  "circle that fits in an area, "
+                  "measured at finished block scale; areas at or below it are ignored. "
+                  "The check does not change any parts."),
     "Fabric Rules": ("Set fabric selection rules for this block.", "Choose Legacy, Distinct, or Grouped. "
                      "Assign the same group name to positions that must share a fabric name; blank "
                      "positions are independent. Distinct also prefers different names across groups."),
@@ -419,6 +424,9 @@ FIELD_HELP = {
     "SnapSize": ("Choose the placement snap interval.", "Choose 1, 1/2, 1/4 or 1/8 inch independently "
                  "of the visible grid. Nearby part edges and all four block edges use exact geometry "
                  "and may snap between grid lines. Settings last for the current sketch session."),
+    "GapSize": ("Set the minimum reported gap size.", "Enter a positive finished-size measurement in inches. "
+                "Check Gaps reports uncovered areas only when the largest circle that fits inside "
+                "has a diameter greater than this value. The default is 1/16 inch."),
     "Mirror": ("Mirror the selected instance.", "Mirror horizontally before rotation."),
     "BlockSketch": ("Finished-size block sketch.", "Position each instance using the placement controls."),
     "DimensionEntry": ("Choose how to enter part dimensions.", "Side Dimensions edits the existing sizes. "
@@ -572,6 +580,8 @@ BUTTON_HELP = {
     "Reset Seam": ("Discard the preview seam.", "Choose new seam endpoints without changing the block."),
     "Select Empty Area": ("Choose an existing gap.", "Select an existing supported empty area without "
                           "drawing another seam."),
+    "Check Gaps": ("Mark uncovered areas.", "Mark uncovered base areas larger than Gap Size, including "
+                   "unfinished areas. Applique does not fill base gaps. This does not move or resize parts."),
     "Accept Part": ("Stage the selected part.", "Create the fixed part in the working sketch. "
                         "Save Changes persists it together with other staged edits."),
     "Center": ("Center the curved shape.", "Center the circle or semicircle bounding box within the block."),
@@ -701,7 +711,7 @@ SCREEN_FIELDS = {
                      Field("Rotation"), Field("Mirror"), Field("GridSize"), Field("SnapSize")),
     "Circular Design": (Field("Shape"), Field("Diameter"), Field("PositionX"), Field("PositionY"),
                         Field("CircleColor"), Field("BackgroundColor")),
-    "Draw Seam": (Field("PartName"), Field("PartColor")),
+    "Draw Seam": (Field("PartName"), Field("PartColor"), Field("GapSize")),
     "Fabric Rules": (Field("FabricRule"), Field("FabricGroup")),
     "Compare Block Sketches": (Field("BlockSketch"),),
     "QuiltBlock Filter": BLOCK_FILTER_FIELDS,
@@ -790,7 +800,7 @@ SCREEN_BUTTONS = {
     "Block Sketch": ("Full Screen", "Partial Screen", "Return to Tray", "Revert Part",
                      "Circular Design", "Draw Seam", "Save Changes", "Print Sketch", "Close"),
     "Circular Design": ("Center", "Bottom Center", "Accept Design", "Cancel"),
-    "Draw Seam": ("Full Screen", "Partial Screen", "Reset Seam", "Select Empty Area", "Accept Part", "Cancel"),
+    "Draw Seam": ("Full Screen", "Partial Screen", "Check Gaps", "Reset Seam", "Select Empty Area", "Accept Part", "Cancel"),
     "Fabric Rules": ("Apply Group", "Save Selection and Return", "Cancel"),
     "Compare Block Sketches": ("Close",),
     "QuiltBlock Filter": ("Apply", "Clear Fields", "Cancel"),

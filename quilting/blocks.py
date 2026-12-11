@@ -8,7 +8,7 @@ from itertools import combinations, permutations
 
 from shapely import affinity, make_valid
 from shapely.geometry import LineString, Point, Polygon, box
-from shapely.ops import nearest_points, split, unary_union
+from shapely.ops import nearest_points, polylabel, split, unary_union
 
 from .model import (COLOR_VALUES, MAX_INCHES, Field, FieldError, UNITS_PER_INCH, display_measurement,
                     measurement, validate_fields)
@@ -475,6 +475,40 @@ def empty_regions(block, parts, placements):
     regions = [empty] if empty.geom_type == "Polygon" else list(empty.geoms)
     return [region for region in regions if not region.is_empty and region.geom_type == "Polygon"
             and not precision_sliver(region)]
+
+
+def uncovered_gaps(block, parts, placements, minimum_diameter):
+    """Find uncovered base areas wider than the finished-size diameter threshold."""
+    scale = float(Decimal(block["Scale"]) / 100)
+    target = box(0, 0, block["FinishedWidth"], block["FinishedLength"])
+    lookup = {part["ID"]: part for part in parts}
+    bases = [placed_shape(lookup[p["BlockPartID"]], p, UNITS_PER_INCH)
+             for p in placements if not lookup[p["BlockPartID"]]["Applique"]
+             and p["X"] < block["FinishedWidth"] + SKETCH_TRAY_GAP]
+    uncovered = target.difference(unary_union(bases))
+    regions = [uncovered] if uncovered.geom_type == "Polygon" else list(uncovered.geoms)
+    radius = minimum_diameter / (2 * scale)
+    result = []
+    for region in regions:
+        if region.geom_type != "Polygon" or region.is_empty:
+            continue
+        left, top, right, bottom = region.bounds
+        if min(right - left, bottom - top) <= 2 * radius:
+            continue
+        inner = region.buffer(-radius, quad_segs=64)
+        if inner.is_empty:
+            continue
+        components = [inner] if inner.geom_type == "Polygon" else inner.geoms
+        boundary = region.boundary
+        if any(component.representative_point().distance(boundary) > radius for component in components):
+            result.append(region)
+            continue
+        # Offset curves are polygonal approximations near concave corners.
+        # Confirm borderline cases against the actual boundary.
+        point = polylabel(region, tolerance=0.001)
+        if point.distance(boundary) > radius:
+            result.append(region)
+    return result
 
 
 def seam_boundary_corners(regions):
