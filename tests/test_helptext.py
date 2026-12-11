@@ -68,6 +68,23 @@ class HelpTextTests(unittest.TestCase):
         self.db = Database(self.path)
         self.assertEqual(self.db.help_pair(*key)[1], "Custom seam help")
 
+    def test_connected_seam_help_updates_old_default_and_preserves_custom_text(self):
+        key = ("Draw Seam", "ScreenHelp")
+        hover, full = default_help()[key]
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText=? WHERE TableName=? AND FieldName=?",
+                (full.split(" For a seam with bends,")[0], *key))
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key), (hover, full))
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='Custom seam help' WHERE TableName=? AND FieldName=?", key)
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair(*key)[1], "Custom seam help")
+
     def test_generated_help_and_user_edits_survive_reopen_and_backup(self):
         defaults = default_help()
         rows = self.db.help_rows()

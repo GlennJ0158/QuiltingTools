@@ -140,7 +140,12 @@ SCREEN_HELP = {
                   "unfinished areas; a preview seam is not a part. Gap Size is the diameter of the largest "
                   "circle that fits in an area, "
                   "measured at finished block scale; areas at or below it are ignored. "
-                  "The check does not change any parts."),
+                  "The check does not change any parts. "
+                  "For a seam with bends, turn on Connected Seam before starting. Click a boundary, "
+                  "click bend points inside the empty area, then click a boundary to finish. "
+                  "Undo Point removes the last point; Reset Seam starts over. The line cannot cross "
+                  "itself, a part, or the boundary before its endpoint. The resulting part must be "
+                  "a straight-sided triangle or four-sided shape."),
     "Fabric Rules": ("Set fabric selection rules for this block.", "Choose Legacy, Distinct, or Grouped. "
                      "Assign the same group name to positions that must share a fabric name; blank "
                      "positions are independent. Distinct also prefers different names across groups."),
@@ -427,6 +432,9 @@ FIELD_HELP = {
     "GapSize": ("Set the minimum reported gap size.", "Enter a positive finished-size measurement in inches. "
                 "Check Gaps reports uncovered areas only when the largest circle that fits inside "
                 "has a diameter greater than this value. The default is 1/16 inch."),
+    "ConnectedSeam": ("Draw a seam with bends.", "Enable before starting; click a boundary, then bend "
+                      "points in the empty area, then a boundary to finish. Undo Point removes the last "
+                      "point. Reset Seam clears the path."),
     "Mirror": ("Mirror the selected instance.", "Mirror horizontally before rotation."),
     "BlockSketch": ("Finished-size block sketch.", "Position each instance using the placement controls."),
     "DimensionEntry": ("Choose how to enter part dimensions.", "Side Dimensions edits the existing sizes. "
@@ -582,6 +590,8 @@ BUTTON_HELP = {
                           "drawing another seam."),
     "Check Gaps": ("Mark uncovered areas.", "Mark uncovered base areas larger than Gap Size, including "
                    "unfinished areas. Applique does not fill base gaps. This does not move or resize parts."),
+    "Undo Point": ("Remove the last connected seam point.", "Remove the last point, including a "
+                   "completed endpoint, without changing the block."),
     "Accept Part": ("Stage the selected part.", "Create the fixed part in the working sketch. "
                         "Save Changes persists it together with other staged edits."),
     "Center": ("Center the curved shape.", "Center the circle or semicircle bounding box within the block."),
@@ -711,7 +721,7 @@ SCREEN_FIELDS = {
                      Field("Rotation"), Field("Mirror"), Field("GridSize"), Field("SnapSize")),
     "Circular Design": (Field("Shape"), Field("Diameter"), Field("PositionX"), Field("PositionY"),
                         Field("CircleColor"), Field("BackgroundColor")),
-    "Draw Seam": (Field("PartName"), Field("PartColor"), Field("GapSize")),
+    "Draw Seam": (Field("PartName"), Field("PartColor"), Field("GapSize"), Field("ConnectedSeam")),
     "Fabric Rules": (Field("FabricRule"), Field("FabricGroup")),
     "Compare Block Sketches": (Field("BlockSketch"),),
     "QuiltBlock Filter": BLOCK_FILTER_FIELDS,
@@ -800,7 +810,8 @@ SCREEN_BUTTONS = {
     "Block Sketch": ("Full Screen", "Partial Screen", "Return to Tray", "Revert Part",
                      "Circular Design", "Draw Seam", "Save Changes", "Print Sketch", "Close"),
     "Circular Design": ("Center", "Bottom Center", "Accept Design", "Cancel"),
-    "Draw Seam": ("Full Screen", "Partial Screen", "Check Gaps", "Reset Seam", "Select Empty Area", "Accept Part", "Cancel"),
+    "Draw Seam": ("Full Screen", "Partial Screen", "Check Gaps", "Undo Point", "Reset Seam",
+                  "Select Empty Area", "Accept Part", "Cancel"),
     "Fabric Rules": ("Apply Group", "Save Selection and Return", "Cancel"),
     "Compare Block Sketches": ("Close",),
     "QuiltBlock Filter": ("Apply", "Clear Fields", "Cancel"),

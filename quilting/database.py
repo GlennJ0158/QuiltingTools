@@ -973,6 +973,10 @@ class Database:
         self.connection.execute(
             "UPDATE HelpText SET FullText=? WHERE TableName='Draw Seam' AND FieldName='ScreenHelp' "
             "AND HoverText=? AND FullText=?", (full, hover, previous_seam))
+        previous_seam = full.split(" For a seam with bends,")[0]
+        self.connection.execute(
+            "UPDATE HelpText SET FullText=? WHERE TableName='Draw Seam' AND FieldName='ScreenHelp' "
+            "AND HoverText=? AND FullText=?", (full, hover, previous_seam))
         old_seam = ("Create a part from empty space.",
                     "Click two boundary points of the same empty area to preview a seam, then click a triangle, "
                     "rectangle or square to fill. Endpoints snap to nearby vertices or the snap grid and boundary. "

@@ -591,6 +591,43 @@ def split_empty_region(block, parts, placements, start, end, tolerance):
     return tuple((point.x, point.y) for point in endpoints), regions
 
 
+def connected_seam_region(region, points, complete=False):
+    """Validate a connected path inside one region and optionally split it."""
+    if len(points) < 2:
+        return None
+    line = LineString(points)
+    if (line.length <= 1 or not line.is_simple
+            or any(math.dist(a, b) <= 1 for a, b in zip(points, points[1:]))
+            or not line.relate_pattern(region, "TFF**F***")
+            or Point(points[0]).distance(region.boundary) > 0.001
+            or any(not region.contains(Point(point)) for point in points[1:-1])):
+        return None
+    if not complete:
+        return [] if region.contains(Point(points[-1])) else None
+    if Point(points[-1]).distance(region.boundary) > 0.001:
+        return None
+    start, second, before_end, end = points[0], points[1], points[-2], points[-1]
+    start_length, end_length = math.dist(start, second), math.dist(before_end, end)
+    extended = LineString([
+        (start[0] + (start[0] - second[0]) / start_length * 0.1,
+         start[1] + (start[1] - second[1]) / start_length * 0.1),
+        *points,
+        (end[0] + (end[0] - before_end[0]) / end_length * 0.1,
+         end[1] + (end[1] - before_end[1]) / end_length * 0.1),
+    ])
+    result = split(region, extended)
+    if len(result.geoms) != 2 or any(precision_sliver(piece) for piece in result.geoms):
+        return None
+    return list(result.geoms)
+
+
+def connected_seam_targets(regions, points):
+    """Find boundary corners that complete the current connected path."""
+    return [corner for corner in seam_boundary_corners(regions)
+            if any(connected_seam_region(region, [*points, corner], complete=True) is not None
+                   for region in regions)]
+
+
 def region_vertices(region, count=None):
     """Return representable integer vertices for a straight-sided region."""
     if region.geom_type != "Polygon" or region.is_empty or region.interiors:

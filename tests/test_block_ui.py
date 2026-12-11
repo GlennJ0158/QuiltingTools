@@ -145,6 +145,107 @@ class BlockUITests(unittest.TestCase):
         self.errors.assert_called_once()
         self.assertEqual(self.db.block_placements(block_id), before)
 
+    def test_connected_seam_undo_and_save_next_to_existing_part(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="10", NumberInBlock="1"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        mode = next(w for w in descendants(dialog) if isinstance(w, ttk.Checkbutton)
+                    and w.cget("text") == "Connected Seam")
+        mode.invoke()
+        self.root.update()
+        self.assertLessEqual(mode.winfo_rootx() + mode.winfo_width(),
+                             dialog.winfo_rootx() + dialog.winfo_width())
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+
+        def point(x, y):
+            canvas.event_generate("<Button-1>", x=round(left + (right-left)*x/10),
+                                  y=round(top + (bottom-top)*y/10), when="now")
+            self.root.update()
+
+        point(2, 0)
+        self.assertEqual(str(mode.cget("state")), "disabled")
+        point(5, 3)
+        self.assertEqual(len(canvas.coords(canvas.find_withtag("seam-line")[0])), 4)
+        point(0, 5)
+        message = next(w for w in descendants(dialog) if isinstance(w, tk.Text))
+        self.assertIn("without crossing", message.get("1.0", "end"))
+        self.assertEqual(len(canvas.coords(canvas.find_withtag("seam-line")[0])), 4)
+        point(2, 6)
+        self.assertEqual(len(canvas.find_withtag("seam-region")), 2)
+        self.click(dialog, "Undo Point")
+        self.assertEqual(len(canvas.find_withtag("seam-region")), 0)
+        point(2, 6)
+        point(2.8, 3)
+        self.assertIn("Selected Custom Triangle", message.get("1.0", "end"))
+        self.click(dialog, "Accept Part")
+        self.assertEqual(len(self.db.block_parts(block_id)), 1)
+        self.click(sketch, "Save Changes")
+        self.assertEqual(len(self.db.block_parts(block_id)), 2)
+        self.assertEqual(self.db.block_parts(block_id)[1]["Shape"], "Custom Triangle")
+        self.errors.assert_not_called()
+
+    def test_connected_seam_reset_and_undo_return_to_start(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        self.click(self.app.dialogs[-1], "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        mode = next(w for w in descendants(dialog) if isinstance(w, ttk.Checkbutton)
+                    and w.cget("text") == "Connected Seam")
+        mode.invoke()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        canvas.event_generate("<Button-1>", x=round((left + right) / 2),
+                              y=round((top + bottom) / 2), when="now")
+        message = next(w for w in descendants(dialog) if isinstance(w, tk.Text))
+        self.assertIn("Start the connected seam", message.get("1.0", "end"))
+        self.assertFalse(canvas.find_withtag("seam-line"))
+        canvas.event_generate("<Button-1>", x=round(left), y=round(top), when="now")
+        self.click(dialog, "Undo Point")
+        self.assertFalse(canvas.find_withtag("seam-line"))
+        self.assertEqual(str(mode.cget("state")), "normal")
+        canvas.event_generate("<Button-1>", x=round(left), y=round(top), when="now")
+        self.click(dialog, "Reset Seam")
+        self.assertFalse(canvas.find_withtag("seam-line"))
+        self.assertEqual(str(mode.cget("state")), "normal")
+        self.errors.assert_not_called()
+
+    def test_connected_seam_multiple_bends_saves_quadrilateral(self):
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="10", NumberInBlock="1"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        mode = next(w for w in descendants(dialog) if isinstance(w, ttk.Checkbutton)
+                    and w.cget("text") == "Connected Seam")
+        mode.invoke()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, right, bottom = canvas.coords(canvas.find_withtag("block-outline")[0])
+        for x, y in ((2, 0), (5, 2), (5, 6), (2, 8), (3, 4)):
+            canvas.event_generate("<Button-1>", x=round(left + (right-left)*x/10),
+                                  y=round(top + (bottom-top)*y/10), when="now")
+            self.root.update()
+        message = next(w for w in descendants(dialog) if isinstance(w, tk.Text))
+        self.assertIn("Selected ", message.get("1.0", "end"))
+        self.click(dialog, "Accept Part")
+        self.click(sketch, "Save Changes")
+        self.assertEqual(len(self.db.block_parts(block_id)), 2)
+        self.assertNotEqual(self.db.block_parts(block_id)[1]["Shape"], "Custom Triangle")
+        self.errors.assert_not_called()
+
     def test_draw_seam_at_fractional_part_corner_saves_and_fills_after_reopening(self):
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(
@@ -2126,7 +2227,7 @@ class BlockUITests(unittest.TestCase):
         seam.deiconify()
         self.root.update()
         check_window(seam, 950, 760,
-                     ("Full Screen", "Partial Screen", "Screen Help", "Check Gaps", "Reset Seam", "Select Empty Area",
+                     ("Full Screen", "Partial Screen", "Screen Help", "Check Gaps", "Undo Point", "Reset Seam", "Select Empty Area",
                       "Accept Part", "Cancel"))
 
     def test_sketch_maximize_restore_expands_proportionally_and_preserves_edits(self):
