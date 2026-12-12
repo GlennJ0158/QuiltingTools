@@ -35,7 +35,8 @@ Tkinter must be available in the Python installation.
 The Windows build workflow packages the application as a standalone
 `QuiltingTools.exe`. Download the `QuiltingTools-windows` artifact from a
 successful workflow run and extract `QuiltingTools.exe`. Python does not need to
-be installed on the target computer.
+be installed on the target computer. The workflow checks that the packaged
+executable opens its main window before uploading it.
 
 To build locally on Windows, use a Python installation with Tcl/Tk support:
 
