@@ -41,17 +41,13 @@ executable opens its main window before uploading it.
 To build locally on Windows, use a Python installation with Tcl/Tk support:
 
 ```powershell
-py -3.12 -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-build.txt
-python -c "import tkinter; print(tkinter.Tcl().eval('info patchlevel'))"
-python -m PyInstaller --noconfirm --clean QuiltingTools.spec
+.\build-windows.ps1
 ```
 
-The executable is created at `dist\QuiltingTools.exe`. PyInstaller bundles
-Tcl/Tk when building from a Python installation that includes Tkinter.
-If the Tkinter check fails, install or repair Python with its Tcl/Tk component
-enabled before building.
+The script creates an isolated `.venv-build` with Python 3.12, installs
+`requirements-build.txt`, checks Tkinter/Tcl, and builds the standalone
+`dist\QuiltingTools.exe`. If the Tkinter check fails, install or repair Python
+with its Tcl/Tk component enabled before building.
 
 ### Navigation and help
 

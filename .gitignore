@@ -4,5 +4,6 @@ __pycache__/
 *.db-*
 *.sqlite*
 .venv/
+.venv-build/
 build/
 dist/
