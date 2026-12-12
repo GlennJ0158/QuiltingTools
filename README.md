@@ -38,20 +38,48 @@ successful workflow run and extract `QuiltingTools.exe`. Python does not need to
 be installed on the target computer. The workflow checks that the packaged
 executable opens its main window before uploading it.
 
-To build locally on Windows, use a Python installation with Tcl/Tk support:
+To build locally, use Windows with Git and Python 3.12 installed. Enable
+Python's Tcl/Tk component during installation. In PowerShell, clone the current
+source and enter its root directory:
+
+```powershell
+cd $HOME
+git clone https://github.com/GlennJ0158/QuiltingTools.git
+cd QuiltingTools
+```
+
+If you already have a clone, instead open PowerShell in its root directory and
+update it with `git pull --ff-only`. If you downloaded a source ZIP, extract it
+and enter the extracted directory containing `QuiltingTools.py`. Verify that
+the required build files are present:
+
+```powershell
+Test-Path .\requirements-build.txt
+Test-Path .\requirements.txt
+Test-Path .\QuiltingTools.spec
+```
+
+All three commands must return `True`. If not, check the current directory with
+`Get-Location` and use the current repository source; do not create an empty
+requirements file. The build requirements file installs the runtime
+requirements as well as PyInstaller.
+
+From that same directory, run each command in order, stopping if one fails:
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-build.txt
-python -c "import tkinter; print(tkinter.Tcl().eval('info patchlevel'))"
-python -m PyInstaller --noconfirm --clean QuiltingTools.spec
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe -c "import tkinter; print(tkinter.Tcl().eval('info patchlevel'))"
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean QuiltingTools.spec
 ```
 
-The executable is created at `dist\QuiltingTools.exe`. PyInstaller bundles
-Tcl/Tk when building from a Python installation that includes Tkinter.
-If the Tkinter check fails, install or repair Python with its Tcl/Tk component
-enabled before building.
+The executable is created at `dist\QuiltingTools.exe`; run it on Windows with
+`.\dist\QuiltingTools.exe`. PyInstaller bundles Python, Tcl/Tk, Shapely and
+the application's other required Python dependencies, so the target computer
+does not need a separate Python installation or virtual environment. Build on
+Windows for the intended Windows architecture. If the Tkinter check fails,
+install or repair Python with its Tcl/Tk component enabled, then recreate the
+virtual environment before building.
 
 ### Navigation and help
 
