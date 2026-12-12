@@ -21,6 +21,27 @@ jobs:
         run: python -c "import tkinter; print(tkinter.Tcl().eval('info patchlevel'))"
       - name: Build executable
         run: python -m PyInstaller --noconfirm --clean QuiltingTools.spec
+      - name: Verify executable starts
+        shell: pwsh
+        run: |
+          $database = Join-Path $env:RUNNER_TEMP "quilting-smoke.db"
+          try {
+            $process = Start-Process -FilePath (Resolve-Path "dist/QuiltingTools.exe") `
+              -ArgumentList @("--database", ('"{0}"' -f $database)) -PassThru
+            $deadline = (Get-Date).AddSeconds(90)
+            $window = $null
+            while ((Get-Date) -lt $deadline) {
+              $window = Get-Process -Name QuiltingTools -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowTitle -match '^Quilting Tools v.* - Fabric Inventory$' } |
+                Select-Object -First 1
+              if ($window) { break }
+              if ($process.HasExited) { throw "Executable exited before opening its main window." }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $window) { throw "Executable did not open its main window within 90 seconds." }
+          } finally {
+            Get-Process -Name QuiltingTools -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
