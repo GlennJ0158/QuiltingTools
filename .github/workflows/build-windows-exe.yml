@@ -21,9 +21,9 @@ jobs:
         run: python -c "import tkinter; print(tkinter.Tcl().eval('info patchlevel'))"
       - name: Build executable
         run: python -m PyInstaller --noconfirm --clean QuiltingTools.spec
-      - name: Upload executable folder
+      - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
           name: QuiltingTools-windows
-          path: dist/QuiltingTools/
+          path: dist/QuiltingTools.exe
           if-no-files-found: error
