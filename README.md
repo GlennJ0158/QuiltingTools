@@ -32,11 +32,10 @@ Tkinter must be available in the Python installation.
 
 ### Windows executable
 
-The Windows build workflow packages the application as a folder containing
-`QuiltingTools.exe` and its runtime files. Download and extract the
-`QuiltingTools-windows` artifact from a successful workflow run; keep the
-executable with the other files in that folder. Python does not need to be
-installed on the target computer.
+The Windows build workflow packages the application as a standalone
+`QuiltingTools.exe`. Download the `QuiltingTools-windows` artifact from a
+successful workflow run and extract `QuiltingTools.exe`. Python does not need to
+be installed on the target computer.
 
 To build locally on Windows, use a Python installation with Tcl/Tk support:
 
@@ -48,8 +47,8 @@ python -c "import tkinter; print(tkinter.Tcl().eval('info patchlevel'))"
 python -m PyInstaller --noconfirm --clean QuiltingTools.spec
 ```
 
-The executable and runtime files are created in `dist\QuiltingTools`. PyInstaller
-bundles Tcl/Tk when building from a Python installation that includes Tkinter.
+The executable is created at `dist\QuiltingTools.exe`. PyInstaller bundles
+Tcl/Tk when building from a Python installation that includes Tkinter.
 If the Tkinter check fails, install or repair Python with its Tcl/Tk component
 enabled before building.
 
