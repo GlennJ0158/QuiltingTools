@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 from shapely.geometry import Polygon
 
-from quilting.block_ui import display_part_measurement, visible_grid_step
+from quilting.block_ui import display_part_measurement, draw_block_sketch, visible_grid_step
 from quilting.blocks import gap_part
 from quilting.database import Database
-from quilting.model import measurement
+from quilting.model import ADD_ITEM, measurement
 from quilting.ui import Application, Form, RecordList
 from tests.test_blocks import block, part
 from tests.test_ui import descendants
@@ -59,6 +59,30 @@ class BlockUITests(unittest.TestCase):
     def click(self, parent, label):
         next(w for w in descendants(parent) if isinstance(w, ttk.Button) and w.cget("text") == label).invoke()
         self.root.update()
+
+    def test_part_color_add_item_and_custom_color_sketch(self):
+        block_id = self.db.add_block(block())
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Parts")
+        editor = self.app.dialogs[-1]
+        form = next(w for w in descendants(editor) if isinstance(w, Form) and "PartName" in w.variables)
+        self.assertIn(ADD_ITEM, form.widgets["PartColor"].cget("values"))
+        form.variables["PartColor"].set(ADD_ITEM)
+        form.widgets["PartColor"].event_generate("<<ComboboxSelected>>")
+        self.root.update()
+        dialog = self.app.dialogs[-1]
+        self.app.dialog_forms[dialog][0].variables["ListItem"].set("Ocean Blue")
+        self.click(dialog, "Add Item")
+        self.assertEqual(form.variables["PartColor"].get(), "Ocean Blue")
+        form.assign(part_entry(PartColor="Ocean Blue"))
+        self.click(editor, "Add")
+        self.assertEqual(self.db.block_parts(block_id)[0]["PartColor"], "Ocean Blue")
+        canvas = tk.Canvas(self.root)
+        parts = {row["ID"]: row for row in self.db.block_parts(block_id)}
+        draw_block_sketch(canvas, self.db.get_block(block_id), parts, self.db.block_placements(block_id))
+        fills = [canvas.itemcget(item, "fill") for item in canvas.find_withtag("placement")]
+        self.assertIn("#b8b8b8", fills)
+        self.errors.assert_not_called()
 
     def test_draw_seam_creates_a_staged_fixed_triangle(self):
         block_id = self.db.add_block(block())
@@ -1419,8 +1443,9 @@ class BlockUITests(unittest.TestCase):
         self.assertTrue(page.winfo_ismapped())
         choice = next(label for label, saved_id in self.app.approved_blocks.items() if saved_id == block_id)
         self.app.quilt_form.variables["ApprovedBlock"].set(choice)
-        self.click(self.app.quilt_page, "Set Block Quantity")
-        self.assertEqual(set(self.app.quilt_form.widgets["PartColor"].cget("values")), {"Red", "Yellow"})
+        self.click(self.app.quilt_page, "Add / Update Block")
+        self.assertTrue({"Red", "Yellow", ADD_ITEM} <= set(
+            self.app.quilt_form.widgets["PartColor"].cget("values")))
         self.assertIn("Unmapped colors: Red, Yellow", self.app.quilt_summary.cget("text"))
         for color in ("Red", "Yellow"):
             self.app.quilt_form.variables["PartColor"].set(color)
@@ -2427,7 +2452,7 @@ class BlockUITests(unittest.TestCase):
         form = self.app.quilt_form
         form.variables["ApprovedBlock"].set(next(iter(self.app.approved_blocks)))
         form.variables["Quantity"].set("2")
-        self.click(self.app.quilt_page, "Set Block Quantity")
+        self.click(self.app.quilt_page, "Add / Update Block")
         form.variables["PartColor"].set("Red")
         form.variables["InventoryColor"].set("Red")
         self.click(self.app.quilt_page, "Map Color")

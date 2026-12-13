@@ -192,7 +192,9 @@ class Form(ttk.Frame):
                                        sticky="ew" if wide else "w", padx=(0, 20), pady=4)
             self.variables[field.name], self.widgets[field.name] = variable, widget
             owner.attach_help(widget, help_name)
-            if database is not None and field.name in DROPDOWN_FIELDS and field.kind == "dropdown":
+            if database is not None and (
+                    field.name in DROPDOWN_FIELDS and field.kind == "dropdown"
+                    or (dropdown_scope, field.name) == ("Block Parts", "PartColor")):
                 widget.bind("<<ComboboxSelected>>", lambda event, name=field.name: self.choose_item(name))
                 variable.trace_add("write", lambda *_, name=field.name: self.remember_choice(name))
             self.columnconfigure(column + 1, weight=1)
@@ -234,6 +236,8 @@ class Form(ttk.Frame):
             choices = self.database.dropdown_choices(field.name, self.dropdown_scope)
         else:
             choices = field.choices
+        if (self.dropdown_scope, field.name) == ("Block Parts", "PartColor"):
+            choices = (ADD_ITEM, *choices)
         return ("", *choices) if field.name in self.allow_blank_choices else choices
 
     def refresh_choices(self):
@@ -1040,18 +1044,22 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
     def open_dropdowns(self):
         self.show_screen("DropDown")
 
-    def open_add_item(self, source, name):
+    def open_add_item(self, source, name, scope=None, refresh=None, target_name=None):
+        scope = scope or source.dropdown_scope
+        target_name = target_name or name
         window = self.dialog(f"Add Item - {caption(name)}", "Add Item")
-        form = Form(window, (Field("ListItem", required=True),
-                             Field("Def", "choice", choices=("Clear Default", "Set Default"),
-                                   default="Clear Default")), columns=1)
+        fields = (Field("ListItem", required=True),)
+        if scope == "FabricPiece":
+            fields += (Field("Def", "choice", choices=("Clear Default", "Set Default"),
+                             default="Clear Default"),)
+        form = Form(window, fields, columns=1)
         form.pack(fill="x")
         self.watch_dialog(window, form)
 
         def add():
             values = validate_fields(form.fields, form.values())
             item = values["ListItem"]
-            set_default = values["Def"] == "Set Default"
+            set_default = values.get("Def") == "Set Default"
             clear_others = False
             if set_default and self.db.other_dropdown_defaults("FabricPiece", name, item_value=item):
                 decision = messagebox.askyesnocancel(
@@ -1061,9 +1069,13 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
                 if decision is None:
                     return
                 clear_others = decision
-            stored = self.db.add_dropdown_item(name, item, set_default, clear_others)
-            source.refresh_choices()
-            source.variables[name].set(stored)
+            stored = (self.db.add_dropdown_item(name, item, set_default, clear_others)
+                      if scope == "FabricPiece" else self.db.add_dropdown_choice(scope, name, item))
+            if refresh:
+                refresh()
+            else:
+                source.refresh_choices()
+            source.variables[target_name].set(stored)
             window.destroy()
             if set_default and sum(row["Def"] for row in self.db.dropdown_rows(
                     name, include_inactive=True)) > 1:
@@ -1078,7 +1090,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         self.button(actions, "Add Item", add)
         self.button(actions, "Cancel", window.destroy)
         window.update_idletasks()
-        widget = source.widgets[name]
+        widget = source.widgets[target_name]
         x = min(widget.winfo_rootx() + widget.winfo_width(),
                 max(0, window.winfo_screenwidth() - window.winfo_width()))
         y = min(widget.winfo_rooty() + widget.winfo_height(),

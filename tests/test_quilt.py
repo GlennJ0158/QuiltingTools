@@ -29,6 +29,27 @@ class QuiltPlanningTests(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
+    def test_custom_colors_persist_and_plan_only_after_matching_fabric_exists(self):
+        self.db.add_dropdown_choice("Block Parts", "PartColor", "Ocean Blue")
+        self.db.add_dropdown_item("Color", "Deep Sea")
+        block_id = self.db.add_block(block(BlockName="Custom color"))
+        self.db.save_block_part(block_id, 1, part(PartColor="Ocean Blue"))
+        placements = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 2, placements[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        quilt = self.db.add_quilt("Custom quilt")
+        self.db.set_quilt_use(quilt, 1, block_id, 1)
+        self.db.add_quilt_mapping(quilt, 2, "Ocean Blue", "Deep Sea")
+        self.assertTrue(self.db.get_quilt_plan(self.db.create_quilt_plan(quilt, 3))["PlanData"]["missing"])
+        self.db.save_piece(fabric(Color="Deep Sea", UsableWidth="40", UsableLength="40"))
+        self.assertFalse(self.db.get_quilt_plan(self.db.create_quilt_plan(quilt, 3))["PlanData"]["missing"])
+        path = self.db.path
+        self.db.close()
+        self.db = Database(path)
+        self.assertIn("Ocean Blue", self.db.dropdown_items("Block Parts", "PartColor"))
+        self.assertEqual(self.db.block_parts(block_id)[0]["PartColor"], "Ocean Blue")
+        self.assertEqual(self.db.quilt_mappings(quilt)[0]["InventoryColor"], "Deep Sea")
+
     def make_rule_quilt(self, mode, groups=None):
         block_id = self.db.add_block(block(BlockName="Rules"))
         small_part = self.db.save_block_part(block_id, 1, part(

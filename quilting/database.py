@@ -450,6 +450,10 @@ class Database:
             with self.connection:
                 self._migrate_sketch_save_help()
                 self._seed_help()
+                self._update_quilt_color_help()
+                self.connection.execute(
+                    "UPDATE Dropdown SET UserModified = 1 "
+                    "WHERE TableName = 'Block Parts' AND FieldName = 'PartColor'")
                 self.connection.execute(
                     "INSERT OR IGNORE INTO Dropdown "
                     "(TableName, FieldName, ListItem, Def, Use, UserModified) "
@@ -1303,6 +1307,41 @@ class Database:
                 "AND HoverText=? AND FullText=?",
                 (*defaults[screen, field], screen, field, *old_pair))
 
+    def _update_quilt_color_help(self):
+        previous = {
+            ("Quilt", "PartColor"): (
+                "Choose a part color used in this quilt.",
+                "Only colors used by parts in the quilt's added blocks are shown. "
+                "Map each color to one or more inventory colors; mappings apply quilt-wide."),
+            ("Quilt", "InventoryColor"): (
+                "Select a fabric inventory color.",
+                "Map each part color to one or more inventory colors. "
+                "This is a dynamic list whose values come directly from the data. "
+                "This list does not use the DropDown system for setting or updating values."),
+            ("Block Parts", "PartColor"): (
+                "Enter part color.", "Enter the part color for this block or part. "
+                "This is a system-generated protected list. The values are used in internal "
+                "program logic and changing values can interfere with program operation. "
+                "The user may change the default value using the DropDown system."),
+            ("Add Item", "ScreenHelp"): (
+                "Add a fabric choice without saving the fabric form.",
+                "Enter one nonblank choice and choose Add Item. The choice is saved immediately and "
+                "selected in the Fabric form, but no fabric record is saved. Optionally set it as the default "
+                "and clear other defaults for this list. Cancel restores the previous "
+                "choice. Navigation abandons unfinished input after confirmation; a successfully saved "
+                "choice is not removed when later fabric edits are discarded."),
+            ("Add Item", "Button:Add Item"): (
+                "Save a choice for the selected fabric field.",
+                "Enter a nonblank item up to 120 characters. Existing names differing only in ASCII case or "
+                "surrounding spaces reuse the stored spelling. Fixed direction and status choices cannot be extended."),
+        }
+        defaults = default_help()
+        for (screen, field), old_pair in previous.items():
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=? "
+                "AND HoverText=? AND FullText=?",
+                (*defaults[screen, field], screen, field, *old_pair))
+
     def _seed_errors(self):
         for row in self.connection.execute("SELECT * FROM ErrorText ORDER BY ErrorTextID").fetchall():
             causes, fixes = TROUBLESHOOTING.get(
@@ -1459,6 +1498,10 @@ class Database:
                 raise FieldError("Conflict", "HelpText")
 
     def _seed_dropdowns(self):
+        from .blocks import COLORS
+        self.connection.executemany(
+            "INSERT OR IGNORE INTO Dropdown (TableName, FieldName, ListItem, UserModified) "
+            "VALUES ('Block Parts', 'PartColor', ?, 1)", ((color,) for color in COLORS))
         for name, field in DROPDOWN_FIELDS.items():
             if field.kind == "dropdown":
                 for row in self.connection.execute(f'SELECT DISTINCT "{name}" FROM FabricPiece ORDER BY ID'):
@@ -2517,10 +2560,11 @@ class Database:
             "ORDER BY PartColor, InventoryColor COLLATE NOCASE", (quilt_id,))]
 
     def add_quilt_mapping(self, quilt_id, revision, part_color, inventory_color):
-        from .blocks import COLORS
-        if part_color not in COLORS:
+        used = {part["PartColor"] for use in self.quilt_uses(quilt_id)
+                for part in self.block_parts(use["ID"])}
+        if part_color not in set(self.dropdown_items("Block Parts", "PartColor")) | used:
             raise FieldError("Choice", "PartColor")
-        valid = set(self.fabric_colors())
+        valid = set(self.fabric_colors()) | set(self.dropdown_items("FabricPiece", "Color"))
         if inventory_color not in valid or not inventory_color:
             raise FieldError("Choice", "InventoryColor")
         with self._write_transaction():

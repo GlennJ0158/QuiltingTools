@@ -234,12 +234,12 @@ SCREEN_HELP = {
         "Select a specific table and field to add an item.",
     ),
     "Add Item": (
-        "Add a fabric choice without saving the fabric form.",
+        "Add a color or fabric choice without saving the current form.",
         "Enter one nonblank choice and choose Add Item. The choice is saved immediately and "
-        "selected in the Fabric form, but no fabric record is saved. Optionally set it as the default "
-        "and clear other defaults for this list. Cancel restores the previous "
+        "selected in the originating form, but no fabric or block is saved. Fabric choices may "
+        "optionally be set as defaults. Cancel restores the previous "
         "choice. Navigation abandons unfinished input after confirmation; a successfully saved "
-        "choice is not removed when later fabric edits are discarded.",
+        "choice is not removed when later form edits are discarded.",
     ),
     "HelpText": (
         "Edit the tooltip and detailed help for application controls.",
@@ -564,7 +564,7 @@ BUTTON_HELP = {
                              "Create an editable draft using the entered size, scale and seam allowance."),
     "Quilt": ("Open quilt planning.", "Compose quilts and create non-consuming cutting plans."),
     "Add Quilt": ("Save a new quilt project.", "Enter a name and create an independent quilt."),
-    "Set Block Quantity": ("Add or update a block quantity.", "Choose an approved version and its required count."),
+    "Add / Update Block": ("Add or update a block quantity.", "Choose an approved version and its required count."),
     "Remove Block": ("Remove the selected block from the quilt.", "This never deletes the block version."),
     "Map Color": ("Map a part color to an inventory color.", "A part color can map to multiple inventory colors."),
     "Remove Mapping": ("Remove the chosen color mapping.", "Removing a mapping does not change inventory."),
@@ -670,7 +670,7 @@ BUTTON_HELP = {
     "Restore Database": ("Restore a backup to a separate new file.", "Choose a valid backup and a "
                          "new destination. Verify the copy without replacing the open database. "
                          "Reopen the application with the new path to use the restored data."),
-    "Add Item": ("Save a choice for the selected fabric field.", "Enter a nonblank item up to 120 "
+    "Add Item": ("Save a choice for the selected field.", "Enter a nonblank item up to 120 "
                  "characters. Existing names differing only in ASCII case or surrounding spaces "
                  "reuse the stored spelling. Fixed direction and status choices cannot be extended."),
     "Set Default": ("Mark the highlighted item as this key's default.", "Select exactly one active "
@@ -809,7 +809,7 @@ SCREEN_BUTTONS = {
                        "Import Block", "Export Block", "Select Highlighted", "Filter", "Set Selection",
                        "Reset Selection", "Sort", "Refresh"),
     "Block Import Review": ("Import", "Cancel"),
-    "Quilt": ("Add Quilt", "Set Block Quantity", "Remove Block", "Map Color", "Remove Mapping",
+    "Quilt": ("Add Quilt", "Add / Update Block", "Remove Block", "Map Color", "Remove Mapping",
               "Eligible Fabrics", "Plan Quilt", "Print Quilt Plan"),
     "Eligible Fabrics": ("Assign Fabric to Part", "Assign Fabric", "Remove Assignment", "Save Selection and Return", "Cancel"),
     "QuiltBlock": ("Add", "Update", "Create from Template", "Create", "Cancel", "Delete", "Clear",
@@ -867,16 +867,17 @@ SYSTEM_DROPDOWNS = {
     ("FabricPiece", "PrintDirection"): (PRINT_DIRECTIONS, "Unknown"),
     ("FabricPiece", "Status"): (STATUSES, "Available"),
     ("Block Parts", "Shape"): (SHAPES, ""),
-    ("Block Parts", "PartColor"): (COLORS, ""),
     ("QuiltBlock Filter", "Status"): (("Draft", "Approved"), ""),
     ("Quilt Backs Filter", "Status"): (("", "Draft", "Cut", "Assembled"), ""),
-    ("Quilt", "PartColor"): (COLORS, ""),
     ("Quilt", "QuiltReportFormat"): (("Entire Quilt", "By Block"), "Entire Quilt"),
     ("Block Sketch", "Mirror"): (("No", "Yes"), "No"),
     ("DropDown Filter", "Default"): (("", "Yes", "No"), ""),
     ("History Filter", "Action"): (("", "Added", "Updated"), ""),
 }
-DROPDOWN_LIST_FIELDS = {"FabricPiece": ("FabricName", "Color", "FabricPattern", "StorageLocation")}
+DROPDOWN_LIST_FIELDS = {
+    "FabricPiece": ("FabricName", "Color", "FabricPattern", "StorageLocation"),
+    "Block Parts": ("PartColor",),
+}
 for _table, _ in SYSTEM_DROPDOWNS:
     DROPDOWN_LIST_FIELDS[_table] = tuple(dict.fromkeys((
         *DROPDOWN_LIST_FIELDS.get(_table, ()),
@@ -885,7 +886,6 @@ for _table, _ in SYSTEM_DROPDOWNS:
 DYNAMIC_LIST_HELP = {
     ("Quilt", "SavedQuilt"),
     ("Quilt", "ApprovedBlock"),
-    ("Quilt", "InventoryColor"),
     ("Quilt", "SavedQuiltPlan"),
     ("Block Sketch", "Placement"),
     ("QuiltBlock Set", "SavedSet"),
@@ -901,7 +901,6 @@ PROTECTED_LIST_HELP = {
     ("Fabric", "PrintDirection"),
     ("Fabric", "Status"),
     ("Block Parts", "Shape"),
-    ("Block Parts", "PartColor"),
     ("QuiltBlock Filter", "Status"),
     ("Quilt Backs Filter", "Status"),
     ("Quilt", "QuiltReportFormat"),
@@ -1094,8 +1093,14 @@ def default_help():
                         "Set Default marks the added item as a default. You can clear the other defaults.")
             elif (screen, field.name) == ("Quilt", "PartColor"):
                 pair = ("Choose a part color used in this quilt.",
-                        "Only colors used by parts in the quilt's added blocks are shown. "
-                        "Map each color to one or more inventory colors; mappings apply quilt-wide.")
+                        "Colors come from the Block Parts dropdown. Map colors used by the quilt "
+                        "to inventory colors; adding a name does not change any block.")
+            elif (screen, field.name) == ("Quilt", "InventoryColor"):
+                pair = ("Choose an inventory color.", "Add Item saves a color name but does not create fabric. "
+                        "Planning needs matching available fabric in the Fabric working selection.")
+            elif (screen, field.name) == ("Block Parts", "PartColor"):
+                pair = ("Choose a part color.", "Add Item adds a name to the shared Block Parts color list. "
+                        "Names outside the built-in palette appear neutral in sketches and reports.")
             elif (screen, field.name) in DYNAMIC_LIST_HELP:
                 pair = (FIELD_HELP.get(field.name, (f"Choose {field.label}.", ""))[0],
                         FIELD_HELP.get(field.name, (f"Choose {field.label}.", ""))[1]

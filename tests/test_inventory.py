@@ -594,12 +594,7 @@ class DatabaseTests(unittest.TestCase):
             "value using the DropDown system.",
             protected_help,
         )
-        dynamic_help = self.db.help_pair("Quilt", "InventoryColor")[1]
-        self.assertIn(
-            "This is a dynamic list whose values come directly from the data. "
-            "This list does not use the DropDown system for setting or updating values.",
-            dynamic_help,
-        )
+        self.assertIn("does not create fabric", self.db.help_pair("Quilt", "InventoryColor")[1])
         with self.assertRaises(FieldError):
             self.db.dropdown_rows("InventoryColor", table_name="Quilt")
 

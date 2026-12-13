@@ -9,6 +9,7 @@ from unittest.mock import patch
 from tkinter import ttk
 from tkinter import font as tkfont
 
+from quilting import VERSION
 from quilting.backs import LayoutSearchResult, generate_layouts
 from quilting.database import ALL_DROPDOWN_SCOPE, SCHEMA_VERSION, Database
 from quilting.helptext import DROPDOWN_COLUMNS, NAVIGATION
@@ -137,6 +138,68 @@ class ScreenTests(unittest.TestCase):
             field.event_generate("<F1>")
             self.root.update()
             show.assert_called_with("Quilt", "Quantity")
+        self.errors.assert_not_called()
+
+    def test_quilt_create_add_update_and_select_blocks(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        placements = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 2, placements[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.quilt_name_form.variables["QuiltName"].set("Garden")
+        self.click(self.app.quilt_page, "Add Quilt")
+        self.assertIn("Garden", self.app.quilt_choice.get())
+        self.assertIn("Created", self.app.quilt_status.cget("text"))
+        self.assertIn("No cutting plan selected", self.app.quilt_text.get("1.0", "end"))
+        form = self.app.quilt_form
+        form.variables["ApprovedBlock"].set(next(iter(self.app.approved_blocks)))
+        form.variables["Quantity"].set("3")
+        self.click(self.app.quilt_page, "Add / Update Block")
+        tree = self.app.quilt_blocks
+        self.assertEqual(tree.item(str(block_id), "values")[3], "3")
+        tree.selection_set(str(block_id))
+        tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        form.variables["Quantity"].set("5")
+        self.click(self.app.quilt_page, "Add / Update Block")
+        self.assertEqual(tree.item(str(block_id), "values")[3], "5")
+        self.assertEqual(self.db.quilt_uses(self.app.quilt_id)[0]["Quantity"], 5)
+        form.variables["Quantity"].set("7")
+        self.confirm.return_value = False
+        tree.selection_set(str(block_id))
+        tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        self.assertEqual(form.variables["Quantity"].get(), "7")
+        self.confirm.return_value = True
+        tree.selection_set(str(block_id))
+        tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        self.assertEqual(form.variables["Quantity"].get(), "5")
+        self.assertEqual(self.app.quilt_initial["Quantity"], "5")
+        self.errors.assert_not_called()
+
+    def test_quilt_color_add_item_shares_lists_and_cancel_restores_selection(self):
+        self.app.show_screen("Quilt")
+        form = self.app.quilt_form
+        for field, value in (("PartColor", "Ocean Blue"), ("InventoryColor", "Deep Sea")):
+            form.variables[field].set(ADD_ITEM)
+            form.widgets[field].event_generate("<<ComboboxSelected>>")
+            self.root.update()
+            dialog = self.app.dialogs[-1]
+            self.app.dialog_forms[dialog][0].variables["ListItem"].set(value)
+            self.click(dialog, "Add Item")
+            self.assertEqual(form.variables[field].get(), value)
+            form.variables[field].set(ADD_ITEM)
+            form.widgets[field].event_generate("<<ComboboxSelected>>")
+            self.root.update()
+            self.click(self.app.dialogs[-1], "Cancel")
+            self.assertEqual(form.variables[field].get(), value)
+        self.assertIn("Ocean Blue", self.db.dropdown_items("Block Parts", "PartColor"))
+        self.assertIn("Deep Sea", self.db.dropdown_items("FabricPiece", "Color"))
         self.errors.assert_not_called()
 
     def test_form_round_trip_assigns_every_field_and_preserves_exact_lengths(self):
@@ -1053,7 +1116,7 @@ class ScreenTests(unittest.TestCase):
             self.assertIn(label, setup_labels)
         about = next(widget for widget in descendants(self.app.setup_page)
                      if isinstance(widget, ttk.Label) and "About Quilting Tools" in widget.cget("text"))
-        self.assertIn("Application version 00.05.09", about.cget("text"))
+        self.assertIn(f"Application version {VERSION}", about.cget("text"))
         self.assertIn(f"Database schema {SCHEMA_VERSION} (oldest supported)", about.cget("text"))
         self.app.form.variables["Notes"].set("Unsaved fabric note")
         self.confirm.return_value = False

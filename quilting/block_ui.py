@@ -16,7 +16,7 @@ from .blocks import (
     BLOCK_COLUMNS, BLOCK_FIELDS, BLOCK_FILTER_FIELDS, PART_FIELDS, PART_ENTRY_FIELDS, SKETCH_TRAY_GAP,
     align_placement, automatic_grid_step, circular_design, connected_seam_region, connected_seam_targets,
     cutting_shape, empty_regions, equilateral_height,
-    finished_shape, gap_part, part_from_bounding_box, placed_shape, placement_fits, snap_seam_endpoint,
+    finished_shape, gap_part, part_display_color, part_from_bounding_box, placed_shape, placement_fits, snap_seam_endpoint,
     seam_corner_targets, split_empty_region, uncovered_gaps, validate_layout,
 )
 from .model import (
@@ -134,7 +134,7 @@ def draw_block_sketch(canvas, block, parts, placements, selected_id=None, grid_s
         points = [coord for x, y in geom.exterior.coords for coord in (15 + x * factor, 15 + y * factor)]
         tag = f"placement-{placement['ID']}"
         tags = ("placement", tag, "unpositioned") if is_in_tray(block, placement) else ("placement", tag)
-        canvas.create_polygon(*points, fill=part["PartColor"].lower(), outline="",
+        canvas.create_polygon(*points, fill=part_display_color(part["PartColor"]), outline="",
                               tags=tags)
         center = geom.representative_point()
         canvas.create_polygon(*points, fill="", outline="#a00000" if placement["ID"] == selected_id else "black",
@@ -920,7 +920,7 @@ class BlockScreenMixin:
                 geometry = placed_shape(part, placement)
                 points = [coord for x, y in geometry.exterior.coords
                           for coord in (15 + x * zoom, 15 + y * zoom)]
-                canvas.create_polygon(*points, fill=part["PartColor"].lower(), outline="")
+                canvas.create_polygon(*points, fill=part_display_color(part["PartColor"]), outline="")
                 outlines.append(points)
             step = visible_grid_step(UNITS_PER_INCH // 4, 1, zoom)
             for size, vertical in ((width, True), (length, False)):
@@ -1091,7 +1091,7 @@ class BlockScreenMixin:
                           for coord in (margin + x / UNITS_PER_INCH * factor, margin + y / UNITS_PER_INCH * factor)]
                 canvas.create_polygon(*points,
                                       fill=("" if region.interiors else
-                                            form.variables["PartColor"].get().lower() if index == chosen else "#fff6bd"),
+                                            part_display_color(form.variables["PartColor"].get()) if index == chosen else "#fff6bd"),
                                       stipple="" if index == chosen or region.interiors else "gray50",
                                       outline="#005a99", width=2, tags=("seam-region",))
             if endpoints:
@@ -1440,7 +1440,7 @@ class BlockScreenMixin:
                 points = [coord for px, py in geom.exterior.coords
                           for coord in (x + (px - center_x) * icon_factor, y + (py - center_y) * icon_factor)]
                 tags = ("tray-icon", f"placement-{p['ID']}")
-                tray.create_polygon(*points, fill=part["PartColor"].lower(),
+                tray.create_polygon(*points, fill=part_display_color(part["PartColor"]),
                                     outline="#a00000" if p["ID"] == selected_id else "black",
                                     width=2, tags=tags)
                 tray.create_text(x, y + 26, text=f"{part['ID']}/{p['Instance']}", tags=tags)
@@ -1878,7 +1878,7 @@ class BlockScreenMixin:
                     points = " ".join(f"{x * factor:.4f},{y * factor:.4f}" for x, y in geom.exterior.coords)
                     center = geom.representative_point()
                     labels.append((center.x * factor, center.y * factor, f'{part["ID"]}/{p["Instance"]}'))
-                color = part["PartColor"].lower()
+                color = part_display_color(part["PartColor"])
                 svg.append(f'<polygon points="{points}" fill="{color}"/>')
                 outlines.append(points)
                 cut = cutting_shape(part, scale, current["SeamAllowance"])

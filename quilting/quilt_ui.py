@@ -5,7 +5,8 @@ from html import escape
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from .model import Field, FieldError, display_fabric_name, display_fractional_measurement
+from .blocks import part_display_color
+from .model import ADD_ITEM, Field, FieldError, display_fabric_name, display_fractional_measurement
 from .quilt_planner import PlanningCancelled, matches_color_value
 from .quilt_report import cutting_list_description
 
@@ -17,40 +18,69 @@ class QuiltScreenMixin:
                   font=("TkDefaultFont", 14, "bold")).pack(anchor="w")
         entry = ttk.Frame(self.quilt_page, style="Entry.TFrame")
         entry.pack(fill="x")
-        self.quilt_name_form = Form(entry, (Field("QuiltName", required=True),),
+        name_row = ttk.Frame(entry, style="Entry.TFrame")
+        name_row.pack(fill="x")
+        self.quilt_name_form = Form(name_row, (Field("QuiltName", required=True),),
                                     columns=1, style="Entry.TFrame")
-        self.quilt_name_form.pack(fill="x")
+        self.quilt_name_form.pack(side="left")
+        self.button(name_row, "Add Quilt", self.add_quilt)
         bar = ttk.Frame(entry, padding=4, style="Entry.TFrame")
         bar.pack(fill="x")
-        self.button(bar, "Add Quilt", self.add_quilt)
+        ttk.Label(bar, text="Active Quilt", style="Entry.TLabel").pack(side="left")
         self.quilt_choice = ttk.Combobox(bar, state="readonly", width=45)
         self.quilt_choice.pack(side="left", padx=8)
         self.attach_help(self.quilt_choice, "SavedQuilt")
         self.quilt_choice.bind("<<ComboboxSelected>>", self.command(self.open_quilt))
         self.quilt_status = ttk.Label(bar, text="No quilt selected", style="Entry.TLabel")
         self.quilt_status.pack(side="left")
+        ttk.Label(entry, text="1. Blocks and color mappings", style="Entry.TLabel").pack(anchor="w", padx=4)
         self.quilt_form = Form(entry, (
             Field("ApprovedBlock", "choice"), Field("Quantity", default="1"),
             Field("PartColor", "choice"),
             Field("InventoryColor", "choice")), columns=2, style="Entry.TFrame",
             database=self.db, dropdown_scope="Quilt")
         self.quilt_form.pack(fill="x")
-        ttk.Label(entry, text="1. Add each approved block and quantity.  2. Choose a used part color and "
-                  "inventory color, then Map Color; repeat for each color.  3. Choose a block and "
-                  "Eligible Fabrics to assign pieces to its parts.  4. Plan Quilt.",
+        self.quilt_color_previous = {"PartColor": "", "InventoryColor": ""}
+        for name in self.quilt_color_previous:
+            variable = self.quilt_form.variables[name]
+            variable.trace_add("write", lambda *_, name=name: self.remember_quilt_color(name))
+            self.quilt_form.widgets[name].bind(
+                "<<ComboboxSelected>>", self.command(lambda name=name: self.choose_quilt_color(name)))
+        block_actions = ttk.Frame(self.quilt_form, style="Entry.TFrame")
+        block_actions.grid(row=0, column=4, sticky="w")
+        self.button(block_actions, "Add / Update Block", self.set_quilt_block)
+        self.button(block_actions, "Remove Block", self.remove_quilt_block)
+        color_actions = ttk.Frame(self.quilt_form, style="Entry.TFrame")
+        color_actions.grid(row=1, column=4, sticky="w")
+        self.button(color_actions, "Map Color", self.map_quilt_color)
+        self.button(color_actions, "Remove Mapping", self.remove_quilt_mapping)
+        ttk.Label(entry, text="Add each approved block and quantity, then map its part colors to inventory colors. "
+                  "Adding a color name does not change a block or create fabric.",
                   wraplength=1100, style="Entry.TLabel").pack(anchor="w", padx=4)
         actions = ttk.Frame(entry, padding=4, style="Entry.TFrame")
         actions.pack(fill="x")
-        for label, action in (("Set Block Quantity", self.set_quilt_block),
-                              ("Remove Block", self.remove_quilt_block),
-                              ("Map Color", self.map_quilt_color), ("Remove Mapping", self.remove_quilt_mapping),
-                              ("Eligible Fabrics", self.show_eligible_fabrics),
+        for label, action in (("Eligible Fabrics", self.show_eligible_fabrics),
                               ("Plan Quilt", self.generate_quilt_plan), ("Print Quilt Plan", self.print_quilt_plan)):
             self.button(actions, label, action)
+        ttk.Label(self.quilt_page, text="Blocks in active quilt (select a row to edit or remove)").pack(anchor="w")
+        block_list = ttk.Frame(self.quilt_page)
+        block_list.pack(fill="x", padx=8)
+        self.quilt_blocks = ttk.Treeview(block_list, columns=("BlockName", "ID", "Scale", "Quantity"),
+                                         show="headings", selectmode="browse", height=4)
+        for column, title, width in (("BlockName", "Block", 250), ("ID", "ID", 70),
+                                     ("Scale", "Scale (%)", 100), ("Quantity", "Quantity", 100)):
+            self.quilt_blocks.heading(column, text=title)
+            self.quilt_blocks.column(column, width=width, stretch=column == "BlockName")
+        self.quilt_blocks.pack(side="left", fill="x", expand=True)
+        scrollbar = ttk.Scrollbar(block_list, orient="vertical", command=self.quilt_blocks.yview)
+        scrollbar.pack(side="right", fill="y")
+        self.quilt_blocks.configure(yscrollcommand=scrollbar.set)
+        self.quilt_blocks.bind("<<TreeviewSelect>>", self.command(self.choose_listed_quilt_block))
         self.quilt_summary = ttk.Label(self.quilt_page, text="", wraplength=1100, justify="left")
         self.quilt_summary.pack(fill="x")
         report_bar = ttk.Frame(self.quilt_page, padding=4)
         report_bar.pack(fill="x")
+        ttk.Label(report_bar, text="2. Cutting plan results: ").pack(side="left")
         ttk.Label(report_bar, text="Saved cutting plan").pack(side="left")
         self.quilt_plan_choice = ttk.Combobox(report_bar, state="readonly", width=45)
         self.quilt_plan_choice.pack(side="left", padx=8)
@@ -73,6 +103,7 @@ class QuiltScreenMixin:
         self.quilt_name_initial = self.quilt_name_form.values()
         self.last_quilt_choice = ""
         self.refresh_quilts()
+        self.set_quilt_text("")
 
     def allow_quilt_discard(self):
         return (self.quilt_form.values() == self.quilt_initial
@@ -88,7 +119,31 @@ class QuiltScreenMixin:
             for row in self.db.blocks() if row["Status"] == "Approved"
         }
         self.quilt_form.widgets["ApprovedBlock"].configure(values=tuple(self.approved_blocks))
-        self.quilt_form.widgets["InventoryColor"].configure(values=self.db.fabric_colors())
+        self.refresh_quilt_colors()
+
+    def refresh_quilt_colors(self):
+        used = set()
+        if self.quilt_id is not None:
+            used = {part["PartColor"] for use in self.db.quilt_uses(self.quilt_id)
+                    for part in self.db.block_parts(use["ID"])}
+        for name, colors in (
+                ("PartColor", used | set(self.db.dropdown_items("Block Parts", "PartColor"))),
+                ("InventoryColor", set(self.db.fabric_colors()) | set(self.db.dropdown_items("FabricPiece", "Color")))):
+            self.quilt_form.widgets[name].configure(values=(ADD_ITEM, *sorted(colors, key=str.casefold)))
+
+    def remember_quilt_color(self, name):
+        value = self.quilt_form.variables[name].get()
+        if value != ADD_ITEM:
+            self.quilt_color_previous[name] = value
+
+    def choose_quilt_color(self, name):
+        variable = self.quilt_form.variables[name]
+        if variable.get() != ADD_ITEM:
+            return
+        variable.set(self.quilt_color_previous[name])
+        scope, field = (("Block Parts", "PartColor") if name == "PartColor" else ("FabricPiece", "Color"))
+        self.open_add_item(self.quilt_form, field, scope=scope, refresh=self.refresh_quilt_colors,
+                           target_name=name)
 
     def add_quilt(self):
         name = self.quilt_name_form.values()["QuiltName"]
@@ -101,6 +156,7 @@ class QuiltScreenMixin:
         self.quilt_initial = self.quilt_form.values()
         self.refresh_quilts()
         self.load_quilt(quilt_id)
+        self.quilt_status.configure(text=f"Created; revision {self.quilt_revision}")
 
     def open_quilt(self):
         selected = self.quilt_choice.get()
@@ -122,13 +178,14 @@ class QuiltScreenMixin:
         self.quilt_choice.set(self.last_quilt_choice)
         self.quilt_status.configure(text=f"Revision {row['Revision']}")
         uses = self.db.quilt_uses(quilt_id)
+        self.quilt_blocks.delete(*self.quilt_blocks.get_children())
+        for use in uses:
+            self.quilt_blocks.insert("", "end", iid=str(use["ID"]),
+                                     values=(use["BlockName"], use["ID"], use["Scale"], use["Quantity"]))
         mappings = self.db.quilt_mappings(quilt_id)
         parts = [part for use in uses for part in self.db.block_parts(use["ID"])]
         colors = tuple(sorted({part["PartColor"] for part in parts}))
-        self.quilt_form.widgets["PartColor"].configure(values=colors)
-        if self.quilt_form.variables["PartColor"].get() not in colors:
-            self.quilt_form.variables["PartColor"].set("")
-            self.quilt_initial["PartColor"] = ""
+        self.refresh_quilt_colors()
         assigned = self.db.quilt_part_fabrics(quilt_id)
         placement_assignments = self.db.quilt_placement_fabrics(quilt_id)
         unmapped = sorted(set(colors) - {mapping["PartColor"] for mapping in mappings})
@@ -136,9 +193,7 @@ class QuiltScreenMixin:
         unassigned = [f"{part_lookup[p['BlockPartID']]['PartName']} ({p['BlockPartID']}/{p['Instance']})"
                       for use in uses for p in self.db.block_placements(use["ID"])
                       if p["BlockPartID"] not in assigned and p["ID"] not in placement_assignments]
-        self.quilt_summary.configure(text="Blocks: " + (", ".join(
-            f"{r['BlockName']} (ID {r['ID']}): {r['Quantity']}" for r in uses) or "none")
-            + "\nColor mappings: " + (", ".join(
+        self.quilt_summary.configure(text="Color mappings: " + (", ".join(
                 f"{r['PartColor']} -> {r['InventoryColor']}" for r in mappings) or "none")
             + "\nUnmapped colors: " + (", ".join(unmapped) or "none")
             + "\nPositions without fabric assignments (any matching fabric may be used): "
@@ -161,6 +216,26 @@ class QuiltScreenMixin:
         if name not in self.approved_blocks:
             raise FieldError("Required", "ApprovedBlock")
         return self.approved_blocks[name]
+
+    def choose_listed_quilt_block(self):
+        selected = self.quilt_blocks.selection()
+        if not selected:
+            return
+        block_id = int(selected[0])
+        label = next((name for name, value in self.approved_blocks.items() if value == block_id), None)
+        if label:
+            values = self.quilt_form.values()
+            quantity = str(self.quilt_blocks.item(selected[0], "values")[3])
+            if (any(values[name] != self.quilt_initial[name] for name in ("ApprovedBlock", "Quantity"))
+                    and (values["ApprovedBlock"], values["Quantity"]) != (label, quantity)
+                    and not messagebox.askyesno(
+                        "Unsaved Changes", "Discard unsaved block selection and quantity?",
+                        parent=self.root.grab_current() or self.root)):
+                self.quilt_blocks.selection_remove(selected[0])
+                return
+            self.quilt_form.variables["ApprovedBlock"].set(label)
+            self.quilt_form.variables["Quantity"].set(quantity)
+            self.quilt_initial.update(ApprovedBlock=label, Quantity=quantity)
 
     def after_quilt_change(self, fields):
         values = self.quilt_form.values()
@@ -203,7 +278,7 @@ class QuiltScreenMixin:
         block_id = self.chosen_quilt_block()
         if block_id not in {use["ID"] for use in self.db.quilt_uses(quilt_id)}:
             raise FieldError("Database", "ApprovedBlock",
-                             detail="Add this block to the quilt with Set Block Quantity first.")
+                             detail="Add this block to the quilt with Add / Update Block first.")
         self.quilt_initial["ApprovedBlock"] = self.quilt_form.values()["ApprovedBlock"]
         if self.db.block_fabric_rule(block_id)["mode"] != "Legacy":
             self.show_group_eligible_fabrics(quilt_id, block_id)
@@ -542,7 +617,7 @@ class QuiltScreenMixin:
     def set_quilt_text(self, text):
         self.quilt_text.configure(state="normal")
         self.quilt_text.delete("1.0", "end")
-        self.quilt_text.insert("1.0", text)
+        self.quilt_text.insert("1.0", text or "No cutting plan selected. Choose a saved plan or select Plan Quilt.")
         self.quilt_text.configure(state="disabled")
 
     def print_quilt_plan(self):
@@ -566,7 +641,7 @@ class QuiltScreenMixin:
                         x, y = cut["cut_length"] / 1e6 - y, x
                     points.append(f"{(cut['x'] / 1e6 + x) * factor:.4f},"
                                   f"{(cut['y'] / 1e6 + y) * factor:.4f}")
-                shapes.append(f'<polygon points="{" ".join(points)}" fill="{cut["color"].lower()}" stroke="black"/>')
+                shapes.append(f'<polygon points="{" ".join(points)}" fill="{part_display_color(cut["color"])}" stroke="black"/>')
                 shapes.append(f'<text x="{(cut["x"] + cut["source_width"] / 2) / 1e6 * factor:.4f}" '
                               f'y="{(cut["y"] + cut["source_length"] / 2) / 1e6 * factor:.4f}" '
                               f'text-anchor="middle">{number}</text>')

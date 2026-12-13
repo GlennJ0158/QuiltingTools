@@ -595,8 +595,11 @@ can be edited on the draft; existing saved blocks remain Legacy.
 
 ### Quilt composition and cutting plans
 
-Open **Quilt** to create or select a project. Choose an approved block version and
-use **Set Block Quantity** for the required count. A version may belong to several
+Open **Quilt**, enter a quilt name and choose **Add Quilt**. The new project is
+selected in **Active Quilt**; use that field to reopen a saved quilt. Choose an
+approved block version, enter the required quantity and choose **Add / Update
+Block**. Repeat for each block. The **Blocks in active quilt** table shows saved
+blocks and quantities; select a row to edit its quantity or remove it. A version may belong to several
 quilts concurrently; later draft copies never alter their selected versions.
 Block scale applies uniformly to the finished design; seam allowance remains the
 entered physical allowance. Changes of scale require a new version once approved.
@@ -604,6 +607,13 @@ entered physical allowance. Changes of scale require a new version once approved
 Choose a used **Part Color**, then an **Inventory Color**, and choose **Map Color**;
 repeat for every part color. Mappings apply to every part of that color in the
 quilt, and one part color can map to multiple inventory colors.
+Both color lists offer **Add Item**. Part colors are shared with **Block Parts**;
+add or select the color on a block part before approving that block. Adding an
+inventory color does not create a fabric piece; planning requires matching
+available fabric in the Fabric working selection. The original nine part colors
+render in their named colors; other names appear neutral in sketches and reports.
+When importing a block template containing a custom part color, add that color
+to the Block Parts dropdown on the receiving database first.
 Choose a block already added to the quilt and open **Eligible Fabrics**. For
 Grouped or Distinct rules, choose a named group or an ungrouped position, highlight
 pieces and choose **Assign Fabric**. A group assignment applies to every position
@@ -643,6 +653,8 @@ report quantities left unfilled because no mapped color or fitting source was fo
 It is possible another layout could fit where this search reports shortages.
 
 Plans retain their quilt composition, color mapping and fabric revision snapshots.
+The lower **Cutting plan results** area displays the selected saved plan, not
+the list of blocks; it is empty until a plan is created or selected.
 They can be reopened and printed as an HTML cutting report with source diagrams.
 Choose **Entire Quilt** to combine equivalent parts across blocks, or **By Block**
 to group parts by block type and quantity. Both show required counts, source

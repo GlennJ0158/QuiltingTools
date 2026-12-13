@@ -17,6 +17,11 @@ SHAPES = ("Rectangle", "Square", "Parallelogram", "Rhomboid", "Trapezoid", "Cust
           "Right Triangle", "Isosceles Triangle", "Equilateral Triangle",
           "Circle", "Semicircle", "Quarter Circle", "Curved Corner", "Custom Triangle")
 COLORS = ("Red", "Yellow", "Blue", "Green", "Orange", "Purple", "Black", "White", "Gray")
+
+
+def part_display_color(name):
+    """Use a safe shared drawing color for names outside the built-in palette."""
+    return name.lower() if name in COLORS else "#b8b8b8"
 BLOCK_FIELDS = (
     Field("BlockName", required=True), Field("Description", limit=4000),
     Field("FinishedWidth", "length", required=True, width=8),
