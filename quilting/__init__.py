@@ -1,3 +1,3 @@
 """Quilting Tools: shared inventory and planning foundations."""
 
-VERSION = "00.05.21"
+VERSION = "00.05.22"

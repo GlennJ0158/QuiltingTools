@@ -549,6 +549,67 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(self.db.get_quilt_plan(other_plan)["QuiltID"], other)
         self.errors.assert_not_called()
 
+    def test_quilt_layout_numbers_block_types_and_shows_legends(self):
+        from tests.test_blocks import block, part
+
+        block_ids = []
+        for name in ("Star", "Pinwheel"):
+            block_id = self.db.add_block(block(BlockName=name))
+            self.db.save_block_part(block_id, 1, part())
+            positions = self.db.block_placements(block_id)
+            self.db.save_block_placement(block_id, 2, positions[1]["ID"], 5_000_000, 0, 0, False)
+            self.db.approve_block(block_id, 3)
+            block_ids.append(block_id)
+        quilt = self.db.add_quilt("Legend")
+        for revision, block_id in enumerate(block_ids, 1):
+            self.db.set_quilt_use(quilt, revision, block_id, 6)
+        layout = self.db.create_quilt_layout_draft(quilt, 3, 60_000_000, 20_000_000)
+        saved = self.db.get_quilt_layout(layout)
+        placements = saved["LayoutData"]["placements"]
+        for index, item in enumerate(placements):
+            item.update(x=str((index % 6) * 10_000_000), y=str((index // 6) * 10_000_000), in_tray=False)
+        self.db.save_quilt_layout(layout, saved["Revision"], placements)
+        names = {block_ids[0]: "Star", block_ids[1]: "Pinwheel"}
+        expected_legend = f'1: {names[placements[0]["block_id"]]}\n2: {names[placements[6]["block_id"]]}'
+
+        def verify_labels_and_legend(window):
+            canvas = next(w for w in descendants(window) if isinstance(w, tk.Canvas)
+                          and w.cget("background") == "white" and w.find_withtag("layout-block-0"))
+            labels = []
+            for index in range(12):
+                labels.append(next(canvas.itemcget(item, "text")
+                                   for item in canvas.find_withtag(f"layout-block-{index}")
+                                   if canvas.type(item) == "text"))
+            self.assertEqual(labels, ["1"] * 6 + ["2"] * 6)
+            legend = next(w for w in descendants(window) if isinstance(w, tk.Text))
+            self.assertEqual(legend.get("1.0", "end-1c"), expected_legend)
+            return canvas
+
+        blank = self.db.create_quilt_layout_draft(quilt, 3, 60_000_000, 20_000_000)
+        self.app.sketch_quilt_layouts([layout, blank])
+        self.root.update()
+        sketches = self.app.dialogs[-1]
+        verify_labels_and_legend(sketches)
+        legends = [w.get("1.0", "end-1c") for w in descendants(sketches) if isinstance(w, tk.Text)]
+        self.assertEqual(legends, [expected_legend, expected_legend])
+        sketches.destroy()
+        self.app.edit_quilt_layout(layout, lambda: None)
+        self.root.update()
+        editor = self.app.dialogs[-1]
+        verify_labels_and_legend(editor)
+        tree = next(w for w in descendants(editor) if isinstance(w, ttk.Treeview))
+        tree.selection_set("11")
+        tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        self.click(editor, "Return to Tray")
+        tray = next(w for w in descendants(editor) if isinstance(w, tk.Canvas)
+                    and w.cget("background") == "#f4f4f4")
+        self.assertIn("2 / 12", [tray.itemcget(item, "text") for item in tray.find_withtag("layout-block-11")
+                                  if tray.type(item) == "text"])
+        legend = next(w for w in descendants(editor) if isinstance(w, tk.Text))
+        self.assertEqual(legend.get("1.0", "end-1c"), expected_legend)
+        self.errors.assert_not_called()
+
     def test_quilt_layout_tray_mouse_drag_return_and_reopen(self):
         from tests.test_blocks import block, part
         from quilting.quilt_layout import snap_block

@@ -40,9 +40,35 @@ def layout_status(data):
     return ", ".join(problems) if problems else "Complete"
 
 
+def block_numbers(data):
+    """Assign plan-local numbers in the order block types first appear."""
+    numbers = {}
+    for item in data["placements"]:
+        block_id = item["block_id"]
+        if block_id not in numbers:
+            numbers[block_id] = len(numbers) + 1
+    return numbers
+
+
+def add_block_legend(parent, data, height):
+    numbers = block_numbers(data)
+    names = {use["block"]["ID"]: use["block"]["BlockName"] for use in data["uses"]}
+    frame = ttk.LabelFrame(parent, text="Block legend")
+    text = tk.Text(frame, width=22, height=height, wrap="word", takefocus=True)
+    scroll = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
+    text.configure(yscrollcommand=scroll.set)
+    scroll.pack(side="right", fill="y")
+    text.pack(side="left", fill="both", expand=True)
+    text.insert("1.0", "\n".join(f"{number}: {names[block_id]}"
+                                 for block_id, number in numbers.items()))
+    text.configure(state="disabled")
+    return frame
+
+
 def draw_quilt_layout(canvas, layout_id, data, selected=None):
     canvas.delete("all")
     uses = {use["block"]["ID"]: use for use in data["uses"]}
+    numbers = block_numbers(data)
     sizes = block_sizes(data["uses"])
     width, length = Fraction(data["width"]), Fraction(data["length"])
     rectangles = []
@@ -95,7 +121,7 @@ def draw_quilt_layout(canvas, layout_id, data, selected=None):
         canvas.create_polygon(*outline, fill="", outline="#a00000" if index == selected else "black",
                               width=3 if index == selected else 1, tags=tags)
         label = canvas.create_text((bx1 + bx2) / 2, (by1 + by2) / 2,
-                                   text=f'{block["BlockName"]}\n{index + 1}', fill="black", tags=tags)
+                                   text=str(numbers[item["block_id"]]), fill="black", tags=tags)
         bounds = canvas.bbox(label)
         if bounds:
             badge = canvas.create_rectangle(bounds[0] - 2, bounds[1] - 1, bounds[2] + 2, bounds[3] + 1,
@@ -277,9 +303,14 @@ class QuiltLayoutMixin:
             ttk.Label(content, text=f"{quilt['QuiltName']} - Plan {layout_id} (read-only); "
                       f"{len(saved['LayoutData']['placements'])} saved blocks",
                       wraplength=760).pack(anchor="w", padx=8)
-            canvas = tk.Canvas(content, width=780, height=380, background="white")
-            canvas.pack(padx=8, pady=8)
+            row = ttk.Frame(content)
+            row.pack(fill="x", padx=8, pady=8)
+            canvas = tk.Canvas(row, width=580, height=380, background="white")
+            canvas.pack(side="left", fill="both", expand=True)
+            add_block_legend(row, saved["LayoutData"], 12).pack(side="left", fill="y", padx=(8, 0))
             draw_quilt_layout(canvas, layout_id, saved["LayoutData"])
+            canvas.bind("<Configure>", lambda _, c=canvas, plan=layout_id, data=saved["LayoutData"]:
+                        draw_quilt_layout(c, plan, data))
 
     def edit_quilt_layout(self, layout_id, refresh_parent):
         from .ui import Form
@@ -302,15 +333,18 @@ class QuiltLayoutMixin:
         side.pack(side="right", fill="y")
         tray_frame = ttk.Frame(body, padding=4)
         tray_frame.pack(side="left", fill="y")
-        ttk.Label(tray_frame, text="Unplaced blocks").pack(anchor="w")
+        ttk.Label(tray_frame, text="Unplaced blocks\n(type / instance)").pack(anchor="w")
         tray = tk.Canvas(tray_frame, width=145, height=480, background="#f4f4f4")
         tray_scroll = ttk.Scrollbar(tray_frame, orient="vertical", command=tray.yview)
         tray.configure(yscrollcommand=tray_scroll.set)
         tray_scroll.pack(side="right", fill="y")
         tray.pack(side="left", fill="y")
         self.attach_help(tray, "QuiltLayoutBlocks")
-        canvas = tk.Canvas(body, width=500, height=480, background="white")
-        canvas.pack(side="left", fill="both", expand=True)
+        sketch = ttk.Frame(body)
+        sketch.pack(side="left", fill="both", expand=True)
+        add_block_legend(sketch, data, 3).pack(side="bottom", fill="x")
+        canvas = tk.Canvas(sketch, width=500, height=480, background="white")
+        canvas.pack(side="top", fill="both", expand=True)
         ttk.Label(side, text="Drag blocks from the tray or quilt. Select a block to edit its position and rotation.",
                   wraplength=320).pack(anchor="w")
         listing = ttk.Frame(side)
@@ -338,6 +372,7 @@ class QuiltLayoutMixin:
         def draw_tray():
             tray.delete("all")
             uses = {use["block"]["ID"]: use for use in data["uses"]}
+            numbers = block_numbers(data)
             sizes = block_sizes(data["uses"])
             tray_items = [(i, item) for i, item in enumerate(data["placements"]) if item.get("in_tray", False)]
             for number, (index, item) in enumerate(tray_items):
@@ -368,7 +403,8 @@ class QuiltLayoutMixin:
                     outline.extend((left + x * UNITS_PER_INCH * factor, top + y * UNITS_PER_INCH * factor))
                 tray.create_polygon(*outline, fill="", outline="#a00000" if index == selected[0] else "black",
                                     width=2 if index == selected[0] else 1, tags=tag)
-                tray.create_text(left + 29, top + 50, anchor="n", text=str(index + 1), tags=tag)
+                tray.create_text(left + 29, top + 50, anchor="n",
+                                 text=f'{numbers[item["block_id"]]} / {index + 1}', tags=tag)
             tray.configure(scrollregion=(0, 0, 140, max(1, ((len(tray_items) + 1) // 2) * 74 + 8)))
 
         def refresh():

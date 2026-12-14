@@ -653,9 +653,13 @@ open the interactive editor with its block list, unplaced-block tray and
 **Return to Tray** button. To compare saved arrangements without editing,
 highlight one or more rows (Ctrl or Shift for multiple) and choose
 **Compare Selected (read-only)**. Each preview identifies its quilt, plan and
-saved block count. Drag an unplaced block from the editor's tray or
-rearrange a placed block on the quilt; nearby seams and quilt edges snap
-together. Drops outside the quilt or overlapping other blocks are rejected.
+saved block count. In the previews and editor, each block type has a plan-local
+number shared by all its copies; the legend identifies each number by name,
+including types still in the tray. Tray labels show type / instance, while the
+editor's block list identifies each individual instance. Drag an unplaced block
+from the editor's tray or rearrange a placed block on the quilt; nearby seams
+and quilt edges snap together. Drops outside the quilt or overlapping other
+blocks are rejected.
 Select a block and choose **Return to Tray** to remove it from the quilt.
 Alternatively enter X and Y in inches (decimal or fraction), choose a rotation
 from 0 to 315 degrees in 45-degree increments, and **Apply Position**. X and Y
