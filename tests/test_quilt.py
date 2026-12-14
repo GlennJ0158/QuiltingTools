@@ -124,6 +124,29 @@ class QuiltPlanningTests(unittest.TestCase):
         self.db = Database(path)
         self.assertTrue(all(item["in_tray"] for item in self.db.get_quilt_layout(layout_id)["LayoutData"]["placements"]))
 
+    def test_delete_layout_is_scoped_revision_checked_and_persistent(self):
+        layout = self.db.create_quilt_layout_draft(self.quilt_id, 2, 20_000_000, 10_000_000)
+        other_layout = self.db.create_quilt_layout_draft(self.quilt_id, 2, 20_000_000, 10_000_000)
+        other_quilt = self.db.add_quilt("Other")
+        plan = self.db.create_quilt_plan(self.quilt_id, 2)
+        data = self.db.get_quilt_layout(layout)["LayoutData"]
+        self.db.save_quilt_layout(layout, 1, data["placements"])
+        for quilt, revision in ((self.quilt_id, 1), (other_quilt, 2)):
+            with self.assertRaises(FieldError) as error:
+                self.db.delete_quilt_layout(quilt, layout, revision)
+            self.assertEqual(error.exception.key, "Conflict")
+        self.db.delete_quilt_layout(self.quilt_id, layout, 2)
+        path = self.db.path
+        self.db.close()
+        self.db = Database(path)
+        self.assertEqual([row["ID"] for row in self.db.quilt_layouts(self.quilt_id)], [other_layout])
+        self.assertEqual(self.db.get_quilt(self.quilt_id)["Revision"], 2)
+        self.assertEqual(self.db.quilt_uses(self.quilt_id)[0]["Quantity"], 2)
+        self.assertEqual(self.db.get_quilt_plan(plan)["QuiltID"], self.quilt_id)
+        with self.assertRaises(FieldError) as error:
+            self.db.save_quilt_layout(layout, 2, data["placements"])
+        self.assertEqual(error.exception.key, "MissingRecord")
+
     def test_existing_default_layout_help_updates_without_overwriting_custom_help(self):
         path = self.db.path
         with self.db.connection:

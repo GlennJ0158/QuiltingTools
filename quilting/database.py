@@ -468,6 +468,7 @@ class Database:
                 self._migrate_sketch_save_help()
                 self._seed_help()
                 self._update_quilt_layout_tray_help()
+                self._update_quilt_plan_management_help()
                 self._update_quilt_color_help()
                 self._update_quilt_dimensions_help()
                 self.connection.execute(
@@ -1345,13 +1346,28 @@ class Database:
                 "Drafts can have gaps, overlaps or blocks outside the target."),
             ("Edit Quilt Layout", "QuiltLayoutBlocks"): (
                 "Select a block instance.", "Choose one block to edit its position and rotation."),
-            ("Quilt Layout Plans", "Button:New Layout Draft"): (
-                "Create a layout for manual editing.", "Start with all block copies at the origin "
-                "and move them into position; drafts can contain gaps and overlaps."),
             ("Quilt Layout Plans", "ScreenHelp"): (
                 "Generate and select numbered block layouts.",
                 "Enter target dimensions, generate layouts, select plans to sketch or edit a draft. "
                 "Layouts are independent of fabric cutting plans."),
+        }
+        defaults = default_help()
+        for (screen, field), old_pair in previous.items():
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=? "
+                "AND HoverText=? AND FullText=?",
+                (*defaults[screen, field], screen, field, *old_pair))
+
+    def _update_quilt_plan_management_help(self):
+        previous = {
+            ("Quilt Layout Plans", "ScreenHelp"): (
+                "Generate and select numbered block layouts.",
+                "Plans belong to the Active Quilt selected on the Quilt screen. Enter target "
+                "dimensions, generate layouts, select plans to sketch or edit a draft. "
+                "Layouts are independent of fabric cutting plans."),
+            ("Quilt Layout Plans", "QuiltLayoutList"): (
+                "Select numbered layout plans.", "Highlight one or more plans to sketch, "
+                "or one plan to edit. Older quilt revisions are identified."),
         }
         defaults = default_help()
         for (screen, field), old_pair in previous.items():
@@ -2763,6 +2779,13 @@ class Database:
         except (ValueError, TypeError) as error:
             raise FieldError("DatabaseFormat", "QuiltLayout", detail=str(error)) from error
         return result
+
+    def delete_quilt_layout(self, quilt_id, layout_id, revision):
+        with self._write_transaction():
+            saved = self.get_quilt_layout(layout_id)
+            if saved["QuiltID"] != quilt_id or saved["Revision"] != revision:
+                raise FieldError("Conflict", "QuiltLayout")
+            self.connection.execute("DELETE FROM QuiltLayout WHERE ID=?", (layout_id,))
 
     def _quilt_layout_inputs(self, quilt_id, revision):
         self._quilt_revision(quilt_id, revision)

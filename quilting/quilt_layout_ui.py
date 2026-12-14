@@ -112,8 +112,13 @@ class QuiltLayoutMixin:
         quilt = self.db.get_quilt(quilt_id)
         ttk.Label(window, text=f"Active Quilt: {quilt['QuiltName']} (ID {quilt_id})",
                   wraplength=850, padding=(8, 8, 8, 0)).pack(anchor="w")
-        ttk.Label(window, text="Enter finished quilt dimensions and generate plans. Highlight one or more "
-                  "numbered plans to sketch (Ctrl or Shift selects multiple); select one to edit. "
+        block_count = sum(use["Quantity"] for use in self.db.quilt_uses(quilt_id))
+        ttk.Label(window, text=f"Current quilt: {block_count} blocks; revision {quilt['Revision']}. "
+                  "Saved plans keep the blocks from when they were created.",
+                  wraplength=850, padding=(8, 4)).pack(anchor="w")
+        ttk.Label(window, text="Highlight a plan, then choose Edit Layout or Sketch Selected. "
+                  "Ctrl or Shift selects multiple plans to sketch. New Blank Plan opens an empty quilt "
+                  "with the current blocks in its tray; Generate Layouts creates automatic arrangements. "
                   "Layout plans do not reserve fabric.",
                   wraplength=850, padding=8).pack(anchor="w")
         form = Form(window, (Field("QuiltWidth", required=True), Field("QuiltLength", required=True)), columns=2)
@@ -122,12 +127,13 @@ class QuiltLayoutMixin:
                      for name in ("QuiltWidth", "QuiltLength")})
         listing = ttk.Frame(window)
         listing.pack(fill="both", expand=True, padx=8)
-        tree = ttk.Treeview(listing, columns=("ID", "QuiltRevision", "Status", "DateCreated"),
+        tree = ttk.Treeview(listing, columns=("ID", "QuiltRevision", "BlockCount", "Status", "DateCreated"),
                             show="headings", selectmode="extended", height=10)
         plan_width = tkfont.nametofont("TkHeadingFont").measure("Plan #   ") + 12
         for name, title, size in (("ID", "Plan #", plan_width), ("QuiltRevision", "Quilt revision", 110),
+                                  ("BlockCount", "Blocks", 65),
                                   ("Status", "Layout status", 250), ("DateCreated", "Created", 180)):
-            anchor = "e" if name in ("ID", "QuiltRevision") else "w"
+            anchor = "e" if name in ("ID", "QuiltRevision", "BlockCount") else "w"
             tree.heading(name, text=title, anchor=anchor)
             tree.column(name, width=size, minwidth=size if name == "ID" else 20,
                         stretch=name != "ID", anchor=anchor)
@@ -136,16 +142,35 @@ class QuiltLayoutMixin:
         scroll.pack(side="right", fill="y")
         tree.pack(fill="both", expand=True)
         self.attach_help(tree, "QuiltLayoutList")
+        selection_status = ttk.Label(window, text="No plan selected.", wraplength=850, padding=(8, 4))
+        selection_status.pack(anchor="w")
+        listed = {}
+
+        def select_plan(_=None):
+            ids = tree.selection()
+            if len(ids) == 1:
+                plan_id = ids[0]
+                selection_status.configure(
+                    text=f"Selected plan {plan_id}: {tree.set(plan_id, 'BlockCount')} blocks; "
+                    f"{tree.set(plan_id, 'Status')}. Editing does not add blocks from newer quilt revisions.")
+            else:
+                selection_status.configure(text=f"{len(ids)} plans selected." if ids else "No plan selected.")
 
         def refresh():
+            selected = tree.selection()
             tree.delete(*tree.get_children())
+            listed.clear()
             for item in self.db.quilt_layouts(quilt_id):
+                listed[item["ID"]] = item["Revision"]
                 saved = self.db.get_quilt_layout(item["ID"])
                 status = layout_status(saved["LayoutData"])
                 if item["QuiltRevision"] != self.db.get_quilt(quilt_id)["Revision"]:
                     status += " (older quilt revision)"
                 tree.insert("", "end", iid=str(item["ID"]),
-                            values=(item["ID"], item["QuiltRevision"], status, display_timestamp(item["DateCreated"])))
+                            values=(item["ID"], item["QuiltRevision"], len(saved["LayoutData"]["placements"]),
+                                    status, display_timestamp(item["DateCreated"])))
+            tree.selection_set(tuple(item for item in selected if tree.exists(item)))
+            select_plan()
 
         def dimensions():
             values = form.values()
@@ -182,12 +207,25 @@ class QuiltLayoutMixin:
                 raise FieldError("OneRecord", "QuiltLayout")
             return ids
 
+        def delete_plan():
+            layout_id = chosen(True)[0]
+            if not messagebox.askyesno(
+                    "Delete Layout Plan",
+                    f"Delete plan {layout_id} for quilt {quilt['QuiltName']}? "
+                    "This cannot be undone. The quilt, blocks and other plans will not be changed.",
+                    parent=window):
+                return
+            self.db.delete_quilt_layout(quilt_id, layout_id, listed[layout_id])
+            refresh()
+
+        tree.bind("<<TreeviewSelect>>", select_plan)
         actions = ttk.Frame(window, padding=8)
         actions.pack(fill="x")
         self.button(actions, "Generate Layouts", generate)
-        self.button(actions, "New Layout Draft", new_draft)
+        self.button(actions, "New Blank Plan", new_draft)
         self.button(actions, "Edit Layout", lambda: self.edit_quilt_layout(chosen(True)[0], refresh))
         self.button(actions, "Sketch Selected", lambda: self.sketch_quilt_layouts(chosen()))
+        self.button(actions, "Delete Selected Plan", delete_plan)
         self.button(actions, "Close", window.destroy)
         refresh()
 

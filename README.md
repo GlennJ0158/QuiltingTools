@@ -632,9 +632,14 @@ them for a particular plan as needed, and choose **Generate Layouts**. The
 search uses every saved block quantity, allows 90-degree rotation, and saves up
 to ten gap-free, non-overlapping layouts fitting the target exactly. It is
 bounded to three seconds and 180 block copies; when stopped early, the message
-does not imply that no solution exists. **New Layout Draft** creates a layout
-for manual placement even when no exact fit exists; initially all block copies
-are in the tray. Drafts also support up to 180 block copies.
+does not imply that no solution exists. **New Blank Plan** opens an empty quilt
+for manual placement even when no exact fit exists; all current block copies
+start in the tray. Drafts also support up to 180 block copies.
+The list shows each saved plan's block count and flags older quilt revisions.
+Saved plans are snapshots: a three-block plan stays at three blocks even if the
+active quilt now has twelve. Create a new blank plan to use the current twelve.
+Highlight one plan and choose **Delete Selected Plan** to permanently remove it
+after confirmation; the quilt, blocks and other plans are unchanged.
 Highlight one or more numbered rows
 (use Ctrl or Shift for multiple) and choose **Sketch Selected**; each sketch shows its plan number. Highlight
 one row and choose **Edit Layout**. Drag an unplaced block from the tray or

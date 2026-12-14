@@ -390,12 +390,66 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(saved["LayoutData"]["placements"][0]["x"], "-1000000")
         self.assertIn("outside target", tree.set(ids[0], "Status"))
         form.variables["QuiltLength"].set("20")
-        self.click(manager, "New Layout Draft")
+        self.click(manager, "New Blank Plan")
         draft = self.app.dialogs[-1]
         self.assertIn("Edit Quilt Layout", draft.title())
         self.assertTrue(any("in tray" in w.cget("text") for w in descendants(draft)
                             if isinstance(w, ttk.Label)))
         self.assertEqual(len(self.db.quilt_layouts(quilt)), len(ids) + 1)
+        self.errors.assert_not_called()
+
+    def test_manage_old_quilt_plan_and_create_blank_with_current_blocks(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        placement = self.db.block_placements(block_id)[1]
+        self.db.save_block_placement(block_id, 2, placement["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        quilt = self.db.add_quilt("Twelve blocks", "60", "20")
+        self.db.set_quilt_use(quilt, 1, block_id, 3)
+        old_plan = self.db.create_quilt_layout_draft(quilt, 2, 60_000_000, 20_000_000)
+        self.db.set_quilt_use(quilt, 2, block_id, 12)
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        self.click(self.app.quilt_page, "Sketch Quilt")
+        manager = self.app.dialogs[-1]
+        tree = next(w for w in descendants(manager) if isinstance(w, ttk.Treeview))
+        self.assertEqual(tree.set(str(old_plan), "BlockCount"), "3")
+        self.assertIn("older quilt revision", tree.set(str(old_plan), "Status"))
+        self.assertTrue(any("Current quilt: 12 blocks" in w.cget("text") for w in descendants(manager)
+                            if isinstance(w, ttk.Label)))
+        tree.selection_set(str(old_plan))
+        self.root.update()
+        self.assertTrue(any(f"Selected plan {old_plan}: 3 blocks" in w.cget("text")
+                            for w in descendants(manager) if isinstance(w, ttk.Label)))
+        self.click(manager, "New Blank Plan")
+        editor = self.app.dialogs[-1]
+        plans = self.db.quilt_layouts(quilt)
+        new_plan = plans[-1]["ID"]
+        data = self.db.get_quilt_layout(new_plan)["LayoutData"]
+        self.assertEqual(len(data["placements"]), 12)
+        self.assertTrue(all(item["in_tray"] for item in data["placements"]))
+        self.click(editor, "Save Draft")
+        self.assertEqual(tree.selection(), (str(new_plan),))
+        with patch.object(self.app, "sketch_quilt_layouts") as sketch:
+            self.click(manager, "Sketch Selected")
+            sketch.assert_called_once_with([new_plan])
+        tree.selection_set(str(old_plan))
+        self.click(manager, "Edit Layout")
+        editor = self.app.dialogs[-1]
+        block_tree = next(w for w in descendants(editor) if isinstance(w, ttk.Treeview))
+        self.assertEqual(len(block_tree.get_children()), 3)
+        self.click(editor, "Cancel")
+        self.confirm.return_value = False
+        self.click(manager, "Delete Selected Plan")
+        self.assertTrue(tree.exists(str(old_plan)))
+        self.confirm.return_value = True
+        self.click(manager, "Delete Selected Plan")
+        self.assertFalse(tree.exists(str(old_plan)))
+        self.assertTrue(tree.exists(str(new_plan)))
+        self.assertEqual(self.db.quilt_uses(quilt)[0]["Quantity"], 12)
         self.errors.assert_not_called()
 
     def test_quilt_layout_tray_mouse_drag_return_and_reopen(self):

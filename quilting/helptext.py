@@ -81,7 +81,9 @@ SCREEN_HELP = {
                          "planning also checks value, availability and fit and does not reserve fabric."),
     "Quilt Layout Plans": ("Generate and select numbered block layouts.",
                            "Plans belong to the Active Quilt selected on the Quilt screen. Enter target "
-                           "dimensions, generate layouts, select plans to sketch or edit a draft. "
+                           "dimensions, generate layouts, select plans to sketch or edit a draft. Saved plans "
+                           "keep their original block counts. New Blank Plan uses all current blocks in its "
+                           "tray. Delete Selected Plan permanently removes one plan after confirmation. "
                            "Layouts are independent of fabric cutting plans."),
     "Edit Quilt Layout": ("Edit one saved block layout.",
                           "Drag unplaced blocks from the tray or move placed blocks. Drops snap to "
@@ -429,7 +431,8 @@ FIELD_HELP = {
                           "By Block groups them by block type. Both include source allocations and shortages."),
     "QuiltPlanDetails": ("Review the cutting plan.", "Shows source IDs, allocations, cutting bounds and shortages."),
     "QuiltLayoutList": ("Select numbered layout plans.", "Highlight one or more plans to sketch, "
-                        "or one plan to edit. Older quilt revisions are identified."),
+                        "or one plan to edit or delete. Each plan shows its saved block count; "
+                        "older quilt revisions are identified. New Blank Plan uses current quilt blocks."),
     "QuiltLayoutBlocks": ("Select a block instance.", "Select a block in the list or tray, or drag it "
                           "to the quilt. Only unplaced blocks are shown in the tray."),
     **{field.name: (f"Enter {field.label.lower()}.", f"Enter the {field.label.lower()} for this block or part.")
@@ -591,8 +594,12 @@ BUTTON_HELP = {
     "Sketch Quilt": ("Open quilt layout plans.", "Generate, edit and sketch numbered block layouts."),
     "Generate Layouts": ("Generate block arrangements.", "Enter target dimensions; up to ten complete layouts "
                          "are saved. Search may stop early."),
-    "New Layout Draft": ("Create a layout for manual editing.", "Start with all block copies in the tray "
-                         "and move them into position; drafts can contain gaps and overlaps."),
+    "New Blank Plan": ("Create a blank layout using current quilt blocks.",
+                       "Open an empty quilt with all current block copies in the tray, ready to drag into place. "
+                       "Existing saved plans are not changed."),
+    "Delete Selected Plan": ("Permanently delete one highlighted layout plan.",
+                             "Confirm deletion of one plan. This does not change the quilt, its blocks, "
+                             "cutting plans or other layout plans."),
     "Edit Layout": ("Edit one saved layout.", "Highlight one numbered layout to move or rotate its blocks."),
     "Sketch Selected": ("Sketch selected layouts.", "Highlight one or more plans to compare numbered sketches."),
     "Apply Position": ("Apply the entered block placement.", "Apply X, Y and rotation to the selected block."),
@@ -841,7 +848,8 @@ SCREEN_BUTTONS = {
     "Block Import Review": ("Import", "Cancel"),
     "Quilt": ("Add Quilt", "Save Quilt Details", "Add / Update Block", "Remove Block", "Map Color", "Remove Mapping",
               "Eligible Fabrics", "Plan Quilt", "Sketch Quilt", "Print Quilt Plan"),
-    "Quilt Layout Plans": ("Generate Layouts", "New Layout Draft", "Edit Layout", "Sketch Selected", "Close"),
+    "Quilt Layout Plans": ("Generate Layouts", "New Blank Plan", "Edit Layout", "Sketch Selected",
+                           "Delete Selected Plan", "Close"),
     "Edit Quilt Layout": ("Full Screen", "Partial Screen", "Apply Position", "Return to Tray", "Save Draft", "Cancel"),
     "Quilt Layout Sketches": (),
     "Eligible Fabrics": ("Assign Fabric to Part", "Assign Fabric", "Remove Assignment", "Save Selection and Return", "Cancel"),
