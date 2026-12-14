@@ -1,7 +1,7 @@
 import unittest
 from fractions import Fraction
 
-from quilting.quilt_layout import generate_layouts, layout_issues
+from quilting.quilt_layout import generate_layouts, layout_issues, snap_block
 from quilting.quilt_layout_ui import parse_position, position_text
 from quilting.model import FieldError
 
@@ -46,3 +46,31 @@ class QuiltLayoutTests(unittest.TestCase):
         for invalid in ("", "1/0", "nan", "10801"):
             with self.subTest(invalid=invalid), self.assertRaises(FieldError):
                 parse_position(invalid, "PositionX")
+
+    def test_snap_joins_up_to_four_neighbors_and_quilt_edges(self):
+        uses = [use(1, 10, 10, 5)]
+        neighbors = [(0, 10), (20, 10), (10, 0), (10, 20)]
+        for count in range(1, 5):
+            with self.subTest(neighbors=count):
+                placed = [{"block_id": 1, "x": str(x), "y": str(y), "rotation": 0}
+                          for x, y in neighbors[:count]]
+                placed.append({"block_id": 1, "x": "0", "y": "0", "rotation": 0, "in_tray": True})
+                self.assertEqual(snap_block(uses, 30, 30, placed, count,
+                                            Fraction(51, 5), Fraction(51, 5), 1), (10, 10))
+        item = [{"block_id": 1, "x": "0", "y": "0", "rotation": 0, "in_tray": True}]
+        self.assertEqual(snap_block(uses, 30, 30, item, 0, Fraction(1, 5), Fraction(99, 5), 1), (0, 20))
+
+    def test_snap_rejects_overlaps_and_supports_rotated_fractional_blocks(self):
+        uses = [use(1, 10, 20, 2, "50")]
+        placements = [{"block_id": 1, "x": "0", "y": "0", "rotation": 90},
+                      {"block_id": 1, "x": "0", "y": "0", "rotation": 0, "in_tray": True}]
+        self.assertEqual(snap_block(uses, 15, 10, placements, 1, Fraction(101, 10), 0, 1), (10, 0))
+        self.assertIsNone(snap_block(uses, 15, 10, placements, 1, 2, 1, 0))
+        self.assertIsNone(snap_block(uses, 15, 10, placements, 1, -2, 6, 0))
+
+    def test_tray_blocks_are_unplaced_and_do_not_overlap(self):
+        uses = [use(1, 10, 10, 2)]
+        placements = [{"block_id": 1, "x": "0", "y": "0", "rotation": 0},
+                      {"block_id": 1, "x": "0", "y": "0", "rotation": 0, "in_tray": True}]
+        self.assertEqual(layout_issues(uses, 20, 10, placements),
+                         {"outside": False, "overlap": False, "gaps": True})

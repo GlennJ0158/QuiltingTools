@@ -7,7 +7,7 @@ from tkinter import messagebox, ttk
 
 from .blocks import part_display_color, placed_shape
 from .model import Field, FieldError, UNITS_PER_INCH, measurement
-from .quilt_layout import block_sizes, layout_issues
+from .quilt_layout import block_sizes, layout_issues, snap_block
 
 
 def position_text(value):
@@ -31,6 +31,9 @@ def layout_status(data):
     issues = layout_issues(data["uses"], data["width"], data["length"], data["placements"])
     problems = [name for name, present in (("gaps", issues["gaps"]), ("overlaps", issues["overlap"]),
                                            ("outside target", issues["outside"])) if present]
+    unplaced = sum(item.get("in_tray", False) for item in data["placements"])
+    if unplaced:
+        problems.insert(0, f"{unplaced} in tray")
     return ", ".join(problems) if problems else "Complete"
 
 
@@ -40,16 +43,18 @@ def draw_quilt_layout(canvas, layout_id, data, selected=None):
     sizes = block_sizes(data["uses"])
     width, length = Fraction(data["width"]), Fraction(data["length"])
     rectangles = []
-    for item in data["placements"]:
+    for index, item in enumerate(data["placements"]):
+        if item.get("in_tray", False):
+            continue
         w, h = sizes[item["block_id"]]
         if item["rotation"] == 90:
             w, h = h, w
         x, y = Fraction(item["x"]), Fraction(item["y"])
-        rectangles.append((x, y, w, h))
-    left = min([Fraction(0), *(x for x, _, _, _ in rectangles)])
-    top = min([Fraction(0), *(y for _, y, _, _ in rectangles)])
-    right = max([width, *(x + w for x, _, w, _ in rectangles)])
-    bottom = max([length, *(y + h for _, y, _, h in rectangles)])
+        rectangles.append((index, x, y, w, h))
+    left = min([Fraction(0), *(x for _, x, _, _, _ in rectangles)])
+    top = min([Fraction(0), *(y for _, _, y, _, _ in rectangles)])
+    right = max([width, *(x + w for _, x, _, w, _ in rectangles)])
+    bottom = max([length, *(y + h for _, _, y, _, h in rectangles)])
     factor = min((max(canvas.winfo_width(), 500) - 30) / float(right - left),
                  (max(canvas.winfo_height(), 300) - 55) / float(bottom - top))
 
@@ -60,7 +65,9 @@ def draw_quilt_layout(canvas, layout_id, data, selected=None):
     x1, y1 = point(0, 0)
     x2, y2 = point(width, length)
     canvas.create_rectangle(x1, y1, x2, y2, fill="white", outline="")
-    for index, (item, (x, y, w, h)) in enumerate(zip(data["placements"], rectangles)):
+    for index, x, y, w, h in rectangles:
+        item = data["placements"][index]
+        tags = (f"layout-block-{index}",)
         use = uses[item["block_id"]]
         block = use["block"]
         parts = {part["ID"]: part for part in use["parts"]}
@@ -75,19 +82,20 @@ def draw_quilt_layout(canvas, layout_id, data, selected=None):
                     px, py = original_height - py, px
                 coords.extend(point(x + Fraction(str(px)) * UNITS_PER_INCH,
                                     y + Fraction(str(py)) * UNITS_PER_INCH))
-            canvas.create_polygon(*coords, fill=part_display_color(part["PartColor"]), outline="")
+            canvas.create_polygon(*coords, fill=part_display_color(part["PartColor"]), outline="", tags=tags)
         bx1, by1 = point(x, y)
         bx2, by2 = point(x + w, y + h)
         canvas.create_rectangle(bx1, by1, bx2, by2, outline="#a00000" if index == selected else "black",
-                                width=3 if index == selected else 1)
+                                width=3 if index == selected else 1, tags=tags)
         label = canvas.create_text((bx1 + bx2) / 2, (by1 + by2) / 2,
-                                   text=f'{block["BlockName"]}\n{index + 1}', fill="black")
+                                   text=f'{block["BlockName"]}\n{index + 1}', fill="black", tags=tags)
         bounds = canvas.bbox(label)
         if bounds:
             badge = canvas.create_rectangle(bounds[0] - 2, bounds[1] - 1, bounds[2] + 2, bounds[3] + 1,
-                                            fill="#fffde7", outline="")
+                                            fill="#fffde7", outline="", tags=tags)
             canvas.tag_lower(badge, label)
     canvas.create_rectangle(x1, y1, x2, y2, outline="#005a99", width=2)
+    return left, top, factor
 
 
 class QuiltLayoutMixin:
@@ -198,14 +206,24 @@ class QuiltLayoutMixin:
         data = copy.deepcopy(saved["LayoutData"])
         original = copy.deepcopy(data["placements"])
         window = self.dialog(f"Edit Quilt Layout {layout_id}", "Edit Quilt Layout")
-        window.geometry("1100x720")
+        self.show_partial_sketch_window(window, 1100, 720)
+        self.add_sketch_window_controls(window)
         body = ttk.Frame(window)
         body.pack(fill="both", expand=True)
-        canvas = tk.Canvas(body, width=650, height=480, background="white")
-        canvas.pack(side="left", fill="both", expand=True)
         side = ttk.Frame(body, padding=8)
         side.pack(side="right", fill="y")
-        ttk.Label(side, text="Select a block instance, enter its position and rotation, then Apply Position.",
+        tray_frame = ttk.Frame(body, padding=4)
+        tray_frame.pack(side="left", fill="y")
+        ttk.Label(tray_frame, text="Unplaced blocks").pack(anchor="w")
+        tray = tk.Canvas(tray_frame, width=145, height=480, background="#f4f4f4")
+        tray_scroll = ttk.Scrollbar(tray_frame, orient="vertical", command=tray.yview)
+        tray.configure(yscrollcommand=tray_scroll.set)
+        tray_scroll.pack(side="right", fill="y")
+        tray.pack(side="left", fill="y")
+        self.attach_help(tray, "QuiltLayoutBlocks")
+        canvas = tk.Canvas(body, width=500, height=480, background="white")
+        canvas.pack(side="left", fill="both", expand=True)
+        ttk.Label(side, text="Drag blocks from the tray or quilt. Select a block to edit its position and rotation.",
                   wraplength=320).pack(anchor="w")
         listing = ttk.Frame(side)
         listing.pack(fill="x")
@@ -226,22 +244,62 @@ class QuiltLayoutMixin:
         status.pack(fill="x")
         selected = [None]
         initial = [form.values()]
+        transform = [None]
+        drag = [None]
+
+        def draw_tray():
+            tray.delete("all")
+            uses = {use["block"]["ID"]: use for use in data["uses"]}
+            sizes = block_sizes(data["uses"])
+            tray_items = [(i, item) for i, item in enumerate(data["placements"]) if item.get("in_tray", False)]
+            for number, (index, item) in enumerate(tray_items):
+                use = uses[item["block_id"]]
+                block = use["block"]
+                width, height = sizes[item["block_id"]]
+                if item["rotation"] == 90:
+                    width, height = height, width
+                factor = min(58 / float(width), 46 / float(height))
+                left, top = 7 + (number % 2) * 70, 8 + (number // 2) * 74
+                tag = (f"layout-block-{index}",)
+                parts = {part["ID"]: part for part in use["parts"]}
+                scale = float(Fraction(block["Scale"]) / 100)
+                original_height = float(sizes[item["block_id"]][1] / UNITS_PER_INCH)
+                for placement in sorted(use["placements"],
+                                        key=lambda p: bool(parts[p["BlockPartID"]]["Applique"])):
+                    part = parts[placement["BlockPartID"]]
+                    geometry = placed_shape(part, placement, scale)
+                    coords = []
+                    for x, y in geometry.exterior.coords:
+                        if item["rotation"] == 90:
+                            x, y = original_height - y, x
+                        coords.extend((left + x * UNITS_PER_INCH * factor,
+                                       top + y * UNITS_PER_INCH * factor))
+                    tray.create_polygon(*coords, fill=part_display_color(part["PartColor"]), outline="", tags=tag)
+                tray.create_rectangle(left, top, left + float(width) * factor, top + float(height) * factor,
+                                      outline="#a00000" if index == selected[0] else "black",
+                                      width=2 if index == selected[0] else 1, tags=tag)
+                tray.create_text(left + 29, top + 50, anchor="n", text=str(index + 1), tags=tag)
+            tray.configure(scrollregion=(0, 0, 140, max(1, ((len(tray_items) + 1) // 2) * 74 + 8)))
 
         def refresh():
             tree.delete(*tree.get_children())
             names = {use["block"]["ID"]: use["block"]["BlockName"] for use in data["uses"]}
             for index, item in enumerate(data["placements"]):
                 tree.insert("", "end", iid=str(index), values=(
-                    index + 1, names[item["block_id"]], position_text(item["x"]),
-                    position_text(item["y"]), item["rotation"]))
+                    index + 1, names[item["block_id"]], "Tray" if item.get("in_tray", False)
+                    else position_text(item["x"]), "" if item.get("in_tray", False)
+                    else position_text(item["y"]), item["rotation"]))
             status.configure(text="Draft status: " + layout_status(data))
-            draw_quilt_layout(canvas, layout_id, data, selected[0])
+            transform[0] = draw_quilt_layout(canvas, layout_id, data, selected[0])
+            draw_tray()
 
         def select():
             items = tree.selection()
             if not items:
                 return
             index = int(items[0])
+            if selected[0] == index:
+                return
             if (form.values() != initial[0] and selected[0] != index
                     and not messagebox.askyesno("Unsaved Position", "Discard unapplied position changes?",
                                                 parent=window)):
@@ -252,7 +310,8 @@ class QuiltLayoutMixin:
             form.assign({"PositionX": position_text(item["x"]), "PositionY": position_text(item["y"]),
                          "Rotation": str(item["rotation"])})
             initial[0] = form.values()
-            draw_quilt_layout(canvas, layout_id, data, index)
+            transform[0] = draw_quilt_layout(canvas, layout_id, data, index)
+            draw_tray()
 
         def apply_position():
             if selected[0] is None:
@@ -263,10 +322,114 @@ class QuiltLayoutMixin:
             item = data["placements"][selected[0]]
             item.update(x=parse_position(values["PositionX"], "PositionX"),
                         y=parse_position(values["PositionY"], "PositionY"),
-                        rotation=int(values["Rotation"]))
+                        rotation=int(values["Rotation"]), in_tray=False)
             initial[0] = form.values()
             refresh()
             tree.selection_set(str(selected[0]))
+
+        def return_to_tray():
+            if selected[0] is None:
+                raise FieldError("OneRecord", "QuiltLayoutBlocks")
+            if form.values() != initial[0] and not messagebox.askyesno(
+                    "Unsaved Position", "Discard unapplied position changes?", parent=window):
+                return
+            item = data["placements"][selected[0]]
+            item["in_tray"] = True
+            form.assign({"PositionX": position_text(item["x"]), "PositionY": position_text(item["y"]),
+                         "Rotation": str(item["rotation"])})
+            initial[0] = form.values()
+            refresh()
+            tree.selection_set(str(selected[0]))
+
+        def start_drag(event):
+            widget = event.widget
+            x, y = widget.canvasx(event.x), widget.canvasy(event.y)
+            index = None
+            for canvas_id in reversed(widget.find_overlapping(x, y, x, y)):
+                for tag in widget.gettags(canvas_id):
+                    if tag.startswith("layout-block-"):
+                        index = int(tag.removeprefix("layout-block-"))
+                        break
+                if index is not None:
+                    break
+            if index is None:
+                return
+            if index == selected[0] and form.values() != initial[0]:
+                if not messagebox.askyesno("Unsaved Position", "Discard unapplied position changes?",
+                                           parent=window):
+                    return
+                item = data["placements"][index]
+                form.assign({"PositionX": position_text(item["x"]), "PositionY": position_text(item["y"]),
+                             "Rotation": str(item["rotation"])})
+                initial[0] = form.values()
+            old = selected[0]
+            tree.selection_set(str(index))
+            select()
+            if selected[0] != index:
+                if old is not None:
+                    tree.selection_set(str(old))
+                return
+            item = data["placements"][index]
+            if widget is canvas:
+                left, top, factor = transform[0]
+                pointer_x = left + Fraction(str((event.x - 15) / factor))
+                pointer_y = top + Fraction(str((event.y - 40) / factor))
+                offset_x = pointer_x - Fraction(item["x"])
+                offset_y = pointer_y - Fraction(item["y"])
+            else:
+                width, height = block_sizes(data["uses"])[item["block_id"]]
+                if item["rotation"] == 90:
+                    width, height = height, width
+                offset_x, offset_y = width / 2, height / 2
+            drag[0] = (index, offset_x, offset_y, event.x_root, event.y_root)
+
+        def move_drag(event):
+            if drag[0] is None:
+                return
+            canvas.delete("drag-preview")
+            if max(abs(event.x_root - drag[0][3]), abs(event.y_root - drag[0][4])) < 4:
+                return
+            px, py = event.x_root - canvas.winfo_rootx(), event.y_root - canvas.winfo_rooty()
+            if not (0 <= px < canvas.winfo_width() and 0 <= py < canvas.winfo_height()):
+                return
+            index, offset_x, offset_y, _, _ = drag[0]
+            item = data["placements"][index]
+            width, height = block_sizes(data["uses"])[item["block_id"]]
+            if item["rotation"] == 90:
+                width, height = height, width
+            factor = transform[0][2]
+            x, y = px - float(offset_x) * factor, py - float(offset_y) * factor
+            canvas.create_rectangle(x, y, x + float(width) * factor, y + float(height) * factor,
+                                    outline="#a00000", dash=(4, 3), width=2, tags=("drag-preview",))
+
+        def finish_drag(event):
+            canvas.delete("drag-preview")
+            if drag[0] is None:
+                return
+            index, offset_x, offset_y, start_x, start_y = drag[0]
+            drag[0] = None
+            if max(abs(event.x_root - start_x), abs(event.y_root - start_y)) < 4:
+                return
+            px, py = event.x_root - canvas.winfo_rootx(), event.y_root - canvas.winfo_rooty()
+            if not (0 <= px < canvas.winfo_width() and 0 <= py < canvas.winfo_height()):
+                return
+            left, top, factor = transform[0]
+            x = left + Fraction(str((px - 15) / factor)) - offset_x
+            y = top + Fraction(str((py - 40) / factor)) - offset_y
+            result = snap_block(data["uses"], data["width"], data["length"], data["placements"],
+                                index, x, y, Fraction(str(10 / factor)))
+            if result is None:
+                messagebox.showwarning("Invalid Placement",
+                                       "The block must fit inside the quilt without overlapping another block.",
+                                       parent=window)
+                return
+            item = data["placements"][index]
+            item.update(x=str(result[0]), y=str(result[1]), in_tray=False)
+            form.assign({"PositionX": position_text(item["x"]), "PositionY": position_text(item["y"]),
+                         "Rotation": str(item["rotation"])})
+            initial[0] = form.values()
+            refresh()
+            tree.selection_set(str(index))
 
         def dirty():
             return data["placements"] != original or form.values() != initial[0]
@@ -288,10 +451,18 @@ class QuiltLayoutMixin:
         controls = ttk.Frame(side, padding=8)
         controls.pack(fill="x")
         self.button(controls, "Apply Position", apply_position)
+        self.button(controls, "Return to Tray", return_to_tray)
         self.button(controls, "Save Draft", save)
         self.button(controls, "Cancel", close)
         self.dialog_dirty[window] = dirty
         window.protocol("WM_DELETE_WINDOW", self.command(close))
         window.bind("<Escape>", lambda _: self.command(close)())
-        canvas.bind("<Configure>", lambda _: draw_quilt_layout(canvas, layout_id, data, selected[0]))
+        def redraw(_):
+            transform[0] = draw_quilt_layout(canvas, layout_id, data, selected[0])
+
+        for widget in (canvas, tray):
+            widget.bind("<ButtonPress-1>", start_drag)
+            widget.bind("<B1-Motion>", move_drag)
+            widget.bind("<ButtonRelease-1>", finish_drag)
+        canvas.bind("<Configure>", redraw)
         refresh()

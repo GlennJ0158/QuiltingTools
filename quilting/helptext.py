@@ -83,7 +83,9 @@ SCREEN_HELP = {
                            "Enter target dimensions, generate layouts, select plans to sketch or edit a draft. "
                            "Layouts are independent of fabric cutting plans."),
     "Edit Quilt Layout": ("Edit one saved block layout.",
-                          "Select a block, enter its position and rotation, and apply it. "
+                          "Drag unplaced blocks from the tray or move placed blocks. Drops snap to "
+                          "nearby seams and quilt edges and must fit without overlap. Return to Tray "
+                          "removes a block from the quilt. Select a block to enter its position and rotation. "
                           "Drafts can have gaps, overlaps or blocks outside the target."),
     "Quilt Layout Sketches": ("Compare selected quilt layouts.",
                               "Each sketch is labelled with its saved plan number."),
@@ -426,7 +428,8 @@ FIELD_HELP = {
     "QuiltPlanDetails": ("Review the cutting plan.", "Shows source IDs, allocations, cutting bounds and shortages."),
     "QuiltLayoutList": ("Select numbered layout plans.", "Highlight one or more plans to sketch, "
                         "or one plan to edit. Older quilt revisions are identified."),
-    "QuiltLayoutBlocks": ("Select a block instance.", "Choose one block to edit its position and rotation."),
+    "QuiltLayoutBlocks": ("Select a block instance.", "Select a block in the list or tray, or drag it "
+                          "to the quilt. Only unplaced blocks are shown in the tray."),
     **{field.name: (f"Enter {field.label.lower()}.", f"Enter the {field.label.lower()} for this block or part.")
        for field in (*BLOCK_FIELDS, *PART_FIELDS)},
     "MinimumColorValue": ("Choose the minimum fabric color value.", "Set both limits from 1 to 10 "
@@ -584,7 +587,7 @@ BUTTON_HELP = {
     "Sketch Quilt": ("Open quilt layout plans.", "Generate, edit and sketch numbered block layouts."),
     "Generate Layouts": ("Generate block arrangements.", "Enter target dimensions; up to ten complete layouts "
                          "are saved. Search may stop early."),
-    "New Layout Draft": ("Create a layout for manual editing.", "Start with all block copies at the origin "
+    "New Layout Draft": ("Create a layout for manual editing.", "Start with all block copies in the tray "
                          "and move them into position; drafts can contain gaps and overlaps."),
     "Edit Layout": ("Edit one saved layout.", "Highlight one numbered layout to move or rotate its blocks."),
     "Sketch Selected": ("Sketch selected layouts.", "Highlight one or more plans to compare numbered sketches."),
@@ -834,7 +837,7 @@ SCREEN_BUTTONS = {
     "Quilt": ("Add Quilt", "Add / Update Block", "Remove Block", "Map Color", "Remove Mapping",
               "Eligible Fabrics", "Plan Quilt", "Sketch Quilt", "Print Quilt Plan"),
     "Quilt Layout Plans": ("Generate Layouts", "New Layout Draft", "Edit Layout", "Sketch Selected", "Close"),
-    "Edit Quilt Layout": ("Apply Position", "Save Draft", "Cancel"),
+    "Edit Quilt Layout": ("Full Screen", "Partial Screen", "Apply Position", "Return to Tray", "Save Draft", "Cancel"),
     "Quilt Layout Sketches": (),
     "Eligible Fabrics": ("Assign Fabric to Part", "Assign Fabric", "Remove Assignment", "Save Selection and Return", "Cancel"),
     "QuiltBlock": ("Add", "Update", "Create from Template", "Create", "Cancel", "Delete", "Clear",
@@ -1018,6 +1021,9 @@ def default_help():
                 hover, full = ("Save the block layout draft.",
                                "Save applied positions even if the draft has gaps, overlaps or "
                                "blocks outside the target. Fabric inventory is unchanged.")
+            if screen == "Edit Quilt Layout" and button == "Return to Tray":
+                hover, full = ("Return the selected block to the tray.",
+                               "Remove the block from the quilt without deleting it. Save Draft to persist.")
             if screen == "Quilt Backs" and button == "Close":
                 hover, full = ("Close the sketch preview.",
                                "Return to the quilt back without changing inventory.")

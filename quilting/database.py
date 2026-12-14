@@ -465,6 +465,7 @@ class Database:
             with self.connection:
                 self._migrate_sketch_save_help()
                 self._seed_help()
+                self._update_quilt_layout_tray_help()
                 self._update_quilt_color_help()
                 self.connection.execute(
                     "UPDATE Dropdown SET UserModified = 1 "
@@ -1318,6 +1319,25 @@ class Database:
                 "Available sources follow the Fabric working list. Eligible Fabrics lists pieces "
                 "matching a selected part's optional color value range. Choose Entire Quilt or By Block, "
                 "then Print Quilt Plan to print the saved plan."),
+        }
+        defaults = default_help()
+        for (screen, field), old_pair in previous.items():
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=? "
+                "AND HoverText=? AND FullText=?",
+                (*defaults[screen, field], screen, field, *old_pair))
+
+    def _update_quilt_layout_tray_help(self):
+        previous = {
+            ("Edit Quilt Layout", "ScreenHelp"): (
+                "Edit one saved block layout.",
+                "Select a block, enter its position and rotation, and apply it. "
+                "Drafts can have gaps, overlaps or blocks outside the target."),
+            ("Edit Quilt Layout", "QuiltLayoutBlocks"): (
+                "Select a block instance.", "Choose one block to edit its position and rotation."),
+            ("Quilt Layout Plans", "Button:New Layout Draft"): (
+                "Create a layout for manual editing.", "Start with all block copies at the origin "
+                "and move them into position; drafts can contain gaps and overlaps."),
         }
         defaults = default_help()
         for (screen, field), old_pair in previous.items():
@@ -2730,7 +2750,7 @@ class Database:
         if sum(use["quantity"] for use in uses) > MAX_LAYOUT_BLOCKS:
             raise FieldError("Database", "QuiltLayout",
                              detail=f"Layout drafts support at most {MAX_LAYOUT_BLOCKS} block copies.")
-        placements = [{"block_id": use["block"]["ID"], "x": "0", "y": "0", "rotation": 0}
+        placements = [{"block_id": use["block"]["ID"], "x": "0", "y": "0", "rotation": 0, "in_tray": True}
                       for use in uses for _ in range(use["quantity"])]
         data = {"width": width, "length": length, "uses": uses, "placements": placements}
         with self._write_transaction():
@@ -2754,14 +2774,18 @@ class Database:
             try:
                 for item in placements:
                     block_id, rotation = item["block_id"], item["rotation"]
+                    in_tray = item.get("in_tray", False)
                     if type(block_id) is not int or type(rotation) is not int or rotation not in (0, 90):
                         raise ValueError("Invalid block or rotation")
+                    if type(in_tray) is not bool:
+                        raise ValueError("Invalid tray status")
                     x, y = str(item["x"]), str(item["y"])
                     if len(x) > 250 or len(y) > 250:
                         raise ValueError("Position is too long")
                     x, y = str(Fraction(x)), str(Fraction(y))
                     actual[block_id] += 1
-                    clean.append({"block_id": block_id, "x": x, "y": y, "rotation": rotation})
+                    clean.append({"block_id": block_id, "x": x, "y": y, "rotation": rotation,
+                                  "in_tray": in_tray})
                 if actual != expected:
                     raise ValueError("Block quantities do not match the saved layout")
             except (KeyError, TypeError, ValueError, ZeroDivisionError) as error:

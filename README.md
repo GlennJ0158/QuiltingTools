@@ -624,12 +624,16 @@ search uses every saved block quantity, allows 90-degree rotation, and saves up
 to ten gap-free, non-overlapping layouts fitting the target exactly. It is
 bounded to three seconds and 180 block copies; when stopped early, the message
 does not imply that no solution exists. **New Layout Draft** creates a layout
-for manual placement even when no exact fit exists; initially all blocks
-overlap at the origin. Drafts also support up to 180 block copies.
+for manual placement even when no exact fit exists; initially all block copies
+are in the tray. Drafts also support up to 180 block copies.
 Highlight one or more numbered rows
 (use Ctrl or Shift for multiple) and choose **Sketch Selected**; each sketch shows its plan number. Highlight
-one row and choose **Edit Layout** to select a block instance, enter X and Y in
-inches (decimal or fraction), choose 0 or 90 degrees, and **Apply Position**.
+one row and choose **Edit Layout**. Drag an unplaced block from the tray or
+rearrange a placed block on the quilt; nearby seams and quilt edges snap
+together. Drops outside the quilt or overlapping other blocks are rejected.
+Select a block and choose **Return to Tray** to remove it from the quilt.
+Alternatively enter X and Y in inches (decimal or fraction), choose 0 or 90
+degrees, and **Apply Position**.
 **Save Draft** saves the edits even if the status reports gaps, overlaps or
 blocks outside the target. Plans retain their block and quilt-revision snapshots;
 the list marks older revisions after the quilt changes. Neither layout generation

@@ -307,9 +307,108 @@ class ScreenTests(unittest.TestCase):
         self.click(manager, "New Layout Draft")
         draft = self.app.dialogs[-1]
         self.assertIn("Edit Quilt Layout", draft.title())
-        self.assertTrue(any("overlaps" in w.cget("text") for w in descendants(draft)
+        self.assertTrue(any("in tray" in w.cget("text") for w in descendants(draft)
                             if isinstance(w, ttk.Label)))
         self.assertEqual(len(self.db.quilt_layouts(quilt)), len(ids) + 1)
+        self.errors.assert_not_called()
+
+    def test_quilt_layout_tray_mouse_drag_return_and_reopen(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        positions = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 2, positions[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        quilt = self.db.add_quilt("Mouse layout")
+        self.db.set_quilt_use(quilt, 1, block_id, 2)
+        layout = self.db.create_quilt_layout_draft(quilt, 2, 20_000_000, 10_000_000)
+        self.root.deiconify()
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        self.app.edit_quilt_layout(layout, lambda: None)
+        self.root.update()
+        editor = self.app.dialogs[-1]
+        canvases = [w for w in descendants(editor) if isinstance(w, tk.Canvas)]
+        tray = next(w for w in canvases if w.cget("background") == "#f4f4f4")
+        canvas = next(w for w in canvases if w.cget("background") == "white")
+        self.assertTrue(tray.find_withtag("layout-block-0"))
+        self.assertTrue(tray.find_withtag("layout-block-1"))
+        factor = min((max(canvas.winfo_width(), 500) - 30) / 20_000_000,
+                     (max(canvas.winfo_height(), 300) - 55) / 10_000_000)
+
+        def drag(widget, x, y, target_x, target_y):
+            rootx = canvas.winfo_rootx() + round(target_x)
+            rooty = canvas.winfo_rooty() + round(target_y)
+            widget.event_generate("<ButtonPress-1>", x=x, y=y)
+            widget.event_generate("<B1-Motion>", x=x, y=y, rootx=rootx, rooty=rooty)
+            widget.event_generate("<ButtonRelease-1>", x=x, y=y, rootx=rootx, rooty=rooty)
+            self.root.update()
+
+        drag(tray, 15, 15, 15 + 5_000_000 * factor, 40 + 5_000_000 * factor)
+        self.assertFalse(tray.find_withtag("layout-block-0"))
+        self.assertTrue(tray.find_withtag("layout-block-1"))
+        self.assertTrue(canvas.find_withtag("layout-block-0"))
+        drag(tray, 15, 15, 15 + 15_000_000 * factor, 40 + 5_000_000 * factor)
+        self.assertFalse(tray.find_withtag("layout-block-1"))
+        self.assertTrue(canvas.find_withtag("layout-block-1"))
+        with patch("quilting.quilt_layout_ui.messagebox.showwarning") as warning:
+            drag(canvas, round(15 + 5_000_000 * factor), round(40 + 5_000_000 * factor),
+                 15 + 15_000_000 * factor, 40 + 5_000_000 * factor)
+            warning.assert_called_once()
+        self.click(editor, "Return to Tray")
+        self.assertTrue(tray.find_withtag("layout-block-0"))
+        drag(canvas, round(15 + 15_000_000 * factor), round(40 + 5_000_000 * factor),
+             15 + 5_000_000 * factor, 40 + 5_000_000 * factor)
+        self.assertTrue(canvas.find_withtag("layout-block-1"))
+        self.click(editor, "Save Draft")
+        saved = self.db.get_quilt_layout(layout)["LayoutData"]["placements"]
+        self.assertTrue(saved[0]["in_tray"])
+        self.assertFalse(saved[1]["in_tray"])
+        self.assertEqual(saved[1]["x"], "0")
+        self.app.edit_quilt_layout(layout, lambda: None)
+        self.root.update()
+        editor = self.app.dialogs[-1]
+        tray = next(w for w in descendants(editor) if isinstance(w, tk.Canvas)
+                    and w.cget("background") == "#f4f4f4")
+        self.assertTrue(tray.find_withtag("layout-block-0"))
+        self.assertFalse(tray.find_withtag("layout-block-1"))
+        self.errors.assert_not_called()
+
+    def test_selecting_quilt_block_does_not_move_it(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        positions = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 2, positions[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        quilt = self.db.add_quilt("Selection")
+        self.db.set_quilt_use(quilt, 1, block_id, 1)
+        layout = self.db.create_quilt_layout_draft(quilt, 2, 20_000_000, 10_000_000)
+        item = self.db.get_quilt_layout(layout)["LayoutData"]["placements"][0]
+        item.update(x="100000", in_tray=False)
+        self.db.save_quilt_layout(layout, 1, [item])
+        self.root.deiconify()
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        self.app.edit_quilt_layout(layout, lambda: None)
+        self.root.update()
+        editor = self.app.dialogs[-1]
+        canvas = next(w for w in descendants(editor) if isinstance(w, tk.Canvas)
+                      and w.cget("background") == "white")
+        factor = min((max(canvas.winfo_width(), 500) - 30) / 20_000_000,
+                     (max(canvas.winfo_height(), 300) - 55) / 10_000_000)
+        x, y = round(15 + 5_100_000 * factor), round(40 + 5_000_000 * factor)
+        canvas.event_generate("<ButtonPress-1>", x=x, y=y)
+        canvas.event_generate("<ButtonRelease-1>", x=x, y=y)
+        self.root.update()
+        form = next(w for w in descendants(editor) if isinstance(w, Form))
+        self.assertEqual(form.variables["PositionX"].get(), "1/10")
+        self.click(editor, "Save Draft")
+        self.assertEqual(self.db.get_quilt_layout(layout)["LayoutData"]["placements"][0]["x"], "100000")
         self.errors.assert_not_called()
 
     def test_form_round_trip_assigns_every_field_and_preserves_exact_lengths(self):

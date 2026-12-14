@@ -76,7 +76,30 @@ class QuiltPlanningTests(unittest.TestCase):
         self.assertEqual(len(data["placements"]), 2)
         self.assertEqual([(item["x"], item["y"]) for item in data["placements"]], [("0", "0"), ("0", "0")])
         from quilting.quilt_layout import layout_issues
-        self.assertTrue(layout_issues(data["uses"], data["width"], data["length"], data["placements"])["overlap"])
+        self.assertTrue(all(item["in_tray"] for item in data["placements"]))
+        self.assertFalse(layout_issues(data["uses"], data["width"], data["length"], data["placements"])["overlap"])
+        self.db.save_quilt_layout(layout_id, 1, data["placements"])
+        path = self.db.path
+        self.db.close()
+        self.db = Database(path)
+        self.assertTrue(all(item["in_tray"] for item in self.db.get_quilt_layout(layout_id)["LayoutData"]["placements"]))
+
+    def test_existing_default_layout_help_updates_without_overwriting_custom_help(self):
+        path = self.db.path
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
+                ("Edit one saved block layout.",
+                 "Select a block, enter its position and rotation, and apply it. "
+                 "Drafts can have gaps, overlaps or blocks outside the target.",
+                 "Edit Quilt Layout", "ScreenHelp"))
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText=? WHERE TableName=? AND FieldName=?",
+                ("My custom help", "Edit Quilt Layout", "QuiltLayoutBlocks"))
+        self.db.close()
+        self.db = Database(path)
+        self.assertIn("tray", self.db.help_pair("Edit Quilt Layout", "ScreenHelp")[1])
+        self.assertEqual(self.db.help_pair("Edit Quilt Layout", "QuiltLayoutBlocks")[1], "My custom help")
 
     def test_layout_schema_upgrade_preserves_existing_quilt(self):
         path = self.db.path
