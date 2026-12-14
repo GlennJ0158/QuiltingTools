@@ -19,7 +19,7 @@ python QuiltingTools.py --database "/path/to/QuiltingInventory.db"
 
 The default database is `QuiltingTools/QuiltingInventory.db` in your home directory.
 Fabric and Setup show the actual database path. A new database is initialized
-automatically. Schema version 21 is the current development baseline. Upgrade
+automatically. Schema version 23 is the current development baseline. Upgrade
 code for older versions remains in place for now; the application is not yet
 deployed. Upgrades add optional fabric color values and block-part ranges and
 later database features; declining leaves the database unchanged. Close all
@@ -617,6 +617,25 @@ available fabric in the Fabric working selection. The original nine part colors
 render in their named colors; other names appear neutral in sketches and reports.
 When importing a block template containing a custom part color, add that color
 to the Block Parts dropdown on the receiving database first.
+
+**Sketch Quilt** opens numbered quilt-layout plans, separate from cutting plans.
+Enter the target finished width and length and choose **Generate Layouts**. The
+search uses every saved block quantity, allows 90-degree rotation, and saves up
+to ten gap-free, non-overlapping layouts fitting the target exactly. It is
+bounded to three seconds and 180 block copies; when stopped early, the message
+does not imply that no solution exists. **New Layout Draft** creates a layout
+for manual placement even when no exact fit exists; initially all blocks
+overlap at the origin. Drafts also support up to 180 block copies.
+Highlight one or more numbered rows
+(use Ctrl or Shift for multiple) and choose **Sketch Selected**; each sketch shows its plan number. Highlight
+one row and choose **Edit Layout** to select a block instance, enter X and Y in
+inches (decimal or fraction), choose 0 or 90 degrees, and **Apply Position**.
+**Save Draft** saves the edits even if the status reports gaps, overlaps or
+blocks outside the target. Plans retain their block and quilt-revision snapshots;
+the list marks older revisions after the quilt changes. Neither layout generation
+nor editing reserves or changes fabric. Layouts are visual guides, not cutting
+patterns.
+
 Choose a block already added to the quilt and open **Eligible Fabrics**. For
 Grouped or Distinct rules, choose a named group or an ungrouped position, highlight
 pieces and choose **Assign Fabric**. A group assignment applies to every position

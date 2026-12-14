@@ -1,0 +1,297 @@
+"""Quilt layout plan selection, editing and sketches."""
+
+import copy
+import tkinter as tk
+from fractions import Fraction
+from tkinter import messagebox, ttk
+
+from .blocks import part_display_color, placed_shape
+from .model import Field, FieldError, UNITS_PER_INCH, measurement
+from .quilt_layout import block_sizes, layout_issues
+
+
+def position_text(value):
+    return str(Fraction(value) / UNITS_PER_INCH)
+
+
+def parse_position(value, field):
+    text = value.strip()
+    try:
+        if not text or len(text) > 120:
+            raise ValueError("Position is required and must be at most 120 characters")
+        position = Fraction(text) * UNITS_PER_INCH
+        if abs(position) > 10800 * UNITS_PER_INCH:
+            raise ValueError("Position must be within 10,800 inches of the origin")
+        return str(position)
+    except (ValueError, ZeroDivisionError) as error:
+        raise FieldError("Database", field, detail=f"Enter an inch value or fraction: {error}") from error
+
+
+def layout_status(data):
+    issues = layout_issues(data["uses"], data["width"], data["length"], data["placements"])
+    problems = [name for name, present in (("gaps", issues["gaps"]), ("overlaps", issues["overlap"]),
+                                           ("outside target", issues["outside"])) if present]
+    return ", ".join(problems) if problems else "Complete"
+
+
+def draw_quilt_layout(canvas, layout_id, data, selected=None):
+    canvas.delete("all")
+    uses = {use["block"]["ID"]: use for use in data["uses"]}
+    sizes = block_sizes(data["uses"])
+    width, length = Fraction(data["width"]), Fraction(data["length"])
+    rectangles = []
+    for item in data["placements"]:
+        w, h = sizes[item["block_id"]]
+        if item["rotation"] == 90:
+            w, h = h, w
+        x, y = Fraction(item["x"]), Fraction(item["y"])
+        rectangles.append((x, y, w, h))
+    left = min([Fraction(0), *(x for x, _, _, _ in rectangles)])
+    top = min([Fraction(0), *(y for _, y, _, _ in rectangles)])
+    right = max([width, *(x + w for x, _, w, _ in rectangles)])
+    bottom = max([length, *(y + h for _, y, _, h in rectangles)])
+    factor = min((max(canvas.winfo_width(), 500) - 30) / float(right - left),
+                 (max(canvas.winfo_height(), 300) - 55) / float(bottom - top))
+
+    def point(x, y):
+        return 15 + float(x - left) * factor, 40 + float(y - top) * factor
+
+    canvas.create_text(15, 15, anchor="w", text=f"Plan {layout_id} - {layout_status(data)}")
+    x1, y1 = point(0, 0)
+    x2, y2 = point(width, length)
+    canvas.create_rectangle(x1, y1, x2, y2, fill="white", outline="")
+    for index, (item, (x, y, w, h)) in enumerate(zip(data["placements"], rectangles)):
+        use = uses[item["block_id"]]
+        block = use["block"]
+        parts = {part["ID"]: part for part in use["parts"]}
+        scale = float(Fraction(block["Scale"]) / 100)
+        original_height = float(sizes[item["block_id"]][1] / UNITS_PER_INCH)
+        for placement in sorted(use["placements"], key=lambda p: bool(parts[p["BlockPartID"]]["Applique"])):
+            part = parts[placement["BlockPartID"]]
+            geometry = placed_shape(part, placement, scale)
+            coords = []
+            for px, py in geometry.exterior.coords:
+                if item["rotation"] == 90:
+                    px, py = original_height - py, px
+                coords.extend(point(x + Fraction(str(px)) * UNITS_PER_INCH,
+                                    y + Fraction(str(py)) * UNITS_PER_INCH))
+            canvas.create_polygon(*coords, fill=part_display_color(part["PartColor"]), outline="")
+        bx1, by1 = point(x, y)
+        bx2, by2 = point(x + w, y + h)
+        canvas.create_rectangle(bx1, by1, bx2, by2, outline="#a00000" if index == selected else "black",
+                                width=3 if index == selected else 1)
+        label = canvas.create_text((bx1 + bx2) / 2, (by1 + by2) / 2,
+                                   text=f'{block["BlockName"]}\n{index + 1}', fill="black")
+        bounds = canvas.bbox(label)
+        if bounds:
+            badge = canvas.create_rectangle(bounds[0] - 2, bounds[1] - 1, bounds[2] + 2, bounds[3] + 1,
+                                            fill="#fffde7", outline="")
+            canvas.tag_lower(badge, label)
+    canvas.create_rectangle(x1, y1, x2, y2, outline="#005a99", width=2)
+
+
+class QuiltLayoutMixin:
+    def open_quilt_layouts(self):
+        from .ui import Form
+
+        quilt_id = self.require_quilt()
+        if (self.quilt_form.values() != self.quilt_initial
+                or self.quilt_name_form.values() != self.quilt_name_initial):
+            raise FieldError("Database", "Quilt", detail="Save or clear unsaved quilt inputs first.")
+        window = self.dialog("Quilt Layout Plans", "Quilt Layout Plans")
+        window.geometry("950x650")
+        ttk.Label(window, text="Enter finished quilt dimensions and generate plans. Highlight one or more "
+                  "numbered plans to sketch (Ctrl or Shift selects multiple); select one to edit. "
+                  "Layout plans do not reserve fabric.",
+                  wraplength=850, padding=8).pack(anchor="w")
+        form = Form(window, (Field("QuiltWidth", required=True), Field("QuiltLength", required=True)), columns=2)
+        form.pack(fill="x")
+        listing = ttk.Frame(window)
+        listing.pack(fill="both", expand=True, padx=8)
+        tree = ttk.Treeview(listing, columns=("ID", "QuiltRevision", "Status", "DateCreated"),
+                            show="headings", selectmode="extended", height=10)
+        for name, title, size in (("ID", "Plan #", 80), ("QuiltRevision", "Quilt revision", 110),
+                                  ("Status", "Layout status", 250), ("DateCreated", "Created", 180)):
+            tree.heading(name, text=title)
+            tree.column(name, width=size, anchor="e" if name in ("ID", "QuiltRevision") else "w")
+        scroll = ttk.Scrollbar(listing, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        tree.pack(fill="both", expand=True)
+        self.attach_help(tree, "QuiltLayoutList")
+
+        def refresh():
+            tree.delete(*tree.get_children())
+            for item in self.db.quilt_layouts(quilt_id):
+                saved = self.db.get_quilt_layout(item["ID"])
+                status = layout_status(saved["LayoutData"])
+                if item["QuiltRevision"] != self.db.get_quilt(quilt_id)["Revision"]:
+                    status += " (older quilt revision)"
+                tree.insert("", "end", iid=str(item["ID"]),
+                            values=(item["ID"], item["QuiltRevision"], status, item["DateCreated"]))
+
+        def dimensions():
+            values = form.values()
+            width = measurement(values["QuiltWidth"], "QuiltWidth")
+            length = measurement(values["QuiltLength"], "QuiltLength")
+            current = self.db.get_quilt(quilt_id)
+            if current["Revision"] != self.quilt_revision:
+                raise FieldError("Conflict", "Quilt")
+            return width, length
+
+        def generate():
+            width, length = dimensions()
+            ids, stopped = self.db.create_quilt_layouts(quilt_id, self.quilt_revision, width, length)
+            refresh()
+            if ids:
+                tree.selection_set(tuple(map(str, ids)))
+            detail = (f"Saved {len(ids)} plan(s)." if ids else "No complete layout was found.")
+            if stopped:
+                detail += " Search stopped early; other arrangements may exist."
+            messagebox.showinfo("Generate Quilt Layouts", detail, parent=window)
+
+        def new_draft():
+            width, length = dimensions()
+            layout_id = self.db.create_quilt_layout_draft(quilt_id, self.quilt_revision, width, length)
+            refresh()
+            tree.selection_set(str(layout_id))
+            self.edit_quilt_layout(layout_id, refresh)
+
+        def chosen(one=False):
+            ids = [int(item) for item in tree.selection()]
+            if not ids:
+                raise FieldError("NoHighlight", "QuiltLayout")
+            if one and len(ids) != 1:
+                raise FieldError("OneRecord", "QuiltLayout")
+            return ids
+
+        actions = ttk.Frame(window, padding=8)
+        actions.pack(fill="x")
+        self.button(actions, "Generate Layouts", generate)
+        self.button(actions, "New Layout Draft", new_draft)
+        self.button(actions, "Edit Layout", lambda: self.edit_quilt_layout(chosen(True)[0], refresh))
+        self.button(actions, "Sketch Selected", lambda: self.sketch_quilt_layouts(chosen()))
+        self.button(actions, "Close", window.destroy)
+        refresh()
+
+    def sketch_quilt_layouts(self, ids):
+        window = self.dialog("Quilt Layout Sketches", "Quilt Layout Sketches")
+        window.geometry("850x700")
+        area = tk.Canvas(window, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(window, orient="vertical", command=area.yview)
+        area.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        area.pack(side="left", fill="both", expand=True)
+        content = ttk.Frame(area)
+        area.create_window((0, 0), window=content, anchor="nw")
+        content.bind("<Configure>", lambda _: area.configure(scrollregion=area.bbox("all")))
+        for layout_id in ids:
+            saved = self.db.get_quilt_layout(layout_id)
+            canvas = tk.Canvas(content, width=780, height=380, background="white")
+            canvas.pack(padx=8, pady=8)
+            draw_quilt_layout(canvas, layout_id, saved["LayoutData"])
+
+    def edit_quilt_layout(self, layout_id, refresh_parent):
+        from .ui import Form
+
+        saved = self.db.get_quilt_layout(layout_id)
+        data = copy.deepcopy(saved["LayoutData"])
+        original = copy.deepcopy(data["placements"])
+        window = self.dialog(f"Edit Quilt Layout {layout_id}", "Edit Quilt Layout")
+        window.geometry("1100x720")
+        body = ttk.Frame(window)
+        body.pack(fill="both", expand=True)
+        canvas = tk.Canvas(body, width=650, height=480, background="white")
+        canvas.pack(side="left", fill="both", expand=True)
+        side = ttk.Frame(body, padding=8)
+        side.pack(side="right", fill="y")
+        ttk.Label(side, text="Select a block instance, enter its position and rotation, then Apply Position.",
+                  wraplength=320).pack(anchor="w")
+        listing = ttk.Frame(side)
+        listing.pack(fill="x")
+        tree = ttk.Treeview(listing, columns=("Instance", "Block", "X", "Y", "Rotation"),
+                            show="headings", selectmode="browse", height=8)
+        for name, size in (("Instance", 65), ("Block", 120), ("X", 70), ("Y", 70), ("Rotation", 65)):
+            tree.heading(name, text=name)
+            tree.column(name, width=size, stretch=name == "Block")
+        scroll = ttk.Scrollbar(listing, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        tree.pack(side="left", fill="x", expand=True)
+        self.attach_help(tree, "QuiltLayoutBlocks")
+        form = Form(side, (Field("PositionX"), Field("PositionY"),
+                           Field("Rotation", "choice", choices=("0", "90"), default="0")), columns=1)
+        form.pack(fill="x")
+        status = ttk.Label(side, wraplength=320)
+        status.pack(fill="x")
+        selected = [None]
+        initial = [form.values()]
+
+        def refresh():
+            tree.delete(*tree.get_children())
+            names = {use["block"]["ID"]: use["block"]["BlockName"] for use in data["uses"]}
+            for index, item in enumerate(data["placements"]):
+                tree.insert("", "end", iid=str(index), values=(
+                    index + 1, names[item["block_id"]], position_text(item["x"]),
+                    position_text(item["y"]), item["rotation"]))
+            status.configure(text="Draft status: " + layout_status(data))
+            draw_quilt_layout(canvas, layout_id, data, selected[0])
+
+        def select():
+            items = tree.selection()
+            if not items:
+                return
+            index = int(items[0])
+            if (form.values() != initial[0] and selected[0] != index
+                    and not messagebox.askyesno("Unsaved Position", "Discard unapplied position changes?",
+                                                parent=window)):
+                tree.selection_set(str(selected[0]))
+                return
+            selected[0] = index
+            item = data["placements"][index]
+            form.assign({"PositionX": position_text(item["x"]), "PositionY": position_text(item["y"]),
+                         "Rotation": str(item["rotation"])})
+            initial[0] = form.values()
+            draw_quilt_layout(canvas, layout_id, data, index)
+
+        def apply_position():
+            if selected[0] is None:
+                raise FieldError("OneRecord", "QuiltLayoutBlocks")
+            values = form.values()
+            if values["Rotation"] not in ("0", "90"):
+                raise FieldError("Choice", "Rotation")
+            item = data["placements"][selected[0]]
+            item.update(x=parse_position(values["PositionX"], "PositionX"),
+                        y=parse_position(values["PositionY"], "PositionY"),
+                        rotation=int(values["Rotation"]))
+            initial[0] = form.values()
+            refresh()
+            tree.selection_set(str(selected[0]))
+
+        def dirty():
+            return data["placements"] != original or form.values() != initial[0]
+
+        def close():
+            if dirty() and not messagebox.askyesno("Unsaved Changes", "Discard unsaved layout changes?",
+                                                   parent=window):
+                return
+            window.destroy()
+
+        def save():
+            if form.values() != initial[0]:
+                raise FieldError("Database", "QuiltLayout", detail="Apply or discard the edited position first.")
+            self.db.save_quilt_layout(layout_id, saved["Revision"], data["placements"])
+            refresh_parent()
+            window.destroy()
+
+        tree.bind("<<TreeviewSelect>>", self.command(select))
+        controls = ttk.Frame(side, padding=8)
+        controls.pack(fill="x")
+        self.button(controls, "Apply Position", apply_position)
+        self.button(controls, "Save Draft", save)
+        self.button(controls, "Cancel", close)
+        self.dialog_dirty[window] = dirty
+        window.protocol("WM_DELETE_WINDOW", self.command(close))
+        window.bind("<Escape>", lambda _: self.command(close)())
+        canvas.bind("<Configure>", lambda _: draw_quilt_layout(canvas, layout_id, data, selected[0]))
+        refresh()

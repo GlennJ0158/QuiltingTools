@@ -79,6 +79,14 @@ SCREEN_HELP = {
                          "removes highlighted assignments; Cancel discards changes. No assignment means "
                          "any otherwise matching fabric may be used. Assignments restrict color mappings; "
                          "planning also checks value, availability and fit and does not reserve fabric."),
+    "Quilt Layout Plans": ("Generate and select numbered block layouts.",
+                           "Enter target dimensions, generate layouts, select plans to sketch or edit a draft. "
+                           "Layouts are independent of fabric cutting plans."),
+    "Edit Quilt Layout": ("Edit one saved block layout.",
+                          "Select a block, enter its position and rotation, and apply it. "
+                          "Drafts can have gaps, overlaps or blocks outside the target."),
+    "Quilt Layout Sketches": ("Compare selected quilt layouts.",
+                              "Each sketch is labelled with its saved plan number."),
     "Quilt": ("Compose a quilt and plan its cuts.", "Create or select a quilt; choose approved block "
               "versions and their quantities. Map each part color to one or more inventory color "
               "values, then choose Plan Quilt. Plans pack conservative cut bounding rectangles, "
@@ -416,6 +424,9 @@ FIELD_HELP = {
     "QuiltReportFormat": ("Choose the cutting list format.", "Entire Quilt combines equivalent parts; "
                           "By Block groups them by block type. Both include source allocations and shortages."),
     "QuiltPlanDetails": ("Review the cutting plan.", "Shows source IDs, allocations, cutting bounds and shortages."),
+    "QuiltLayoutList": ("Select numbered layout plans.", "Highlight one or more plans to sketch, "
+                        "or one plan to edit. Older quilt revisions are identified."),
+    "QuiltLayoutBlocks": ("Select a block instance.", "Choose one block to edit its position and rotation."),
     **{field.name: (f"Enter {field.label.lower()}.", f"Enter the {field.label.lower()} for this block or part.")
        for field in (*BLOCK_FIELDS, *PART_FIELDS)},
     "MinimumColorValue": ("Choose the minimum fabric color value.", "Set both limits from 1 to 10 "
@@ -570,6 +581,14 @@ BUTTON_HELP = {
     "Remove Mapping": ("Remove the chosen color mapping.", "Removing a mapping does not change inventory."),
     "Plan Quilt": ("Generate a cutting plan.", "Allocate part cut bounds to matching available fabric; "
                    "the saved plan reports unfilled demand and does not change inventory."),
+    "Sketch Quilt": ("Open quilt layout plans.", "Generate, edit and sketch numbered block layouts."),
+    "Generate Layouts": ("Generate block arrangements.", "Enter target dimensions; up to ten complete layouts "
+                         "are saved. Search may stop early."),
+    "New Layout Draft": ("Create a layout for manual editing.", "Start with all block copies at the origin "
+                         "and move them into position; drafts can contain gaps and overlaps."),
+    "Edit Layout": ("Edit one saved layout.", "Highlight one numbered layout to move or rotate its blocks."),
+    "Sketch Selected": ("Sketch selected layouts.", "Highlight one or more plans to compare numbered sketches."),
+    "Apply Position": ("Apply the entered block placement.", "Apply X, Y and rotation to the selected block."),
     "Print Quilt Plan": ("Print the selected cutting plan.", "Choose a cutting list format, then save an HTML "
                          "report at a new path and print in a browser."),
     "QuiltBlock": ("Open block design.", "Maintain and approve reusable block definitions."),
@@ -724,6 +743,9 @@ SCREEN_FIELDS = {
     "Quilt": (Field("QuiltName"), Field("SavedQuilt"), Field("ApprovedBlock"), Field("Quantity"),
               Field("PartColor"), Field("InventoryColor"), Field("SavedQuiltPlan"), Field("QuiltReportFormat"),
               Field("QuiltPlanDetails")),
+    "Quilt Layout Plans": (Field("QuiltWidth"), Field("QuiltLength"), Field("QuiltLayoutList")),
+    "Edit Quilt Layout": (Field("QuiltLayoutBlocks"), Field("PositionX"), Field("PositionY"), Field("Rotation")),
+    "Quilt Layout Sketches": (),
     "QuiltBlock": (*BLOCK_FIELDS, Field("TemplateName")),
     "Block Parts": (*PART_ENTRY_FIELDS, Field("PartDimensionPreview")),
     "Block Sketch": (Field("BlockSketch"), Field("Placement"), Field("PositionX"), Field("PositionY"),
@@ -810,7 +832,10 @@ SCREEN_BUTTONS = {
                        "Reset Selection", "Sort", "Refresh"),
     "Block Import Review": ("Import", "Cancel"),
     "Quilt": ("Add Quilt", "Add / Update Block", "Remove Block", "Map Color", "Remove Mapping",
-              "Eligible Fabrics", "Plan Quilt", "Print Quilt Plan"),
+              "Eligible Fabrics", "Plan Quilt", "Sketch Quilt", "Print Quilt Plan"),
+    "Quilt Layout Plans": ("Generate Layouts", "New Layout Draft", "Edit Layout", "Sketch Selected", "Close"),
+    "Edit Quilt Layout": ("Apply Position", "Save Draft", "Cancel"),
+    "Quilt Layout Sketches": (),
     "Eligible Fabrics": ("Assign Fabric to Part", "Assign Fabric", "Remove Assignment", "Save Selection and Return", "Cancel"),
     "QuiltBlock": ("Add", "Update", "Create from Template", "Create", "Cancel", "Delete", "Clear",
                    "New Version", "Parts", "Sketch", "Fabric Rules", "Approve",
@@ -989,6 +1014,10 @@ def default_help():
                 hover, full = ("Apply the chosen sketch color.",
                                "Use this palette color for the selected source in sketches; "
                                "the inventory color is unchanged.")
+            if screen == "Edit Quilt Layout" and button == "Save Draft":
+                hover, full = ("Save the block layout draft.",
+                               "Save applied positions even if the draft has gaps, overlaps or "
+                               "blocks outside the target. Fabric inventory is unchanged.")
             if screen == "Quilt Backs" and button == "Close":
                 hover, full = ("Close the sketch preview.",
                                "Return to the quilt back without changing inventory.")
@@ -1091,6 +1120,12 @@ def default_help():
             elif screen == "Add Item" and field.name == "Def":
                 pair = ("Choose whether this item is the default.",
                         "Set Default marks the added item as a default. You can clear the other defaults.")
+            elif screen == "Edit Quilt Layout" and field.name in ("PositionX", "PositionY"):
+                pair = ("Enter a finished-size position in inches.",
+                        "Enter a decimal or fraction from the target's left or top edge. "
+                        "Negative and outside positions are allowed in drafts.")
+            elif screen == "Edit Quilt Layout" and field.name == "Rotation":
+                pair = ("Choose a block rotation.", "Choose 0 or 90 degrees.")
             elif (screen, field.name) == ("Quilt", "PartColor"):
                 pair = ("Choose a part color used in this quilt.",
                         "Colors come from the Block Parts dropdown. Map colors used by the quilt "

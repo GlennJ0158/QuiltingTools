@@ -4,8 +4,10 @@ import json
 import os
 import sqlite3
 import tempfile
+from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 
 from shapely import affinity
@@ -20,6 +22,7 @@ from .blocks import (BLOCK_COLUMNS, BLOCK_FILTER_FIELDS, PART_FIELDS, SKETCH_TRA
 from .block_templates import BLOCK_TEMPLATES, build_block_template
 from .block_exchange import encode_template, validate_exchange
 from .quilt_planner import plan_quilt
+from .quilt_layout import MAX_LAYOUT_BLOCKS, generate_layouts
 from .helptext import (
     BACK_COLUMNS, BACK_FILTER_FIELDS, BUTTON_HELP, SCREEN_HELP, DROPDOWN_COLUMNS, DROPDOWN_FILTER_FIELDS,
     HELP_COLUMNS, HELP_FIELDS, HELP_FILTER_FIELDS,
@@ -37,7 +40,7 @@ from .model import (
 )
 
 APPLICATION_ID = 0x5155494C
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 
 
 class MissingHelp(FieldError):
@@ -168,6 +171,17 @@ CREATE TABLE IF NOT EXISTS QuiltPlacementFabric (
     FabricPieceID INTEGER NOT NULL REFERENCES FabricPiece(ID),
     PRIMARY KEY (QuiltID, PlacementID, FabricPieceID),
     FOREIGN KEY (QuiltID, QuiltBlockID) REFERENCES QuiltBlockUse(QuiltID, QuiltBlockID) ON DELETE CASCADE
+);
+"""
+QUILT_LAYOUT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS QuiltLayout (
+    ID INTEGER PRIMARY KEY AUTOINCREMENT,
+    QuiltID INTEGER NOT NULL REFERENCES Quilt(ID),
+    QuiltRevision INTEGER NOT NULL,
+    Revision INTEGER NOT NULL DEFAULT 1,
+    LayoutData TEXT NOT NULL,
+    DateCreated TEXT NOT NULL,
+    DateModified TEXT NOT NULL
 );
 """
 ERROR_SCHEMA = """
@@ -329,7 +343,7 @@ CREATE TABLE ScreenState (
 );
 CREATE INDEX FabricNameIndex ON FabricPiece(FabricName COLLATE NOCASE, ID);
 CREATE INDEX FabricHistoryPieceIndex ON FabricHistory(FabricPieceID, ID);
-""" + DROPDOWN_SCHEMA + HELP_SCHEMA + ERROR_SCHEMA + WORKING_LIST_SCHEMA + BACK_SCHEMA + BLOCK_SCHEMA + TEMPLATE_SCHEMA + PLACEMENT_ASSIGNMENT_SCHEMA
+""" + DROPDOWN_SCHEMA + HELP_SCHEMA + ERROR_SCHEMA + WORKING_LIST_SCHEMA + BACK_SCHEMA + BLOCK_SCHEMA + TEMPLATE_SCHEMA + PLACEMENT_ASSIGNMENT_SCHEMA + QUILT_LAYOUT_SCHEMA
 TABLE_COLUMNS = {
     "FabricPiece": ("ID", *(name for name in FABRIC_NAMES if name != "ColorValue"),
                     "Revision", "DateCreated", "DateModified", "ColorValue"),
@@ -375,6 +389,7 @@ TABLE_COLUMNS = {
     "QuiltColorMap": ("QuiltID", "PartColor", "InventoryColor"),
     "QuiltPartFabric": ("QuiltID", "QuiltBlockID", "BlockPartID", "FabricPieceID"),
     "QuiltPlan": ("ID", "QuiltID", "QuiltRevision", "PlanData", "DateCreated"),
+    "QuiltLayout": ("ID", "QuiltID", "QuiltRevision", "Revision", "LayoutData", "DateCreated", "DateModified"),
     "BlockTemplate": ("QuiltBlockID",),
     "TemplateSet": ("ID", "SetName", "DateCreated"),
     "TemplateSetMember": ("SelectionSetID", "QuiltBlockID"),
@@ -493,6 +508,8 @@ class Database:
                                    if allow_legacy else (SCHEMA_VERSION,))):
             raise FieldError("DatabaseFormat", "Database", detail="Unsupported database or schema version.")
         for table, expected in TABLE_COLUMNS.items():
+            if version < 23 and table == "QuiltLayout":
+                continue
             if version < 19 and table == "QuiltPlacementFabric":
                 continue
             if version < 18 and table in ("BlockTemplate", "TemplateSet", "TemplateSetMember"):
@@ -664,6 +681,8 @@ class Database:
                     "DELETE FROM QuiltPartFabric WHERE QuiltBlockID IN "
                     "(SELECT QuiltBlockID FROM BlockFabricRule) AND EXISTS "
                     "(SELECT 1 FROM BlockPartPlacement p WHERE p.BlockPartID=QuiltPartFabric.BlockPartID)")
+            if version < 23:
+                self.connection.execute(QUILT_LAYOUT_SCHEMA)
             self.connection.execute(
                 "DELETE FROM WorkingListMember WHERE SelectionSetID IN "
                 "(SELECT ID FROM WorkingListSet WHERE ScreenName = 'DropDown') "
@@ -2651,6 +2670,106 @@ class Database:
                 ((quilt_id, block_id, placement_id, piece_id)
                  for placement_id, ids in assignments.items() for piece_id in sorted(set(ids))))
             self._touch_quilt(quilt_id)
+
+    def quilt_layouts(self, quilt_id):
+        self.get_quilt(quilt_id)
+        return [dict(row) for row in self.connection.execute(
+            "SELECT ID, QuiltRevision, Revision, DateCreated FROM QuiltLayout WHERE QuiltID=? ORDER BY ID",
+            (quilt_id,))]
+
+    def get_quilt_layout(self, layout_id):
+        row = self.connection.execute("SELECT * FROM QuiltLayout WHERE ID=?", (layout_id,)).fetchone()
+        if row is None:
+            raise FieldError("MissingRecord", "QuiltLayout")
+        result = dict(row)
+        try:
+            result["LayoutData"] = json.loads(result["LayoutData"])
+        except (ValueError, TypeError) as error:
+            raise FieldError("DatabaseFormat", "QuiltLayout", detail=str(error)) from error
+        return result
+
+    def _quilt_layout_inputs(self, quilt_id, revision):
+        self._quilt_revision(quilt_id, revision)
+        uses = []
+        for use in self.quilt_uses(quilt_id):
+            block = self.get_block(use["ID"])
+            if block["Status"] != "Approved":
+                raise FieldError("Choice", "QuiltBlock")
+            uses.append({"block": block, "quantity": use["Quantity"],
+                         "parts": self.block_parts(use["ID"]),
+                         "placements": self.block_placements(use["ID"])})
+        if not uses:
+            raise FieldError("Required", "QuiltBlock")
+        return uses
+
+    def create_quilt_layouts(self, quilt_id, revision, width, length):
+        if any(type(value) is not int or not 0 < value <= MAX_INCHES * UNITS_PER_INCH
+               for value in (width, length)):
+            raise FieldError("Measurement", "Quilt")
+        uses = self._quilt_layout_inputs(quilt_id, revision)
+        plans, stopped = generate_layouts(uses, width, length)
+        ids = []
+        if plans:
+            with self._write_transaction():
+                if self._quilt_layout_inputs(quilt_id, revision) != uses:
+                    raise FieldError("Conflict", "Quilt")
+                for placements in plans:
+                    timestamp = now()
+                    data = {"width": width, "length": length, "uses": uses, "placements": placements}
+                    ids.append(self.connection.execute(
+                        "INSERT INTO QuiltLayout (QuiltID, QuiltRevision, LayoutData, DateCreated, DateModified) "
+                        "VALUES (?, ?, ?, ?, ?)", (quilt_id, revision, json.dumps(data), timestamp, timestamp),
+                    ).lastrowid)
+        return ids, stopped
+
+    def create_quilt_layout_draft(self, quilt_id, revision, width, length):
+        if any(type(value) is not int or not 0 < value <= MAX_INCHES * UNITS_PER_INCH
+               for value in (width, length)):
+            raise FieldError("Measurement", "Quilt")
+        uses = self._quilt_layout_inputs(quilt_id, revision)
+        if sum(use["quantity"] for use in uses) > MAX_LAYOUT_BLOCKS:
+            raise FieldError("Database", "QuiltLayout",
+                             detail=f"Layout drafts support at most {MAX_LAYOUT_BLOCKS} block copies.")
+        placements = [{"block_id": use["block"]["ID"], "x": "0", "y": "0", "rotation": 0}
+                      for use in uses for _ in range(use["quantity"])]
+        data = {"width": width, "length": length, "uses": uses, "placements": placements}
+        with self._write_transaction():
+            if self._quilt_layout_inputs(quilt_id, revision) != uses:
+                raise FieldError("Conflict", "Quilt")
+            timestamp = now()
+            return self.connection.execute(
+                "INSERT INTO QuiltLayout (QuiltID, QuiltRevision, LayoutData, DateCreated, DateModified) "
+                "VALUES (?, ?, ?, ?, ?)", (quilt_id, revision, json.dumps(data), timestamp, timestamp),
+            ).lastrowid
+
+    def save_quilt_layout(self, layout_id, revision, placements):
+        with self._write_transaction():
+            saved = self.get_quilt_layout(layout_id)
+            if saved["Revision"] != revision:
+                raise FieldError("Conflict", "QuiltLayout")
+            data = saved["LayoutData"]
+            expected = Counter({use["block"]["ID"]: use["quantity"] for use in data["uses"]})
+            actual = Counter()
+            clean = []
+            try:
+                for item in placements:
+                    block_id, rotation = item["block_id"], item["rotation"]
+                    if type(block_id) is not int or type(rotation) is not int or rotation not in (0, 90):
+                        raise ValueError("Invalid block or rotation")
+                    x, y = str(item["x"]), str(item["y"])
+                    if len(x) > 250 or len(y) > 250:
+                        raise ValueError("Position is too long")
+                    x, y = str(Fraction(x)), str(Fraction(y))
+                    actual[block_id] += 1
+                    clean.append({"block_id": block_id, "x": x, "y": y, "rotation": rotation})
+                if actual != expected:
+                    raise ValueError("Block quantities do not match the saved layout")
+            except (KeyError, TypeError, ValueError, ZeroDivisionError) as error:
+                raise FieldError("Database", "QuiltLayout", detail=str(error)) from error
+            data["placements"] = clean
+            self.connection.execute(
+                "UPDATE QuiltLayout SET LayoutData=?, Revision=Revision+1, DateModified=? WHERE ID=?",
+                (json.dumps(data), now(), layout_id))
 
     def quilt_plans(self, quilt_id):
         self.get_quilt(quilt_id)

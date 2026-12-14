@@ -11,9 +11,10 @@ from .blocks import part_display_color
 from .model import ADD_ITEM, Field, FieldError, display_fabric_name, display_fractional_measurement
 from .quilt_planner import PlanningCancelled, matches_color_value
 from .quilt_report import cutting_list_description
+from .quilt_layout_ui import QuiltLayoutMixin
 
 
-class QuiltScreenMixin:
+class QuiltScreenMixin(QuiltLayoutMixin):
     def build_quilts(self):
         from .ui import Form
         ttk.Label(self.quilt_page, text="Quilts and Cutting Plans",
@@ -62,7 +63,8 @@ class QuiltScreenMixin:
         actions = ttk.Frame(entry, padding=4, style="Entry.TFrame")
         actions.pack(fill="x")
         for label, action in (("Eligible Fabrics", self.show_eligible_fabrics),
-                              ("Plan Quilt", self.generate_quilt_plan), ("Print Quilt Plan", self.print_quilt_plan)):
+                              ("Plan Quilt", self.generate_quilt_plan), ("Sketch Quilt", self.open_quilt_layouts),
+                              ("Print Quilt Plan", self.print_quilt_plan)):
             self.button(actions, label, action)
         ttk.Label(self.quilt_page, text="Blocks in active quilt (select a row to edit or remove)").pack(anchor="w")
         block_list = ttk.Frame(self.quilt_page)

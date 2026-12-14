@@ -50,6 +50,47 @@ class QuiltPlanningTests(unittest.TestCase):
         self.assertEqual(self.db.block_parts(block_id)[0]["PartColor"], "Ocean Blue")
         self.assertEqual(self.db.quilt_mappings(quilt)[0]["InventoryColor"], "Deep Sea")
 
+    def test_layout_snapshots_survive_changes_and_detect_stale_edits(self):
+        ids, _ = self.db.create_quilt_layouts(self.quilt_id, 2, 20_000_000, 10_000_000)
+        self.assertTrue(ids)
+        saved = self.db.get_quilt_layout(ids[0])
+        placements = saved["LayoutData"]["placements"]
+        placements[0]["x"] = "-1000000"
+        self.db.save_quilt_layout(ids[0], saved["Revision"], placements)
+        with self.assertRaises(FieldError):
+            self.db.save_quilt_layout(ids[0], saved["Revision"], placements)
+        self.db.set_quilt_use(self.quilt_id, 2, self.block_id, 3)
+        path = self.db.path
+        self.db.close()
+        self.db = Database(path)
+        restored = self.db.get_quilt_layout(ids[0])
+        self.assertEqual(restored["LayoutData"]["placements"][0]["x"], "-1000000")
+        self.assertEqual(restored["LayoutData"]["uses"][0]["quantity"], 2)
+        self.assertEqual(restored["QuiltRevision"], 2)
+
+    def test_manual_layout_can_start_without_an_exact_fit(self):
+        ids, stopped = self.db.create_quilt_layouts(self.quilt_id, 2, 20_000_000, 20_000_000)
+        self.assertEqual((ids, stopped), ([], False))
+        layout_id = self.db.create_quilt_layout_draft(self.quilt_id, 2, 20_000_000, 20_000_000)
+        data = self.db.get_quilt_layout(layout_id)["LayoutData"]
+        self.assertEqual(len(data["placements"]), 2)
+        self.assertEqual([(item["x"], item["y"]) for item in data["placements"]], [("0", "0"), ("0", "0")])
+        from quilting.quilt_layout import layout_issues
+        self.assertTrue(layout_issues(data["uses"], data["width"], data["length"], data["placements"])["overlap"])
+
+    def test_layout_schema_upgrade_preserves_existing_quilt(self):
+        path = self.db.path
+        with self.db.connection:
+            self.db.connection.execute("DROP TABLE QuiltLayout")
+            self.db.connection.execute("PRAGMA user_version=22")
+        self.db.close()
+        with self.assertRaises(UpgradeRequired):
+            Database(path)
+        self.db = Database(path, upgrade=True)
+        self.assertEqual(self.db.quilt_uses(self.quilt_id)[0]["Quantity"], 2)
+        self.assertEqual(self.db.quilt_layouts(self.quilt_id), [])
+        self.assertTrue(self.db.upgrade_backup.exists())
+
     def make_rule_quilt(self, mode, groups=None):
         block_id = self.db.add_block(block(BlockName="Rules"))
         small_part = self.db.save_block_part(block_id, 1, part(

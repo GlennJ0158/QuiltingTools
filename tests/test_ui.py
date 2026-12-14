@@ -252,6 +252,66 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("Deep Sea", self.db.dropdown_items("FabricPiece", "Color"))
         self.errors.assert_not_called()
 
+    def test_generate_sketch_and_edit_numbered_quilt_layout(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        placements = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 2, placements[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        quilt = self.db.add_quilt("Layout")
+        self.db.set_quilt_use(quilt, 1, block_id, 2)
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        buttons = [w.cget("text") for w in descendants(self.app.quilt_page) if isinstance(w, ttk.Button)]
+        self.assertEqual(buttons.index("Sketch Quilt") + 1, buttons.index("Print Quilt Plan"))
+        self.click(self.app.quilt_page, "Sketch Quilt")
+        manager = self.app.dialogs[-1]
+        form = next(w for w in descendants(manager) if isinstance(w, Form))
+        form.variables["QuiltWidth"].set("20")
+        form.variables["QuiltLength"].set("10")
+        with patch("quilting.quilt_layout_ui.messagebox.showinfo"):
+            self.click(manager, "Generate Layouts")
+            self.click(manager, "Generate Layouts")
+        tree = next(w for w in descendants(manager) if isinstance(w, ttk.Treeview))
+        ids = tree.get_children()
+        self.assertGreaterEqual(len(ids), 2)
+        self.assertEqual(tree["columns"][0], "ID")
+        tree.selection_set(ids)
+        self.click(manager, "Sketch Selected")
+        sketches = self.app.dialogs[-1]
+        canvases = [w for w in descendants(sketches) if isinstance(w, tk.Canvas) and w.find_all()]
+        text = [w.itemcget(item, "text") for w in canvases for item in w.find_all() if w.type(item) == "text"]
+        for item in ids:
+            self.assertTrue(any(f"Plan {item} -" in value for value in text))
+        self.assertTrue(any(w.type(item) == "polygon" for w in canvases for item in w.find_all()))
+        sketches.destroy()
+        self.root.update()
+        tree.selection_set(ids[0])
+        self.click(manager, "Edit Layout")
+        editor = self.app.dialogs[-1]
+        block_tree = next(w for w in descendants(editor) if isinstance(w, ttk.Treeview))
+        block_tree.selection_set("0")
+        block_tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        edit_form = next(w for w in descendants(editor) if isinstance(w, Form))
+        edit_form.variables["PositionX"].set("-1")
+        self.click(editor, "Apply Position")
+        self.click(editor, "Save Draft")
+        saved = self.db.get_quilt_layout(int(ids[0]))
+        self.assertEqual(saved["LayoutData"]["placements"][0]["x"], "-1000000")
+        self.assertIn("outside target", tree.set(ids[0], "Status"))
+        form.variables["QuiltLength"].set("20")
+        self.click(manager, "New Layout Draft")
+        draft = self.app.dialogs[-1]
+        self.assertIn("Edit Quilt Layout", draft.title())
+        self.assertTrue(any("overlaps" in w.cget("text") for w in descendants(draft)
+                            if isinstance(w, ttk.Label)))
+        self.assertEqual(len(self.db.quilt_layouts(quilt)), len(ids) + 1)
+        self.errors.assert_not_called()
+
     def test_form_round_trip_assigns_every_field_and_preserves_exact_lengths(self):
         values = fabric(
             FabricName="Green cotton", Color="Sage", FabricPattern="Vines", UsableWidth="40 1/64",
