@@ -80,7 +80,8 @@ SCREEN_HELP = {
                          "any otherwise matching fabric may be used. Assignments restrict color mappings; "
                          "planning also checks value, availability and fit and does not reserve fabric."),
     "Quilt Layout Plans": ("Generate and select numbered block layouts.",
-                           "Enter target dimensions, generate layouts, select plans to sketch or edit a draft. "
+                           "Plans belong to the Active Quilt selected on the Quilt screen. Enter target "
+                           "dimensions, generate layouts, select plans to sketch or edit a draft. "
                            "Layouts are independent of fabric cutting plans."),
     "Edit Quilt Layout": ("Edit one saved block layout.",
                           "Drag unplaced blocks from the tray or move placed blocks. Drops snap to "

@@ -4,6 +4,7 @@ import copy
 import tkinter as tk
 from fractions import Fraction
 from tkinter import messagebox, ttk
+from tkinter import font as tkfont
 
 from .blocks import part_display_color, placed_shape
 from .model import Field, FieldError, UNITS_PER_INCH, display_measurement, measurement
@@ -100,7 +101,7 @@ def draw_quilt_layout(canvas, layout_id, data, selected=None):
 
 class QuiltLayoutMixin:
     def open_quilt_layouts(self):
-        from .ui import Form
+        from .ui import Form, display_timestamp
 
         quilt_id = self.require_quilt()
         if (self.quilt_form.values() != self.quilt_initial
@@ -108,23 +109,28 @@ class QuiltLayoutMixin:
             raise FieldError("Database", "Quilt", detail="Save or clear unsaved quilt inputs first.")
         window = self.dialog("Quilt Layout Plans", "Quilt Layout Plans")
         window.geometry("950x650")
+        quilt = self.db.get_quilt(quilt_id)
+        ttk.Label(window, text=f"Active Quilt: {quilt['QuiltName']} (ID {quilt_id})",
+                  wraplength=850, padding=(8, 8, 8, 0)).pack(anchor="w")
         ttk.Label(window, text="Enter finished quilt dimensions and generate plans. Highlight one or more "
                   "numbered plans to sketch (Ctrl or Shift selects multiple); select one to edit. "
                   "Layout plans do not reserve fabric.",
                   wraplength=850, padding=8).pack(anchor="w")
         form = Form(window, (Field("QuiltWidth", required=True), Field("QuiltLength", required=True)), columns=2)
         form.pack(fill="x")
-        quilt = self.db.get_quilt(quilt_id)
         form.assign({name: display_measurement(quilt[name]) if quilt[name] is not None else ""
                      for name in ("QuiltWidth", "QuiltLength")})
         listing = ttk.Frame(window)
         listing.pack(fill="both", expand=True, padx=8)
         tree = ttk.Treeview(listing, columns=("ID", "QuiltRevision", "Status", "DateCreated"),
                             show="headings", selectmode="extended", height=10)
-        for name, title, size in (("ID", "Plan #", 80), ("QuiltRevision", "Quilt revision", 110),
+        plan_width = tkfont.nametofont("TkHeadingFont").measure("Plan #   ") + 12
+        for name, title, size in (("ID", "Plan #", plan_width), ("QuiltRevision", "Quilt revision", 110),
                                   ("Status", "Layout status", 250), ("DateCreated", "Created", 180)):
-            tree.heading(name, text=title)
-            tree.column(name, width=size, anchor="e" if name in ("ID", "QuiltRevision") else "w")
+            anchor = "e" if name in ("ID", "QuiltRevision") else "w"
+            tree.heading(name, text=title, anchor=anchor)
+            tree.column(name, width=size, minwidth=size if name == "ID" else 20,
+                        stretch=name != "ID", anchor=anchor)
         scroll = ttk.Scrollbar(listing, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
@@ -139,7 +145,7 @@ class QuiltLayoutMixin:
                 if item["QuiltRevision"] != self.db.get_quilt(quilt_id)["Revision"]:
                     status += " (older quilt revision)"
                 tree.insert("", "end", iid=str(item["ID"]),
-                            values=(item["ID"], item["QuiltRevision"], status, item["DateCreated"]))
+                            values=(item["ID"], item["QuiltRevision"], status, display_timestamp(item["DateCreated"])))
 
         def dimensions():
             values = form.values()

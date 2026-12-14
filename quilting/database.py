@@ -1348,6 +1348,10 @@ class Database:
             ("Quilt Layout Plans", "Button:New Layout Draft"): (
                 "Create a layout for manual editing.", "Start with all block copies at the origin "
                 "and move them into position; drafts can contain gaps and overlaps."),
+            ("Quilt Layout Plans", "ScreenHelp"): (
+                "Generate and select numbered block layouts.",
+                "Enter target dimensions, generate layouts, select plans to sketch or edit a draft. "
+                "Layouts are independent of fabric cutting plans."),
         }
         defaults = default_help()
         for (screen, field), old_pair in previous.items():

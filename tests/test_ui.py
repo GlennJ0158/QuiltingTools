@@ -334,6 +334,9 @@ class ScreenTests(unittest.TestCase):
         self.db.approve_block(block_id, 3)
         quilt = self.db.add_quilt("Layout")
         self.db.set_quilt_use(quilt, 1, block_id, 2)
+        other_quilt = self.db.add_quilt("Layout")
+        self.db.set_quilt_use(other_quilt, 1, block_id, 2)
+        other_plan = self.db.create_quilt_layout_draft(other_quilt, 2, 20_000_000, 10_000_000)
         self.app.show_screen("Quilt")
         self.app.refresh_quilts()
         self.app.load_quilt(quilt)
@@ -341,6 +344,8 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(buttons.index("Sketch Quilt") + 1, buttons.index("Print Quilt Plan"))
         self.click(self.app.quilt_page, "Sketch Quilt")
         manager = self.app.dialogs[-1]
+        self.assertTrue(any(isinstance(w, ttk.Label) and w.cget("text") == f"Active Quilt: Layout (ID {quilt})"
+                            for w in descendants(manager)))
         form = next(w for w in descendants(manager) if isinstance(w, Form))
         form.variables["QuiltWidth"].set("20")
         form.variables["QuiltLength"].set("10")
@@ -350,7 +355,16 @@ class ScreenTests(unittest.TestCase):
         tree = next(w for w in descendants(manager) if isinstance(w, ttk.Treeview))
         ids = tree.get_children()
         self.assertGreaterEqual(len(ids), 2)
+        self.assertNotIn(str(other_plan), ids)
         self.assertEqual(tree["columns"][0], "ID")
+        for column, anchor in (("ID", "e"), ("QuiltRevision", "e"), ("Status", "w"), ("DateCreated", "w")):
+            self.assertEqual(str(tree.column(column, "anchor")), anchor)
+            self.assertEqual(str(tree.heading(column, "anchor")), anchor)
+        self.assertEqual(tree.column("ID", "width"), tkfont.nametofont("TkHeadingFont").measure("Plan #   ") + 12)
+        self.assertFalse(tree.column("ID", "stretch"))
+        raw_date = self.db.get_quilt_layout(int(ids[0]))["DateCreated"]
+        self.assertEqual(tree.set(ids[0], "DateCreated"), display_timestamp(raw_date))
+        self.assertRegex(tree.set(ids[0], "DateCreated"), r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
         tree.selection_set(ids)
         self.click(manager, "Sketch Selected")
         sketches = self.app.dialogs[-1]

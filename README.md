@@ -624,7 +624,9 @@ render in their named colors; other names appear neutral in sketches and reports
 When importing a block template containing a custom part color, add that color
 to the Block Parts dropdown on the receiving database first.
 
-**Sketch Quilt** opens numbered quilt-layout plans, separate from cutting plans.
+Select the quilt in **Active Quilt**, then choose **Sketch Quilt** to open its
+numbered quilt-layout plans, separate from cutting plans. The layout window
+identifies the quilt by name and ID. Created dates display local time to the minute.
 The saved quilt dimensions prefill the target width and length; enter or change
 them for a particular plan as needed, and choose **Generate Layouts**. The
 search uses every saved block quantity, allows 90-degree rotation, and saves up
