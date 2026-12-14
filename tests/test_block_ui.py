@@ -10,7 +10,7 @@ from unittest.mock import patch
 from shapely.geometry import Polygon
 
 from quilting.block_ui import display_part_measurement, draw_block_sketch, visible_grid_step
-from quilting.blocks import gap_part
+from quilting.blocks import align_placement, gap_part, snap_seam_endpoint
 from quilting.database import Database
 from quilting.model import ADD_ITEM, measurement
 from quilting.ui import Application, Form, RecordList
@@ -59,6 +59,32 @@ class BlockUITests(unittest.TestCase):
     def click(self, parent, label):
         next(w for w in descendants(parent) if isinstance(w, ttk.Button) and w.cget("text") == label).invoke()
         self.root.update()
+
+    def test_setup_distance_is_used_by_block_and_seam_snapping(self):
+        self.db.save_snap_distance("2")
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(NumberInBlock="1", PartWidth="2", PartLength="2"))
+        self.app.refresh_blocks(block_id)
+        self.click(self.app.block_page, "Sketch")
+        sketch = self.app.dialogs[-1]
+        sketch.deiconify()
+        self.root.update()
+        self.click(sketch, "1")
+        form = next(w for w in descendants(sketch) if isinstance(w, Form) and "Placement" in w.variables)
+        form.variables["PositionX"].set("4")
+        with patch("quilting.block_ui.align_placement", wraps=align_placement) as snap:
+            self.click(sketch, "Save Changes")
+            self.assertEqual(snap.call_args.args[-1], 2.0)
+        self.click(sketch, "Draw Seam")
+        dialog = self.app.dialogs[-1]
+        dialog.deiconify()
+        self.root.update()
+        canvas = next(w for w in descendants(dialog) if isinstance(w, tk.Canvas) and w.find_withtag("block-outline"))
+        left, top, _, _ = canvas.coords(canvas.find_withtag("block-outline")[0])
+        with patch("quilting.block_ui.snap_seam_endpoint", wraps=snap_seam_endpoint) as snap:
+            canvas.event_generate("<Button-1>", x=round(left), y=round(top), when="now")
+            self.assertEqual(snap.call_args.args[5], 2_000_000)
+        self.errors.assert_not_called()
 
     def test_part_color_add_item_and_custom_color_sketch(self):
         block_id = self.db.add_block(block())
@@ -649,6 +675,7 @@ class BlockUITests(unittest.TestCase):
         self.errors.assert_not_called()
 
     def test_circular_design_box_stages_in_existing_sketch_and_preserves_edits(self):
+        self.db.save_snap_distance("1/4")
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part(PartWidth="2", PartLength="10", NumberInBlock="1"))
         original = self.db.block_placements(block_id)[0]

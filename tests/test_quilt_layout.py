@@ -68,6 +68,18 @@ class QuiltLayoutTests(unittest.TestCase):
         self.assertIsNone(snap_block(uses, 15, 10, placements, 1, 2, 1, 0))
         self.assertIsNone(snap_block(uses, 15, 10, placements, 1, -2, 6, 0))
 
+    def test_snap_distance_is_an_inclusive_physical_threshold(self):
+        uses = [use(1, 10_000_000, 10_000_000)]
+        placements = [{"block_id": 1, "x": "0", "y": "0", "rotation": 0, "in_tray": True}]
+        for distance in (250_000, 1_000_000, 4_000_000):
+            with self.subTest(distance=distance):
+                inside = snap_block(uses, 30_000_000, 30_000_000, placements, 0,
+                                    distance, 10_000_000, distance)
+                outside = snap_block(uses, 30_000_000, 30_000_000, placements, 0,
+                                     distance + 1, 10_000_000, distance)
+                self.assertEqual(inside[0], 0)
+                self.assertEqual(outside[0], distance + 1)
+
     def test_tray_blocks_are_unplaced_and_do_not_overlap(self):
         uses = [use(1, 10, 10, 2)]
         placements = [{"block_id": 1, "x": "0", "y": "0", "rotation": 0},

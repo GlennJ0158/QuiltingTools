@@ -157,6 +157,52 @@ class DatabaseTests(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
+    def test_snap_distance_validation_persistence_and_corrupt_state(self):
+        self.assertEqual(self.db.snap_distance(), 1_000_000)
+        for value, expected in (("1/4", 250_000), ("4", 4_000_000), ("1 1/2", 1_500_000)):
+            self.db.save_snap_distance(value)
+            self.assertEqual(self.db.snap_distance(), expected)
+        for value in ("0", "0.249999", "4.000001", "-1", "invalid", ""):
+            with self.subTest(value=value), self.assertRaises(FieldError):
+                self.db.save_snap_distance(value)
+            self.assertEqual(self.db.snap_distance(), 1_500_000)
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.snap_distance(), 1_500_000)
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE ScreenState SET StateValues='\"bad\"' WHERE ScreenName='SketchSnapDistance'")
+        with self.assertRaises(FieldError) as error:
+            self.db.snap_distance()
+        self.assertEqual(error.exception.key, "DatabaseFormat")
+
+    def test_snap_distance_help_updates_old_defaults_but_preserves_custom_text(self):
+        from quilting.helptext import default_help
+
+        defaults = default_help()
+        hover, full = defaults["Block Sketch", "ScreenHelp"]
+        old_block = full.replace(
+            "The Setup Snap Distance controls proximity to part and block edges in finished inches; "
+            "grid choices last for this sketch session.",
+            "All four block edges are snap targets. Settings last for this sketch session.")
+        hover_setup, full_setup = defaults["Setup", "ScreenHelp"]
+        old_setup = full_setup.removesuffix(
+            " Save Snap Distance sets how near sketch objects must be to snap targets, from 1/4 to 4 inches.")
+        with self.db.connection:
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Block Sketch' AND FieldName='ScreenHelp'",
+                (hover, old_block))
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Setup' AND FieldName='ScreenHelp'",
+                ("Back up saved data or restore a backup to a separate database.", old_setup))
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='My custom seam help' WHERE TableName='Draw Seam' AND FieldName='ScreenHelp'")
+        self.db.close()
+        self.db = Database(self.path)
+        self.assertEqual(self.db.help_pair("Block Sketch", "ScreenHelp"), (hover, full))
+        self.assertEqual(self.db.help_pair("Setup", "ScreenHelp"), (hover_setup, full_setup))
+        self.assertEqual(self.db.help_pair("Draw Seam", "ScreenHelp")[1], "My custom seam help")
+
     def test_color_value_is_optional_validated_and_persisted(self):
         unknown = self.db.save_piece(fabric())
         self.assertIsNone(self.db.get_piece(unknown)["ColorValue"])

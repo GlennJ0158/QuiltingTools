@@ -499,7 +499,7 @@ class QuiltLayoutMixin:
             x = left + Fraction(str((px - 15) / factor)) - offset_x
             y = top + Fraction(str((py - 40) / factor)) - offset_y
             result = snap_block(data["uses"], data["width"], data["length"], data["placements"],
-                                index, x, y, Fraction(str(10 / factor)))
+                                index, x, y, self.db.snap_distance())
             if result is None:
                 messagebox.showwarning("Invalid Placement",
                                        "The block must fit inside the quilt without overlapping another block.",

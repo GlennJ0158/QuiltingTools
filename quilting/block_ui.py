@@ -1152,7 +1152,7 @@ class BlockScreenMixin:
                      (event.y - margin) / factor * UNITS_PER_INCH)
             error_text = ""
             if connected_mode.get() and not regions and not selecting_existing:
-                tolerance = (target_radius() + 1) / factor * UNITS_PER_INCH
+                tolerance = self.db.snap_distance()
                 try:
                     point = snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance,
                                                corner_targets=targets if endpoints else None)
@@ -1193,8 +1193,7 @@ class BlockScreenMixin:
                 except FieldError as error:
                     error_text = self.db.error_message(error)
             elif len(endpoints) < 2 and not selecting_existing and not connected_mode.get():
-                # Include the outer pixel of the two-pixel circle outline in its hit area.
-                tolerance = (target_radius() + 1) / factor * UNITS_PER_INCH
+                tolerance = self.db.snap_distance()
                 try:
                     point = snap_seam_endpoint(block, parts, placements, point, grid_step, tolerance,
                                                corner_targets=targets if endpoints else None)
@@ -1540,10 +1539,10 @@ class BlockScreenMixin:
             if is_in_tray(block, p) and (x, y) == (p["X"], p["Y"]):
                 aligned = candidate
             else:
-                factor = view_factor()
                 aligned = align_placement(
                     block, list(parts.values()), list(placements.values()), candidate, x, y,
-                    measurement(grid_form.variables["SnapSize"].get(), "SnapSize"), 10 / factor)
+                    measurement(grid_form.variables["SnapSize"].get(), "SnapSize"),
+                    self.db.snap_distance() / UNITS_PER_INCH)
             if aligned is None or (not is_in_tray(block, aligned) and not preserves_staged(aligned, parts)):
                 status.configure(text="Edit rejected: the placement must fit and align without invalidating staged changes.")
                 return False
@@ -1794,8 +1793,7 @@ class BlockScreenMixin:
                 return
             moving = preview or origin
             current_placements = list(placements.values())
-            factor = view_factor()
-            tolerance = 10 / factor
+            tolerance = self.db.snap_distance() / UNITS_PER_INCH
             step = measurement(grid_form.variables["SnapSize"].get(), "SnapSize")
             result = align_placement(block, list(parts.values()), current_placements, moving,
                                      moving["X"], moving["Y"], step, tolerance)

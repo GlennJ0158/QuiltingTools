@@ -494,6 +494,7 @@ class Database:
                 self._update_fabric_group_help()
                 self._update_template_help()
                 self._update_block_sketch_help()
+                self._update_snap_distance_help()
                 self._update_back_maintenance_help()
                 self._update_back_remnant_help()
                 self._update_print_replacement_help()
@@ -3581,6 +3582,29 @@ class Database:
             if cursor.rowcount != 1:
                 raise FieldError("MissingRecord", "SelectionSetID")
 
+    def _update_snap_distance_help(self):
+        defaults = default_help()
+        pairs = {}
+        hover, full = defaults["Block Sketch", "ScreenHelp"]
+        pairs["Block Sketch"] = (hover, full.replace(
+            "The Setup Snap Distance controls proximity to part and block edges in finished inches; "
+            "grid choices last for this sketch session.",
+            "All four block edges are snap targets. Settings last for this sketch session."))
+        hover, full = defaults["Draw Seam", "ScreenHelp"]
+        pairs["Draw Seam"] = (hover, full.replace(
+            "Setup Snap Distance controls proximity to corners and boundaries in unscaled inches. "
+            "Other boundary points remain available.",
+            "Clicks on or inside a circle select its exact corner. Other boundary points remain available."))
+        hover, full = defaults["Setup", "ScreenHelp"]
+        pairs["Setup"] = (
+            "Back up saved data or restore a backup to a separate database.",
+            full.removesuffix(" Save Snap Distance sets how near sketch objects must be to snap targets, "
+                              "from 1/4 to 4 inches."))
+        for screen, old_pair in pairs.items():
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName='ScreenHelp' "
+                "AND HoverText=? AND FullText=?", (*defaults[screen, "ScreenHelp"], screen, *old_pair))
+
     def save_sort(self, sort, screen="FabricInventorySort"):
         fields, _ = SAVED_SORTS[screen]
         clean = normalize_sort(sort, fields)
@@ -3590,6 +3614,28 @@ class Database:
                 "ON CONFLICT(ScreenName) DO UPDATE SET StateValues = excluded.StateValues",
                 (screen, json.dumps(clean)),
             )
+
+    def snap_distance(self):
+        row = self.connection.execute(
+            "SELECT StateValues FROM ScreenState WHERE ScreenName='SketchSnapDistance'").fetchone()
+        if row is None:
+            return UNITS_PER_INCH
+        try:
+            value = json.loads(row[0])
+            if type(value) is not int or not UNITS_PER_INCH // 4 <= value <= 4 * UNITS_PER_INCH:
+                raise ValueError("Snap distance must be between 1/4 and 4 inches.")
+            return value
+        except (ValueError, TypeError) as error:
+            raise FieldError("DatabaseFormat", "SnapDistance", detail=str(error)) from error
+
+    def save_snap_distance(self, text):
+        value = measurement(text, "SnapDistance")
+        if not UNITS_PER_INCH // 4 <= value <= 4 * UNITS_PER_INCH:
+            raise FieldError("Database", "SnapDistance", detail="Snap distance must be between 1/4 and 4 inches.")
+        with self.connection:
+            self.connection.execute(
+                "INSERT INTO ScreenState VALUES ('SketchSnapDistance', ?) "
+                "ON CONFLICT(ScreenName) DO UPDATE SET StateValues=excluded.StateValues", (json.dumps(value),))
 
     def load_sort(self, screen="FabricInventorySort"):
         fields, default = SAVED_SORTS[screen]

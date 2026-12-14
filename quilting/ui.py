@@ -472,6 +472,13 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
                  "Measurements in inches; exact values are stored.",
             justify="left", padding=(8, 8),
         ).pack(side="right", anchor="n")
+        snap_row = ttk.Frame(self.setup_page)
+        snap_row.pack(fill="x")
+        self.setup_form = Form(snap_row, (Field("SnapDistance", "length", required=True, width=8),), columns=1)
+        self.setup_form.pack(side="left")
+        self.button(snap_row, "Save Snap Distance", self.save_snap_distance)
+        self.setup_form.assign({"SnapDistance": display_measurement(self.db.snap_distance())})
+        self.setup_initial = self.setup_form.values()
         utilities = ttk.Frame(self.setup_page)
         utilities.pack(fill="x", pady=8)
         self.button(utilities, "Backup Database", self.backup)
@@ -578,6 +585,8 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         elif self.current == "Quilt":
             forms.extend(((self.quilt_form, self.quilt_initial),
                           (self.quilt_name_form, self.quilt_name_initial)))
+        elif self.current == "Setup":
+            forms.append((self.setup_form, self.setup_initial))
         elif self.current == "HelpText":
             forms.append((self.help_form, self.help_initial))
         elif self.current == "ErrorMessage":
@@ -627,6 +636,9 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
             self.refresh_quilts()
             if self.quilt_id is not None:
                 self.load_quilt(self.quilt_id)
+        elif name == "Setup":
+            self.setup_form.assign({"SnapDistance": display_measurement(self.db.snap_distance())})
+            self.setup_initial = self.setup_form.values()
         elif name == "HelpText":
             self.refresh_help()
         elif name == "ErrorMessage":
@@ -636,6 +648,11 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         self.screens[name].pack(fill="both", expand=True)
         self.nav.title.configure(text="Quilt Backs" if name == "Quilt Backs" else "")
         self.root.title(f"Quilting Tools v{VERSION} - {name}")
+
+    def save_snap_distance(self):
+        self.db.save_snap_distance(self.setup_form.values()["SnapDistance"])
+        self.setup_form.assign({"SnapDistance": display_measurement(self.db.snap_distance())})
+        self.setup_initial = self.setup_form.values()
 
     def command(self, action):
         def run(*_):

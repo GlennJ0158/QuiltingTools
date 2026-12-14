@@ -551,7 +551,9 @@ class ScreenTests(unittest.TestCase):
 
     def test_quilt_layout_tray_mouse_drag_return_and_reopen(self):
         from tests.test_blocks import block, part
+        from quilting.quilt_layout import snap_block
 
+        self.db.save_snap_distance("1/4")
         block_id = self.db.add_block(block())
         self.db.save_block_part(block_id, 1, part())
         positions = self.db.block_placements(block_id)
@@ -583,7 +585,9 @@ class ScreenTests(unittest.TestCase):
             widget.event_generate("<ButtonRelease-1>", x=x, y=y, rootx=rootx, rooty=rooty)
             self.root.update()
 
-        drag(tray, 15, 15, 15 + 5_000_000 * factor, 40 + 5_000_000 * factor)
+        with patch("quilting.quilt_layout_ui.snap_block", wraps=snap_block) as snap:
+            drag(tray, 15, 15, 15 + 5_000_000 * factor, 40 + 5_000_000 * factor)
+            self.assertEqual(snap.call_args.args[-1], 250_000)
         self.assertFalse(tray.find_withtag("layout-block-0"))
         self.assertTrue(tray.find_withtag("layout-block-1"))
         self.assertTrue(canvas.find_withtag("layout-block-0"))
@@ -1586,6 +1590,26 @@ class ScreenTests(unittest.TestCase):
                      if isinstance(widget, ttk.Label) and "About Quilting Tools" in widget.cget("text"))
         self.assertEqual(database.winfo_rooty(), about.winfo_rooty())
         self.assertGreater(about.winfo_rootx(), database.winfo_rootx())
+
+    def test_setup_saves_snap_distance_and_guards_unsaved_changes(self):
+        self.app.show_screen("Setup")
+        form = self.app.setup_form
+        self.assertEqual(form.variables["SnapDistance"].get(), "1")
+        form.variables["SnapDistance"].set("4.1")
+        self.click(self.app.setup_page, "Save Snap Distance")
+        self.assertEqual(self.db.snap_distance(), 1_000_000)
+        self.assertTrue(self.errors.called)
+        self.errors.reset_mock()
+        self.confirm.return_value = False
+        self.app.show_screen("Fabric")
+        self.assertEqual(self.app.current, "Setup")
+        form.variables["SnapDistance"].set("1/4")
+        self.click(self.app.setup_page, "Save Snap Distance")
+        self.assertEqual(self.db.snap_distance(), 250_000)
+        self.app.show_screen("Fabric")
+        self.app.show_screen("Setup")
+        self.assertEqual(form.variables["SnapDistance"].get(), "1/4")
+        self.errors.assert_not_called()
 
     def test_dropdown_add_item_cancel_validation_order_and_default_form_values(self):
         widget = self.app.form.widgets["Color"]

@@ -139,7 +139,8 @@ SCREEN_HELP = {
                      "including compatible edges of multiple parts; exact shape "
                      "dimensions are retained. The grid scales with the block. Grid Size defaults to Auto, "
                      "using rounded bounding-box dimensions with a 1/4-inch floor. Snap Size is independent "
-                     "and defaults to 1/8 inch. All four block edges are snap targets. Settings last for this sketch session. "
+                     "and defaults to 1/8 inch. The Setup Snap Distance controls proximity to part and block "
+                     "edges in finished inches; grid choices last for this sketch session. "
                      "Base parts cannot overlap and must cover the block. Applique parts are layered above "
                      "base parts and must be fully supported. Invalid drops are rejected."),
     "Circular Design": ("Preview a circular block design.", "Set Design Width and Design Length no larger "
@@ -157,7 +158,8 @@ SCREEN_HELP = {
                   "it with other sketch edits; Cancel leaves the sketch unchanged. "
                   "After the first point, blue circles mark corners that can form a valid seam. "
                   "Each circle is 1/4 inch in diameter on screen using the display's reported scaling. "
-                  "Clicks on or inside a circle select its exact corner. Other boundary points remain available. "
+                  "Setup Snap Distance controls proximity to corners and boundaries in unscaled inches. "
+                  "Other boundary points remain available. "
                   "An invalid second point keeps the first point and displays drawing-specific advice. "
                   "Check Gaps outlines and marks uncovered base areas larger than Gap Size, including "
                   "unfinished areas; a preview seam is not a part. Gap Size is the diameter of the largest "
@@ -306,11 +308,12 @@ SCREEN_HELP = {
         "removes only the set, never messages. ErrorMessage sets are separate from Fabric sets.",
     ),
     "Setup": (
-        "Back up saved data or restore a backup to a separate database.",
+        "Set sketch snap distance, back up data or restore a backup.",
         "Backup Database makes a verified copy of committed records at a new filename. "
         "Restore Database makes a separate verified database and never replaces the open one. "
         "Close the application and open the restored path to use it. Keep the live database on "
-        "a local disk and coordinate backups, restores and upgrades with other users.",
+        "a local disk and coordinate backups, restores and upgrades with other users. "
+        "Save Snap Distance sets how near sketch objects must be to snap targets, from 1/4 to 4 inches.",
     ),
     "Filter": (
         "Restrict the Fabric working list without changing inventory.",
@@ -462,6 +465,10 @@ FIELD_HELP = {
     "SnapSize": ("Choose the placement snap interval.", "Choose 1, 1/2, 1/4 or 1/8 inch independently "
                  "of the visible grid. Nearby part edges and all four block edges use exact geometry "
                  "and may snap between grid lines. Settings last for the current sketch session."),
+    "SnapDistance": ("Set the shared snap-target distance in inches.",
+                     "Enter a distance from 1/4 through 4 inches and choose Save Snap Distance. "
+                     "The database stores this setting; the default is 1 inch. This controls proximity to "
+                     "edges and corners in Block Sketch, Draw Seam and Quilt Layout, not snap-grid spacing."),
     "GapSize": ("Set the minimum reported gap size.", "Enter a positive finished-size measurement in inches. "
                 "Check Gaps reports uncovered areas only when the largest circle that fits inside "
                 "has a diameter greater than this value. The default is 1/16 inch."),
@@ -683,6 +690,8 @@ BUTTON_HELP = {
     "DropDown": ("Open dropdown maintenance.", "Switch to fabric choice and default maintenance."),
     "HelpText": ("Open help maintenance.", "Switch to editable tooltip and detailed-help records."),
     "Setup": ("Open backup and restore utilities.", "Switch to Setup for verified database copies."),
+    "Save Snap Distance": ("Save the shared sketch snap distance.",
+                           "Save a distance from 1/4 to 4 inches for sketch target snapping."),
     "Screen Help": ("Show help for this screen.", "Open detailed help for the current screen. "
                     "This does not navigate away or discard unfinished work."),
     "Add": ("Save a new physical fabric rectangle.", "Validate and save a separate fabric record "
@@ -766,6 +775,7 @@ BUTTON_HELP = {
 }
 
 SCREEN_FIELDS = {
+    "Setup": (Field("SnapDistance", "length"),),
     "Quilt Back Plan Filter": PLAN_FILTER_FIELDS,
     "Quilt Back Plan Sort": tuple(field for index in range(1, len(PLAN_SORT_COLUMNS) + 1) for field in (
         Field(f"SortField{index}"), Field(f"Direction{index}"))),
@@ -908,7 +918,7 @@ SCREEN_BUTTONS = {
     "Add Item": ("Add Item", "Cancel"),
     "HelpText": ("Update", "Clear", "Select Highlighted", "Filter", "Set Selection",
                  "Reset Selection", "Sort", "Refresh"),
-    "Setup": ("Backup Database", "Restore Database"),
+    "Setup": ("Save Snap Distance", "Backup Database", "Restore Database"),
     "Filter": ("Apply", "Clear Fields", "Cancel"),
     "Sort": ("Apply", "Clear Fields", "Cancel"),
     "Set Selection": ("Save Current", "Apply Saved", "Delete Saved", "Cancel"),

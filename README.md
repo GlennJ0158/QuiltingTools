@@ -461,6 +461,12 @@ unrotated bounding-box dimensions, rounded only for this decision to eighths,
 determine a 1-, 1/2-, or 1/4-inch grid. **Snap Size** independently defaults
 to 1/8 inch. Both have manual choices and last for the current sketch session;
 the legend shows the active sizes and the actual spacing of visible lines.
+**Setup > Snap Distance (in)** controls how close objects must be to snap to
+seams, corners or edges. It defaults to 1 inch and accepts 1/4 through 4 inches;
+choose **Save Snap Distance** to store it with the database. It applies to Block
+Sketch, Draw Seam and Quilt Layout independently of the Block Sketch Snap Size
+grid interval. Block Sketch measures finished inches, Draw Seam uses unscaled
+block inches, and Quilt Layout uses finished quilt inches.
 Dimensions are unscaled and the grid scales with the block. All four block edges
 are exact snap targets. Whole-inch lines are emphasized in both directions;
 intermediate grid lines may be thinned to 1/2 or 1 inch without changing snap
