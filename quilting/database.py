@@ -40,7 +40,7 @@ from .model import (
 )
 
 APPLICATION_ID = 0x5155494C
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 
 class MissingHelp(FieldError):
@@ -118,7 +118,9 @@ CREATE TABLE Quilt (
     QuiltName TEXT NOT NULL CHECK(length(trim(QuiltName)) BETWEEN 1 AND 120),
     Revision INTEGER NOT NULL DEFAULT 1 CHECK(Revision > 0),
     DateCreated TEXT NOT NULL,
-    DateModified TEXT NOT NULL
+    DateModified TEXT NOT NULL,
+    QuiltWidth INTEGER CHECK(QuiltWidth IS NULL OR QuiltWidth > 0),
+    QuiltLength INTEGER CHECK(QuiltLength IS NULL OR QuiltLength > 0)
 );
 CREATE TABLE QuiltBlockUse (
     QuiltID INTEGER NOT NULL REFERENCES Quilt(ID) ON DELETE CASCADE,
@@ -384,7 +386,7 @@ TABLE_COLUMNS = {
     "PlacementFabricGroup": ("PlacementID", "GroupName"),
     "BlockSet": ("ID", "SetName", "DateCreated"),
     "BlockSetMember": ("SelectionSetID", "QuiltBlockID"),
-    "Quilt": ("ID", "QuiltName", "Revision", "DateCreated", "DateModified"),
+    "Quilt": ("ID", "QuiltName", "Revision", "DateCreated", "DateModified", "QuiltWidth", "QuiltLength"),
     "QuiltBlockUse": ("QuiltID", "QuiltBlockID", "Quantity"),
     "QuiltColorMap": ("QuiltID", "PartColor", "InventoryColor"),
     "QuiltPartFabric": ("QuiltID", "QuiltBlockID", "BlockPartID", "FabricPieceID"),
@@ -467,6 +469,7 @@ class Database:
                 self._seed_help()
                 self._update_quilt_layout_tray_help()
                 self._update_quilt_color_help()
+                self._update_quilt_dimensions_help()
                 self.connection.execute(
                     "UPDATE Dropdown SET UserModified = 1 "
                     "WHERE TableName = 'Block Parts' AND FieldName = 'PartColor'")
@@ -549,6 +552,8 @@ class Database:
                 expected = expected[:-1]
             if table == "QuiltBack" and version < 13:
                 expected = expected[:-1]
+            if table == "Quilt" and version < 24:
+                expected = expected[:-2]
             if columns != expected:
                 raise FieldError("DatabaseFormat", "Database", detail=f"{table} has an unexpected schema.")
         if [row[0] for row in connection.execute("PRAGMA quick_check")] != ["ok"]:
@@ -684,6 +689,11 @@ class Database:
                     "(SELECT 1 FROM BlockPartPlacement p WHERE p.BlockPartID=QuiltPartFabric.BlockPartID)")
             if version < 23:
                 self.connection.execute(QUILT_LAYOUT_SCHEMA)
+            if 9 <= version < 24:
+                self.connection.execute("ALTER TABLE Quilt ADD COLUMN QuiltWidth INTEGER "
+                                        "CHECK(QuiltWidth IS NULL OR QuiltWidth > 0)")
+                self.connection.execute("ALTER TABLE Quilt ADD COLUMN QuiltLength INTEGER "
+                                        "CHECK(QuiltLength IS NULL OR QuiltLength > 0)")
             self.connection.execute(
                 "DELETE FROM WorkingListMember WHERE SelectionSetID IN "
                 "(SELECT ID FROM WorkingListSet WHERE ScreenName = 'DropDown') "
@@ -1338,6 +1348,34 @@ class Database:
             ("Quilt Layout Plans", "Button:New Layout Draft"): (
                 "Create a layout for manual editing.", "Start with all block copies at the origin "
                 "and move them into position; drafts can contain gaps and overlaps."),
+        }
+        defaults = default_help()
+        for (screen, field), old_pair in previous.items():
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=? "
+                "AND HoverText=? AND FullText=?",
+                (*defaults[screen, field], screen, field, *old_pair))
+
+    def _update_quilt_dimensions_help(self):
+        previous = {
+            ("Quilt Layout Plans", "QuiltWidth"): (
+                "Enter the quilt's finished width in inches.",
+                "The planned back adds the same margin on both sides. Use the supported exact inch formats."),
+            ("Quilt Layout Plans", "QuiltLength"): (
+                "Enter the quilt's finished length in inches.",
+                "The planned back adds the same margin at both ends. Use the supported exact inch formats."),
+            ("Quilt", "Button:Add Quilt"): (
+                "Save a new quilt project.", "Enter a name and create an independent quilt."),
+            ("Quilt", "ScreenHelp"): (
+                "Compose a quilt and plan its cuts.",
+                "Create or select a quilt; choose approved block versions and their quantities. "
+                "Map each part color to one or more inventory color values, then choose Plan Quilt. "
+                "Plans pack conservative cut bounding rectangles, can report shortages and do not "
+                "reserve or change inventory. Existing plans are snapshots; regenerate after changes. "
+                "Available sources follow the Fabric working list. Eligible Fabrics assigns pieces "
+                "to groups or individual ungrouped positions; Legacy rules assign by part. "
+                "Unassigned positions may use any otherwise matching piece. Choose Entire Quilt or By Block, "
+                "then Print Quilt Plan to print the saved plan."),
         }
         defaults = default_help()
         for (screen, field), old_pair in previous.items():
@@ -2547,13 +2585,27 @@ class Database:
             raise FieldError("MissingRecord", "Quilt")
         return dict(row)
 
-    def add_quilt(self, name):
-        clean = validate_fields((Field("QuiltName", required=True),), {"QuiltName": name})["QuiltName"]
+    def add_quilt(self, name, width="", length=""):
+        clean = validate_fields(
+            (Field("QuiltName", required=True), Field("QuiltWidth", "length"), Field("QuiltLength", "length")),
+            {"QuiltName": name, "QuiltWidth": width, "QuiltLength": length})
         timestamp = now()
         with self.connection:
             return self.connection.execute(
-                "INSERT INTO Quilt (QuiltName, DateCreated, DateModified) VALUES (?, ?, ?)",
-                (clean, timestamp, timestamp)).lastrowid
+                "INSERT INTO Quilt (QuiltName, DateCreated, DateModified, QuiltWidth, QuiltLength) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (clean["QuiltName"], timestamp, timestamp, clean["QuiltWidth"], clean["QuiltLength"])).lastrowid
+
+    def update_quilt(self, quilt_id, revision, name, width, length):
+        clean = validate_fields(
+            (Field("QuiltName", required=True), Field("QuiltWidth", "length"), Field("QuiltLength", "length")),
+            {"QuiltName": name, "QuiltWidth": width, "QuiltLength": length})
+        with self._write_transaction():
+            self._quilt_revision(quilt_id, revision)
+            self.connection.execute(
+                "UPDATE Quilt SET QuiltName=?, QuiltWidth=?, QuiltLength=? WHERE ID=?",
+                (clean["QuiltName"], clean["QuiltWidth"], clean["QuiltLength"], quilt_id))
+            self._touch_quilt(quilt_id)
 
     def _quilt_revision(self, quilt_id, revision):
         row = self.get_quilt(quilt_id)
@@ -2567,7 +2619,7 @@ class Database:
     def quilt_uses(self, quilt_id):
         self.get_quilt(quilt_id)
         return [dict(row) for row in self.connection.execute(
-            "SELECT b.ID, b.BlockName, b.Scale, u.Quantity FROM QuiltBlockUse u "
+            "SELECT b.ID, b.BlockName, b.FinishedWidth, b.FinishedLength, b.Scale, u.Quantity FROM QuiltBlockUse u "
             "JOIN QuiltBlock b ON b.ID=u.QuiltBlockID WHERE u.QuiltID=? ORDER BY b.BlockName, b.ID", (quilt_id,))]
 
     def set_quilt_use(self, quilt_id, revision, block_id, quantity):

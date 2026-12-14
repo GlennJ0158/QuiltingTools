@@ -382,6 +382,8 @@ class BlockTests(unittest.TestCase):
         original = self.db.block_parts(block_id)
         with self.db.connection:
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=21")
         self.db.close()
         with self.assertRaises(UpgradeRequired):
@@ -527,6 +529,8 @@ class BlockTests(unittest.TestCase):
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             self.db.connection.execute("DELETE FROM Dropdown WHERE TableName='Block Parts' "
                                        "AND FieldName='Shape' AND ListItem='Parallelogram'")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=20")
         self.db.close()
         with self.assertRaises(UpgradeRequired):
@@ -748,6 +752,8 @@ class BlockTests(unittest.TestCase):
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
+            connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             connection.execute("PRAGMA user_version=17")
             connection.commit()
         finally:
@@ -766,6 +772,8 @@ class BlockTests(unittest.TestCase):
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
+            connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             connection.execute("PRAGMA user_version=19")
             connection.commit()
         finally:
@@ -1090,6 +1098,8 @@ class BlockTests(unittest.TestCase):
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=16")
         self.db.close()
         self.db = Database(self.path, upgrade=True)

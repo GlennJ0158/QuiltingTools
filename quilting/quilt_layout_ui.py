@@ -6,7 +6,7 @@ from fractions import Fraction
 from tkinter import messagebox, ttk
 
 from .blocks import part_display_color, placed_shape
-from .model import Field, FieldError, UNITS_PER_INCH, measurement
+from .model import Field, FieldError, UNITS_PER_INCH, display_measurement, measurement
 from .quilt_layout import block_sizes, layout_issues, snap_block
 
 
@@ -114,6 +114,9 @@ class QuiltLayoutMixin:
                   wraplength=850, padding=8).pack(anchor="w")
         form = Form(window, (Field("QuiltWidth", required=True), Field("QuiltLength", required=True)), columns=2)
         form.pack(fill="x")
+        quilt = self.db.get_quilt(quilt_id)
+        form.assign({name: display_measurement(quilt[name]) if quilt[name] is not None else ""
+                     for name in ("QuiltWidth", "QuiltLength")})
         listing = ttk.Frame(window)
         listing.pack(fill="both", expand=True, padx=8)
         tree = ttk.Treeview(listing, columns=("ID", "QuiltRevision", "Status", "DateCreated"),

@@ -288,6 +288,8 @@ class QuiltBackPlanningTests(unittest.TestCase):
             self.db.connection.execute("ALTER TABLE QuiltBack DROP COLUMN SideMargin")
             self.db.connection.execute("ALTER TABLE FabricPiece RENAME COLUMN FabricPattern TO PatternName")
             downgrade_color_value_schema(self.db.connection)
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version = 12")
         self.db.close()
         with self.assertRaises(UpgradeRequired):
@@ -318,6 +320,8 @@ class QuiltBackPlanningTests(unittest.TestCase):
                 (*snapshots, back_id))
             self.db.connection.execute("ALTER TABLE FabricPiece RENAME COLUMN FabricPattern TO PatternName")
             downgrade_color_value_schema(self.db.connection)
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=13")
         self.db.close()
         self.db = Database(self.path, upgrade=True)
@@ -567,6 +571,8 @@ class QuiltBackPlanningTests(unittest.TestCase):
             self.db.connection.execute("ALTER TABLE QuiltBack DROP COLUMN SideMargin")
             self.db.connection.execute("ALTER TABLE FabricPiece RENAME COLUMN FabricPattern TO PatternName")
             downgrade_color_value_schema(self.db.connection)
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version = 11")
         self.db.close()
         with self.assertRaises(UpgradeRequired):

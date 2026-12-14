@@ -156,9 +156,13 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("Created", self.app.quilt_status.cget("text"))
         self.assertIn("No cutting plan selected", self.app.quilt_text.get("1.0", "end"))
         form = self.app.quilt_form
+        self.app.quilt_name_form.variables["QuiltWidth"].set("72")
         form.variables["ApprovedBlock"].set(next(iter(self.app.approved_blocks)))
         form.variables["Quantity"].set("3")
         self.click(self.app.quilt_page, "Add / Update Block")
+        self.assertEqual(self.app.quilt_name_form.variables["QuiltWidth"].get(), "72")
+        self.click(self.app.quilt_page, "Save Quilt Details")
+        self.assertEqual(self.db.get_quilt(self.app.quilt_id)["QuiltWidth"], 72_000_000)
         tree = self.app.quilt_blocks
         item = tree.get_children()[0]
         self.assertEqual(tree.set(item, "Quantity"), "3")
@@ -199,7 +203,7 @@ class ScreenTests(unittest.TestCase):
         self.db.add_dropdown_item("Color", "Rose")
         self.db.add_quilt_mapping(quilt, 2, "Red", "Scarlet")
         self.db.add_quilt_mapping(quilt, 3, "Red", "Rose")
-        other_id = self.db.add_block(block(BlockName="Other"))
+        other_id = self.db.add_block(block(BlockName="Longest block name"))
         self.db.save_block_part(other_id, 1, part(PartColor="Blue"))
         placements = self.db.block_placements(other_id)
         self.db.save_block_placement(other_id, 2, placements[1]["ID"], 5_000_000, 0, 0, False)
@@ -210,8 +214,10 @@ class ScreenTests(unittest.TestCase):
         self.app.load_quilt(quilt)
         self.root.update()
         tree = self.app.quilt_blocks
-        self.assertEqual(tree["columns"], ("ID", "BlockName", "Quantity", "PartColor", "InventoryColor", "Scale"))
+        self.assertEqual(tree["columns"], ("ID", "BlockName", "Quantity", "FinishedWidth", "FinishedLength",
+                                           "PartColor", "InventoryColor", "Scale"))
         for column, anchor in (("ID", "e"), ("BlockName", "w"), ("Quantity", "e"),
+                               ("FinishedWidth", "e"), ("FinishedLength", "e"),
                                ("PartColor", "w"), ("InventoryColor", "w"), ("Scale", "e")):
             self.assertEqual(str(tree.column(column, "anchor")), anchor)
         self.assertEqual(tree.column("ID", "width"), max(
@@ -219,17 +225,83 @@ class ScreenTests(unittest.TestCase):
             tkfont.nametofont("TkHeadingFont").measure("ID")) + 12)
         rows = [tree.item(item, "values") for item in tree.get_children()]
         self.assertEqual(rows, [
-            (str(other_id), "Other", "1", "Blue", "", "100.00"),
-            (str(block_id), "Test", "3", "Blue", "", "1000.13"),
-            (str(block_id), "Test", "3", "Red", "Rose", "1000.13"),
-            (str(block_id), "Test", "3", "Red", "Scarlet", "1000.13"),
+            (str(other_id), "Longest block name", "1", "10", "10", "Blue", "", "100.00"),
+            (str(block_id), "Test", "3", "~100", "~100", "Blue", "", "1000.13"),
+            (str(block_id), "Test", "3", "~100", "~100", "Red", "Rose", "1000.13"),
+            (str(block_id), "Test", "3", "~100", "~100", "Red", "Scarlet", "1000.13"),
         ])
+        self.assertEqual(tree.column("BlockName", "width"), max(
+            tkfont.nametofont("TkHeadingFont").measure("Block") + 12,
+            *(tkfont.nametofont("TkDefaultFont").measure(name + "   ") + 12
+              for name in ("Longest block name", "Test"))))
         tree.selection_set(tree.get_children()[-1])
         tree.event_generate("<<TreeviewSelect>>")
         self.root.update()
         self.assertEqual(self.app.chosen_quilt_block(), block_id)
         self.assertEqual(self.app.quilt_form.variables["Quantity"].get(), "3")
         self.assertEqual(self.db.get_block(block_id)["Scale"], "1000.126")
+        self.root.deiconify()
+        self.root.geometry("1000x800")
+        self.root.update()
+        scale_box = tree.bbox(tree.get_children()[0], "Scale")
+        self.assertTrue(scale_box)
+        self.assertLessEqual(scale_box[0] + scale_box[2], tree.winfo_width())
+        previous_width = tree.column("BlockName", "width")
+        self.db.remove_quilt_use(quilt, self.app.quilt_revision, other_id)
+        self.app.load_quilt(quilt)
+        self.assertLess(tree.column("BlockName", "width"), previous_width)
+        self.errors.assert_not_called()
+
+    def test_quilt_dimensions_create_update_reopen_and_prefill_sketch(self):
+        self.app.show_screen("Quilt")
+        form = self.app.quilt_name_form
+        form.variables["QuiltName"].set("Garden")
+        form.variables["QuiltWidth"].set("60 1/2")
+        form.variables["QuiltLength"].set("80")
+        self.click(self.app.quilt_page, "Add Quilt")
+        quilt = self.app.quilt_id
+        self.assertEqual((self.db.get_quilt(quilt)["QuiltWidth"], self.db.get_quilt(quilt)["QuiltLength"]),
+                         (60_500_000, 80_000_000))
+        form.variables["QuiltLength"].set("90 1/4")
+        self.click(self.app.quilt_page, "Save Quilt Details")
+        self.root.deiconify()
+        self.root.geometry("1000x800")
+        self.root.update()
+        save_button = next(w for w in descendants(self.app.quilt_page)
+                           if isinstance(w, ttk.Button) and w.cget("text") == "Save Quilt Details")
+        self.assertLessEqual(save_button.winfo_rootx() + save_button.winfo_width(),
+                             self.root.winfo_rootx() + self.root.winfo_width())
+        self.app.load_quilt(quilt)
+        self.assertEqual(form.variables["QuiltLength"].get(), "90 1/4")
+        self.click(self.app.quilt_page, "Sketch Quilt")
+        manager = self.app.dialogs[-1]
+        layout_form = next(w for w in descendants(manager) if isinstance(w, Form))
+        self.assertEqual(layout_form.values(), {"QuiltWidth": "60 1/2", "QuiltLength": "90 1/4"})
+        self.errors.assert_not_called()
+
+    def test_long_quilt_block_names_can_scroll_to_scale(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block(BlockName="W" * 115))
+        self.db.save_block_part(block_id, 1, part())
+        placement = self.db.block_placements(block_id)[1]
+        self.db.save_block_placement(block_id, 2, placement["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        quilt = self.db.add_quilt("Long name")
+        self.db.set_quilt_use(quilt, 1, block_id, 1)
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        self.root.deiconify()
+        self.root.geometry("1000x800")
+        self.root.update()
+        tree = self.app.quilt_blocks
+        self.assertLess(tree.xview()[1], 1)
+        tree.xview_moveto(1)
+        self.root.update()
+        scale_box = tree.bbox(tree.get_children()[0], "Scale")
+        self.assertTrue(scale_box)
+        self.assertLessEqual(scale_box[0] + scale_box[2], tree.winfo_width())
         self.errors.assert_not_called()
 
     def test_quilt_color_add_item_shares_lists_and_cancel_restores_selection(self):

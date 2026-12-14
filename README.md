@@ -595,17 +595,23 @@ can be edited on the draft; existing saved blocks remain Legacy.
 
 ### Quilt composition and cutting plans
 
-Open **Quilt**, enter a quilt name and choose **Add Quilt**. The new project is
-selected in **Active Quilt**; use that field to reopen a saved quilt. Choose an
+Open **Quilt**, enter a quilt name and optional finished length and width, and
+choose **Add Quilt**. The new project is selected in **Active Quilt**; use that
+field to reopen a saved quilt. Edit its name or dimensions and choose **Save
+Quilt Details** to update it. Older quilts initially have blank dimensions. Choose an
 approved block version, enter the required quantity and choose **Add / Update
 Block**. Repeat for each block. The **Blocks in active quilt** table shows a row
 for each block's part-color and inventory-color mapping; an unmapped part color
-has a blank inventory color. Each row repeats the block ID, name, quantity and
-scale. Select any row to edit the block quantity or remove the block. Scale is
+has a blank inventory color. Each row repeats the block ID, name, quantity,
+scaled finished dimensions and scale. Dimensions marked `~` are rounded to the
+nearest sixteenth of an inch. Use the horizontal scrollbar if needed. Select any
+row to edit the block quantity or remove the block. Scale is
 rounded to two decimal places for display only. A version may belong to several
 quilts concurrently; later draft copies never alter their selected versions.
 Block scale applies uniformly to the finished design; seam allowance remains the
 entered physical allowance. Changes of scale require a new version once approved.
+Updating quilt details advances its revision; existing plans remain unchanged
+snapshots. Existing databases require an upgrade with a pre-upgrade backup.
 
 Choose a used **Part Color**, then an **Inventory Color**, and choose **Map Color**;
 repeat for every part color. Mappings apply to every part of that color in the
@@ -619,7 +625,8 @@ When importing a block template containing a custom part color, add that color
 to the Block Parts dropdown on the receiving database first.
 
 **Sketch Quilt** opens numbered quilt-layout plans, separate from cutting plans.
-Enter the target finished width and length and choose **Generate Layouts**. The
+The saved quilt dimensions prefill the target width and length; enter or change
+them for a particular plan as needed, and choose **Generate Layouts**. The
 search uses every saved block quantity, allows 90-degree rotation, and saves up
 to ten gap-free, non-overlapping layouts fitting the target exactly. It is
 bounded to three seconds and 180 block copies; when stopped early, the message

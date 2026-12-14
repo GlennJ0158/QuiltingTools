@@ -176,6 +176,8 @@ class DatabaseTests(unittest.TestCase):
         part_id = self.db.save_block_part(block_id, 1, part())
         with self.db.connection:
             downgrade_color_value_schema(self.db.connection)
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=14")
         self.db.close()
         with self.assertRaises(UpgradeRequired):
@@ -488,6 +490,8 @@ class DatabaseTests(unittest.TestCase):
                                        (json.dumps(snapshot), row["ID"]))
             self.db.connection.execute("ALTER TABLE FabricPiece RENAME COLUMN FabricPattern TO PatternName")
             downgrade_color_value_schema(self.db.connection)
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=13")
         self.db.close()
         with self.assertRaises(UpgradeRequired):
@@ -517,6 +521,8 @@ class DatabaseTests(unittest.TestCase):
                                        (piece_id,))
             self.db.connection.execute("ALTER TABLE FabricPiece RENAME COLUMN FabricPattern TO PatternName")
             downgrade_color_value_schema(self.db.connection)
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=13")
         self.db.close()
         with self.assertRaises(FieldError):
@@ -689,6 +695,8 @@ class DatabaseTests(unittest.TestCase):
             self.db.connection.execute("ALTER TABLE QuiltBack DROP COLUMN SideMargin")
             self.db.connection.execute("ALTER TABLE FabricPiece RENAME COLUMN FabricPattern TO PatternName")
             downgrade_color_value_schema(self.db.connection)
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version = 9")
         self.db.close()
         with self.assertRaises(UpgradeRequired):

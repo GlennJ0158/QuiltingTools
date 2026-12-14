@@ -89,7 +89,8 @@ SCREEN_HELP = {
                           "Drafts can have gaps, overlaps or blocks outside the target."),
     "Quilt Layout Sketches": ("Compare selected quilt layouts.",
                               "Each sketch is labelled with its saved plan number."),
-    "Quilt": ("Compose a quilt and plan its cuts.", "Create or select a quilt; choose approved block "
+    "Quilt": ("Compose a quilt and plan its cuts.", "Create or select a quilt and save its optional finished "
+              "dimensions with Save Quilt Details. Choose approved block "
               "versions and their quantities. Map each part color to one or more inventory color "
               "values, then choose Plan Quilt. Plans pack conservative cut bounding rectangles, "
               "can report shortages and do not reserve or change inventory. Existing plans are "
@@ -537,10 +538,10 @@ FIELD_HELP = {
                  "F1 displays this text for the object. Screen Help uses the ScreenHelp record "
                  "for the current screen. Update saves changes immediately."),
     "BackName": ("Name the quilt back.", "Required name, up to 120 characters, retained with its plan."),
-    "QuiltWidth": ("Enter the quilt's finished width in inches.", "The planned back adds the same "
-                   "margin on both sides. Use the supported exact inch formats."),
-    "QuiltLength": ("Enter the quilt's finished length in inches.", "The planned back adds the same "
-                    "margin at both ends. Use the supported exact inch formats."),
+    "QuiltWidth": ("Enter the quilt's finished width in inches.", "Use the supported exact inch formats. "
+                   "For a quilt back, the planned back adds the same margin on both sides."),
+    "QuiltLength": ("Enter the quilt's finished length in inches.", "Use the supported exact inch formats. "
+                    "For a quilt back, the planned back adds the same margin at both ends."),
     "Margin": ("Set the top and bottom overhang.", "Backing target length adds twice this margin. "
                "Values over 10 inches produce a warning."),
     "SideMargin": ("Set the left and right overhang.", "Backing target width adds twice this margin. "
@@ -577,7 +578,9 @@ BUTTON_HELP = {
     "Create from Template": ("Create a block from a named template.",
                              "Create an editable draft using the entered size, scale and seam allowance."),
     "Quilt": ("Open quilt planning.", "Compose quilts and create non-consuming cutting plans."),
-    "Add Quilt": ("Save a new quilt project.", "Enter a name and create an independent quilt."),
+    "Add Quilt": ("Save a new quilt project.", "Enter a name and optional finished dimensions to create a quilt."),
+    "Save Quilt Details": ("Save details for the active quilt.",
+                           "Save the active quilt's name and optional finished dimensions."),
     "Add / Update Block": ("Add or update a block quantity.", "Choose an approved version and its required count."),
     "Remove Block": ("Remove the selected block from the quilt.", "This never deletes the block version."),
     "Map Color": ("Map a part color to an inventory color.", "A part color can map to multiple inventory colors."),
@@ -743,7 +746,8 @@ SCREEN_FIELDS = {
     "Block Template": BLOCK_FIELDS,
     "Block Import Review": (Field("BlockName"), Field("BlockSketch")),
     "Eligible Fabrics": (Field("BlockPartChoice"),),
-    "Quilt": (Field("QuiltName"), Field("SavedQuilt"), Field("ApprovedBlock"), Field("Quantity"),
+    "Quilt": (Field("QuiltName"), Field("QuiltWidth"), Field("QuiltLength"), Field("SavedQuilt"),
+              Field("ApprovedBlock"), Field("Quantity"),
               Field("PartColor"), Field("InventoryColor"), Field("SavedQuiltPlan"), Field("QuiltReportFormat"),
               Field("QuiltPlanDetails")),
     "Quilt Layout Plans": (Field("QuiltWidth"), Field("QuiltLength"), Field("QuiltLayoutList")),
@@ -834,7 +838,7 @@ SCREEN_BUTTONS = {
                        "Import Block", "Export Block", "Select Highlighted", "Filter", "Set Selection",
                        "Reset Selection", "Sort", "Refresh"),
     "Block Import Review": ("Import", "Cancel"),
-    "Quilt": ("Add Quilt", "Add / Update Block", "Remove Block", "Map Color", "Remove Mapping",
+    "Quilt": ("Add Quilt", "Save Quilt Details", "Add / Update Block", "Remove Block", "Map Color", "Remove Mapping",
               "Eligible Fabrics", "Plan Quilt", "Sketch Quilt", "Print Quilt Plan"),
     "Quilt Layout Plans": ("Generate Layouts", "New Layout Draft", "Edit Layout", "Sketch Selected", "Close"),
     "Edit Quilt Layout": ("Full Screen", "Partial Screen", "Apply Position", "Return to Tray", "Save Draft", "Cancel"),

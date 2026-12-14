@@ -29,6 +29,46 @@ class QuiltPlanningTests(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
+    def test_quilt_dimensions_validate_persist_and_detect_conflicts(self):
+        quilt = self.db.add_quilt("Measured", "60 1/2", "80")
+        self.assertEqual((self.db.get_quilt(quilt)["QuiltWidth"], self.db.get_quilt(quilt)["QuiltLength"]),
+                         (60_500_000, 80_000_000))
+        with self.assertRaises(FieldError):
+            self.db.update_quilt(quilt, 1, "Measured", "0", "80")
+        self.db.update_quilt(quilt, 1, "Measured", "", "90")
+        with self.assertRaises(FieldError):
+            self.db.update_quilt(quilt, 1, "Measured", "50", "90")
+        path = self.db.path
+        self.db.close()
+        self.db = Database(path)
+        self.assertEqual((self.db.get_quilt(quilt)["QuiltWidth"], self.db.get_quilt(quilt)["QuiltLength"]),
+                         (None, 90_000_000))
+
+    def test_v23_quilt_dimensions_upgrade_preserves_existing_quilt(self):
+        path = self.db.path
+        with self.db.connection:
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
+            self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Quilt Layout Plans' "
+                "AND FieldName='QuiltWidth'",
+                ("Enter the quilt's finished width in inches.",
+                 "The planned back adds the same margin on both sides. Use the supported exact inch formats."))
+            self.db.connection.execute(
+                "UPDATE HelpText SET FullText='Custom length help' WHERE TableName='Quilt Layout Plans' "
+                "AND FieldName='QuiltLength'")
+            self.db.connection.execute("PRAGMA user_version=23")
+        self.db.close()
+        with self.assertRaises(UpgradeRequired):
+            Database(path)
+        self.db = Database(path, upgrade=True)
+        row = self.db.get_quilt(self.quilt_id)
+        self.assertEqual((row["QuiltName"], row["QuiltWidth"], row["QuiltLength"]), ("Test quilt", None, None))
+        self.assertEqual(self.db.quilt_uses(self.quilt_id)[0]["Quantity"], 2)
+        self.assertTrue(self.db.upgrade_backup.exists())
+        self.assertIn("For a quilt back", self.db.help_pair("Quilt Layout Plans", "QuiltWidth")[1])
+        self.assertEqual(self.db.help_pair("Quilt Layout Plans", "QuiltLength")[1], "Custom length help")
+
     def test_custom_colors_persist_and_plan_only_after_matching_fabric_exists(self):
         self.db.add_dropdown_choice("Block Parts", "PartColor", "Ocean Blue")
         self.db.add_dropdown_item("Color", "Deep Sea")
@@ -105,6 +145,8 @@ class QuiltPlanningTests(unittest.TestCase):
         path = self.db.path
         with self.db.connection:
             self.db.connection.execute("DROP TABLE QuiltLayout")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=22")
         self.db.close()
         with self.assertRaises(UpgradeRequired):
@@ -177,6 +219,8 @@ class QuiltPlanningTests(unittest.TestCase):
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
+            connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             connection.execute("PRAGMA user_version=18")
             connection.commit()
         finally:
@@ -358,6 +402,8 @@ class QuiltPlanningTests(unittest.TestCase):
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Vertices")
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN SlantOffset")
             self.db.connection.execute("ALTER TABLE BlockPart DROP COLUMN Applique")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=15")
         path = self.db.path
         self.db.close()
@@ -451,6 +497,8 @@ class QuiltPlanningTests(unittest.TestCase):
             self.db.connection.execute("UPDATE QuiltPlan SET PlanData=? WHERE ID=?", (json.dumps(plan), plan_id))
             self.db.connection.execute("ALTER TABLE FabricPiece RENAME COLUMN FabricPattern TO PatternName")
             downgrade_color_value_schema(self.db.connection)
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=13")
         path = self.db.path
         self.db.close()
@@ -477,6 +525,8 @@ class QuiltPlanningTests(unittest.TestCase):
         with self.db.connection:
             self.db.connection.execute("UPDATE QuiltPlan SET PlanData=? WHERE ID=?", (json.dumps(old), plan_id))
             downgrade_color_value_schema(self.db.connection)
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltLength")
+            self.db.connection.execute("ALTER TABLE Quilt DROP COLUMN QuiltWidth")
             self.db.connection.execute("PRAGMA user_version=14")
         path = self.db.path
         self.db.close()
