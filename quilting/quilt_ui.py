@@ -106,6 +106,7 @@ class QuiltScreenMixin(QuiltLayoutMixin):
         self.quilt_plan_choice.pack(side="left", padx=8)
         self.attach_help(self.quilt_plan_choice, "SavedQuiltPlan")
         self.quilt_plan_choice.bind("<<ComboboxSelected>>", self.command(self.open_quilt_plan))
+        self.button(report_bar, "Cutting Plans", self.open_cutting_plans)
         ttk.Label(report_bar, text="Print format").pack(side="left")
         self.quilt_report_format = ttk.Combobox(
             report_bar, state="readonly", width=14,
@@ -249,13 +250,21 @@ class QuiltScreenMixin(QuiltLayoutMixin):
             + "\nUnmapped colors: " + (", ".join(unmapped) or "none")
             + "\nPositions without fabric assignments (any matching fabric may be used): "
             + (", ".join(unassigned) or "none"))
+        self.quilt_plan_id = None
+        self.refresh_quilt_plans()
+
+    def refresh_quilt_plans(self):
         self.quilt_plan_choices = {
             f"Plan {plan['ID']} / quilt revision {plan['QuiltRevision']} / {plan['DateCreated']}": plan["ID"]
-            for plan in self.db.quilt_plans(quilt_id)}
+            for plan in self.db.quilt_plans(self.require_quilt())}
         self.quilt_plan_choice.configure(values=tuple(self.quilt_plan_choices))
-        self.quilt_plan_choice.set("")
-        self.quilt_plan_id = None
-        self.set_quilt_text("")
+        if self.quilt_plan_id in self.quilt_plan_choices.values():
+            self.quilt_plan_choice.set(next(label for label, key in self.quilt_plan_choices.items()
+                                            if key == self.quilt_plan_id))
+        else:
+            self.quilt_plan_choice.set("")
+            self.quilt_plan_id = None
+            self.set_quilt_text("")
 
     def require_quilt(self):
         if self.quilt_id is None:
@@ -606,6 +615,75 @@ class QuiltScreenMixin(QuiltLayoutMixin):
         if selected not in self.quilt_plan_choices:
             raise FieldError("Choice", "SavedQuiltPlan")
         self.load_quilt_plan(self.quilt_plan_choices[selected])
+
+    def open_cutting_plans(self):
+        from .ui import display_timestamp
+
+        quilt_id = self.require_quilt()
+        quilt = self.db.get_quilt(quilt_id)
+        window = self.dialog("Quilt Cutting Plans", "Quilt Cutting Plans")
+        window.geometry("850x550")
+        ttk.Label(window, text=f"Active Quilt: {quilt['QuiltName']} (ID {quilt_id})",
+                  padding=8, wraplength=800).pack(anchor="w")
+        ttk.Label(window, text="Select one plan to view its cutting results on the Quilt screen. "
+                  "Ctrl or Shift selects multiple plans for deletion. Saved plans are snapshots; "
+                  "deleting them does not change inventory.", padding=8, wraplength=800).pack(anchor="w")
+        listing = ttk.Frame(window, padding=8)
+        listing.pack(fill="both", expand=True)
+        tree = ttk.Treeview(listing, columns=("ID", "QuiltRevision", "Status", "DateCreated"),
+                            show="headings", selectmode="extended")
+        for name, title, size, anchor in (
+                ("ID", "Plan #", 75, "e"), ("QuiltRevision", "Quilt revision", 115, "e"),
+                ("Status", "Revision status", 220, "w"), ("DateCreated", "Created", 180, "w")):
+            tree.heading(name, text=title, anchor=anchor)
+            tree.column(name, width=size, anchor=anchor)
+        scroll = ttk.Scrollbar(listing, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        tree.pack(fill="both", expand=True)
+        self.attach_help(tree, "SavedQuiltPlan")
+
+        def refresh():
+            tree.delete(*tree.get_children())
+            revision = self.db.get_quilt(quilt_id)["Revision"]
+            for plan in self.db.quilt_plans(quilt_id):
+                tree.insert("", "end", iid=str(plan["ID"]), values=(
+                    plan["ID"], plan["QuiltRevision"],
+                    "Current quilt revision" if plan["QuiltRevision"] == revision else "Older quilt revision",
+                    display_timestamp(plan["DateCreated"])))
+            if self.quilt_plan_id is not None and tree.exists(str(self.quilt_plan_id)):
+                tree.selection_set(str(self.quilt_plan_id))
+
+        def chosen(one=False):
+            ids = [int(item) for item in tree.selection()]
+            if not ids:
+                raise FieldError("NoHighlight", "QuiltPlan")
+            if one and len(ids) != 1:
+                raise FieldError("OneRecord", "QuiltPlan")
+            return ids
+
+        def view():
+            self.load_quilt_plan(chosen(True)[0])
+            window.destroy()
+
+        def delete():
+            ids = chosen()
+            if not messagebox.askyesno(
+                    "Delete Cutting Plans",
+                    f"Delete selected cutting plan(s) {', '.join(map(str, ids))} for quilt "
+                    f"{quilt['QuiltName']}? This cannot be undone. "
+                    "The quilt, inventory and other plans will not be changed.", parent=window):
+                return
+            self.db.delete_quilt_plans(quilt_id, ids)
+            self.refresh_quilt_plans()
+            refresh()
+
+        actions = ttk.Frame(window, padding=8)
+        actions.pack(fill="x")
+        self.button(actions, "View Selected Plan", view)
+        self.button(actions, "Delete Selected Records", delete)
+        self.button(actions, "Close", window.destroy)
+        refresh()
 
     def load_quilt_plan(self, plan_id):
         plan = self.db.get_quilt_plan(plan_id)

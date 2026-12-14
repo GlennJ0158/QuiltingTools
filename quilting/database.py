@@ -469,6 +469,7 @@ class Database:
                 self._seed_help()
                 self._update_quilt_layout_tray_help()
                 self._update_quilt_plan_management_help()
+                self._update_interactive_quilt_help()
                 self._update_quilt_color_help()
                 self._update_quilt_dimensions_help()
                 self.connection.execute(
@@ -1368,6 +1369,33 @@ class Database:
             ("Quilt Layout Plans", "QuiltLayoutList"): (
                 "Select numbered layout plans.", "Highlight one or more plans to sketch, "
                 "or one plan to edit. Older quilt revisions are identified."),
+        }
+        defaults = default_help()
+        for (screen, field), old_pair in previous.items():
+            self.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=? "
+                "AND HoverText=? AND FullText=?",
+                (*defaults[screen, field], screen, field, *old_pair))
+
+    def _update_interactive_quilt_help(self):
+        previous = {
+            ("Quilt Layout Plans", "ScreenHelp"): (
+                "Generate and select numbered block layouts.",
+                "Plans belong to the Active Quilt selected on the Quilt screen. Enter target "
+                "dimensions, generate layouts, select plans to sketch or edit a draft. Saved plans "
+                "keep their original block counts. New Blank Plan uses all current blocks in its "
+                "tray. Delete Selected Plan permanently removes one plan after confirmation. "
+                "Layouts are independent of fabric cutting plans."),
+            ("Quilt Layout Plans", "Button:Sketch Selected"): (
+                "Sketch selected layouts.", "Highlight one or more plans to compare numbered sketches."),
+            ("Quilt Layout Plans", "Button:Delete Selected Plan"): (
+                "Permanently delete one highlighted layout plan.",
+                "Confirm deletion of one plan. This does not change the quilt, its blocks, "
+                "cutting plans or other layout plans."),
+            ("Quilt Layout Plans", "QuiltLayoutList"): (
+                "Select numbered layout plans.", "Highlight one or more plans to sketch, "
+                "or one plan to edit or delete. Each plan shows its saved block count; "
+                "older quilt revisions are identified. New Blank Plan uses current quilt blocks."),
         }
         defaults = default_help()
         for (screen, field), old_pair in previous.items():
@@ -2781,11 +2809,17 @@ class Database:
         return result
 
     def delete_quilt_layout(self, quilt_id, layout_id, revision):
+        self.delete_quilt_layouts(quilt_id, {layout_id: revision})
+
+    def delete_quilt_layouts(self, quilt_id, revisions):
+        if not revisions:
+            raise FieldError("NoHighlight", "QuiltLayout")
         with self._write_transaction():
-            saved = self.get_quilt_layout(layout_id)
-            if saved["QuiltID"] != quilt_id or saved["Revision"] != revision:
-                raise FieldError("Conflict", "QuiltLayout")
-            self.connection.execute("DELETE FROM QuiltLayout WHERE ID=?", (layout_id,))
+            for layout_id, revision in revisions.items():
+                saved = self.get_quilt_layout(layout_id)
+                if saved["QuiltID"] != quilt_id or saved["Revision"] != revision:
+                    raise FieldError("Conflict", "QuiltLayout")
+            self.connection.executemany("DELETE FROM QuiltLayout WHERE ID=?", ((key,) for key in revisions))
 
     def _quilt_layout_inputs(self, quilt_id, revision):
         self._quilt_revision(quilt_id, revision)
@@ -2890,6 +2924,15 @@ class Database:
         except (ValueError, TypeError) as error:
             raise FieldError("DatabaseFormat", "QuiltPlan", detail=str(error)) from error
         return result
+
+    def delete_quilt_plans(self, quilt_id, plan_ids):
+        if not plan_ids:
+            raise FieldError("NoHighlight", "QuiltPlan")
+        with self._write_transaction():
+            for plan_id in plan_ids:
+                if self.get_quilt_plan(plan_id)["QuiltID"] != quilt_id:
+                    raise FieldError("Conflict", "QuiltPlan")
+            self.connection.executemany("DELETE FROM QuiltPlan WHERE ID=?", ((key,) for key in plan_ids))
 
     def _quilt_plan_inputs(self, quilt_id, revision, selected_ids):
         self._quilt_revision(quilt_id, revision)

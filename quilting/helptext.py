@@ -83,8 +83,14 @@ SCREEN_HELP = {
                            "Plans belong to the Active Quilt selected on the Quilt screen. Enter target "
                            "dimensions, generate layouts, select plans to sketch or edit a draft. Saved plans "
                            "keep their original block counts. New Blank Plan uses all current blocks in its "
-                           "tray. Delete Selected Plan permanently removes one plan after confirmation. "
+                           "tray. Sketch Selected opens the tray editor; outdated plans offer a new current "
+                           "plan or historical editing. Compare Selected (read-only) previews saved plans. "
+                           "Delete Selected Plan permanently removes selected plans after confirmation. "
                            "Layouts are independent of fabric cutting plans."),
+    "Quilt Cutting Plans": ("Manage saved cutting plans for the active quilt.",
+                            "Select one plan and View Selected Plan to show its results on the Quilt screen. "
+                            "Select one or more records and Delete Selected Records to remove them after "
+                            "confirmation. This does not change inventory, quilts or layout plans."),
     "Edit Quilt Layout": ("Edit one saved block layout.",
                           "Drag unplaced blocks from the tray or move placed blocks. Drops snap to "
                           "nearby seams and quilt edges and must fit without overlap. Return to Tray "
@@ -430,9 +436,10 @@ FIELD_HELP = {
     "QuiltReportFormat": ("Choose the cutting list format.", "Entire Quilt combines equivalent parts; "
                           "By Block groups them by block type. Both include source allocations and shortages."),
     "QuiltPlanDetails": ("Review the cutting plan.", "Shows source IDs, allocations, cutting bounds and shortages."),
-    "QuiltLayoutList": ("Select numbered layout plans.", "Highlight one or more plans to sketch, "
-                        "or one plan to edit or delete. Each plan shows its saved block count; "
-                        "older quilt revisions are identified. New Blank Plan uses current quilt blocks."),
+    "QuiltLayoutList": ("Select numbered layout plans.", "Highlight one plan for Sketch Selected or Edit Layout "
+                        "to open its tray editor. Select multiple plans to compare read-only or delete. "
+                        "Each plan shows its saved block count; older quilt revisions are identified. "
+                        "New Blank Plan uses current quilt blocks."),
     "QuiltLayoutBlocks": ("Select a block instance.", "Select a block in the list or tray, or drag it "
                           "to the quilt. Only unplaced blocks are shown in the tray."),
     **{field.name: (f"Enter {field.label.lower()}.", f"Enter the {field.label.lower()} for this block or part.")
@@ -597,11 +604,23 @@ BUTTON_HELP = {
     "New Blank Plan": ("Create a blank layout using current quilt blocks.",
                        "Open an empty quilt with all current block copies in the tray, ready to drag into place. "
                        "Existing saved plans are not changed."),
-    "Delete Selected Plan": ("Permanently delete one highlighted layout plan.",
-                             "Confirm deletion of one plan. This does not change the quilt, its blocks, "
+    "Delete Selected Plan": ("Permanently delete highlighted layout plans.",
+                             "Confirm deletion of selected plans. This does not change the quilt, its blocks, "
                              "cutting plans or other layout plans."),
     "Edit Layout": ("Edit one saved layout.", "Highlight one numbered layout to move or rotate its blocks."),
-    "Sketch Selected": ("Sketch selected layouts.", "Highlight one or more plans to compare numbered sketches."),
+    "Sketch Selected": ("Open one plan in the interactive tray editor.",
+                         "Select one plan. An outdated plan offers a new blank plan using current blocks, "
+                         "historical editing, or cancellation."),
+    "Compare Selected (read-only)": ("Compare saved layout previews without editing.",
+                                     "Select one or more plans to view their saved arrangements. "
+                                     "Use Sketch Selected for the interactive tray editor."),
+    "Cutting Plans": ("List saved cutting plans for the active quilt.",
+                      "View one saved plan or delete selected records after confirmation."),
+    "View Selected Plan": ("View one highlighted cutting plan.",
+                           "Close this list and show the selected plan's results on the Quilt screen."),
+    "Delete Selected Records": ("Permanently delete selected cutting plans.",
+                                "Confirm deletion of one or more selected cutting plans. "
+                                "Inventory, quilts and layout plans remain unchanged."),
     "Apply Position": ("Apply the entered block placement.", "Apply X, Y and rotation to the selected block."),
     "Print Quilt Plan": ("Print the selected cutting plan.", "Choose a cutting list format, then save an HTML "
                          "report at a new path and print in a browser."),
@@ -759,6 +778,7 @@ SCREEN_FIELDS = {
               Field("PartColor"), Field("InventoryColor"), Field("SavedQuiltPlan"), Field("QuiltReportFormat"),
               Field("QuiltPlanDetails")),
     "Quilt Layout Plans": (Field("QuiltWidth"), Field("QuiltLength"), Field("QuiltLayoutList")),
+    "Quilt Cutting Plans": (Field("SavedQuiltPlan"),),
     "Edit Quilt Layout": (Field("QuiltLayoutBlocks"), Field("PositionX"), Field("PositionY"), Field("Rotation")),
     "Quilt Layout Sketches": (),
     "QuiltBlock": (*BLOCK_FIELDS, Field("TemplateName")),
@@ -847,9 +867,10 @@ SCREEN_BUTTONS = {
                        "Reset Selection", "Sort", "Refresh"),
     "Block Import Review": ("Import", "Cancel"),
     "Quilt": ("Add Quilt", "Save Quilt Details", "Add / Update Block", "Remove Block", "Map Color", "Remove Mapping",
-              "Eligible Fabrics", "Plan Quilt", "Sketch Quilt", "Print Quilt Plan"),
+              "Eligible Fabrics", "Plan Quilt", "Sketch Quilt", "Print Quilt Plan", "Cutting Plans"),
     "Quilt Layout Plans": ("Generate Layouts", "New Blank Plan", "Edit Layout", "Sketch Selected",
-                           "Delete Selected Plan", "Close"),
+                           "Compare Selected (read-only)", "Delete Selected Plan", "Close"),
+    "Quilt Cutting Plans": ("View Selected Plan", "Delete Selected Records", "Close"),
     "Edit Quilt Layout": ("Full Screen", "Partial Screen", "Apply Position", "Return to Tray", "Save Draft", "Cancel"),
     "Quilt Layout Sketches": (),
     "Eligible Fabrics": ("Assign Fabric to Part", "Assign Fabric", "Remove Assignment", "Save Selection and Return", "Cancel"),

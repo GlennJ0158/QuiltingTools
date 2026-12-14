@@ -366,7 +366,7 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(tree.set(ids[0], "DateCreated"), display_timestamp(raw_date))
         self.assertRegex(tree.set(ids[0], "DateCreated"), r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
         tree.selection_set(ids)
-        self.click(manager, "Sketch Selected")
+        self.click(manager, "Compare Selected (read-only)")
         sketches = self.app.dialogs[-1]
         canvases = [w for w in descendants(sketches) if isinstance(w, tk.Canvas) and w.find_all()]
         text = [w.itemcget(item, "text") for w in canvases for item in w.find_all() if w.type(item) == "text"]
@@ -415,6 +415,11 @@ class ScreenTests(unittest.TestCase):
         self.app.load_quilt(quilt)
         self.click(self.app.quilt_page, "Sketch Quilt")
         manager = self.app.dialogs[-1]
+        self.root.deiconify()
+        self.root.update()
+        for button in (w for w in descendants(manager) if isinstance(w, ttk.Button)):
+            self.assertLessEqual(button.winfo_rootx() + button.winfo_width(),
+                                 manager.winfo_rootx() + manager.winfo_width())
         tree = next(w for w in descendants(manager) if isinstance(w, ttk.Treeview))
         self.assertEqual(tree.set(str(old_plan), "BlockCount"), "3")
         self.assertIn("older quilt revision", tree.set(str(old_plan), "Status"))
@@ -433,9 +438,9 @@ class ScreenTests(unittest.TestCase):
         self.assertTrue(all(item["in_tray"] for item in data["placements"]))
         self.click(editor, "Save Draft")
         self.assertEqual(tree.selection(), (str(new_plan),))
-        with patch.object(self.app, "sketch_quilt_layouts") as sketch:
+        with patch.object(self.app, "edit_quilt_layout") as sketch:
             self.click(manager, "Sketch Selected")
-            sketch.assert_called_once_with([new_plan])
+            self.assertEqual(sketch.call_args.args[0], new_plan)
         tree.selection_set(str(old_plan))
         self.click(manager, "Edit Layout")
         editor = self.app.dialogs[-1]
@@ -450,6 +455,98 @@ class ScreenTests(unittest.TestCase):
         self.assertFalse(tree.exists(str(old_plan)))
         self.assertTrue(tree.exists(str(new_plan)))
         self.assertEqual(self.db.quilt_uses(quilt)[0]["Quantity"], 12)
+        self.errors.assert_not_called()
+
+    def test_outdated_sketch_offers_current_blocks_and_interactive_tray(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        placement = self.db.block_placements(block_id)[1]
+        self.db.save_block_placement(block_id, 2, placement["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        quilt = self.db.add_quilt("Current twelve", "60", "20")
+        self.db.set_quilt_use(quilt, 1, block_id, 4)
+        old = self.db.create_quilt_layout_draft(quilt, 2, 60_000_000, 20_000_000)
+        self.db.set_quilt_use(quilt, 2, block_id, 12)
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        self.click(self.app.quilt_page, "Sketch Quilt")
+        manager = self.app.dialogs[-1]
+        tree = next(w for w in descendants(manager) if isinstance(w, ttk.Treeview))
+        tree.selection_set(str(old))
+        self.default_confirm.return_value = None
+        self.click(manager, "Sketch Selected")
+        self.assertIs(self.app.dialogs[-1], manager)
+        self.default_confirm.return_value = True
+        self.click(manager, "Sketch Selected")
+        editor = self.app.dialogs[-1]
+        block_tree = next(w for w in descendants(editor) if isinstance(w, ttk.Treeview))
+        self.assertEqual(len(block_tree.get_children()), 12)
+        tray = next(w for w in descendants(editor)
+                    if isinstance(w, tk.Canvas) and w.cget("background") == "#f4f4f4")
+        self.assertTrue(tray.find_withtag("layout-block-11"))
+        self.assertTrue(any(isinstance(w, ttk.Button) and w.cget("text") == "Return to Tray"
+                            for w in descendants(editor)))
+        self.assertEqual(len(self.db.get_quilt_layout(old)["LayoutData"]["placements"]), 4)
+        self.click(editor, "Save Draft")
+        tree.selection_set(tree.get_children())
+        self.confirm.return_value = False
+        self.click(manager, "Delete Selected Plan")
+        self.assertEqual(len(tree.get_children()), 2)
+        self.confirm.return_value = True
+        self.click(manager, "Delete Selected Plan")
+        self.assertEqual(tree.get_children(), ())
+        self.errors.assert_not_called()
+
+    def test_cutting_plan_list_views_and_deletes_selected_records(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        placement = self.db.block_placements(block_id)[1]
+        self.db.save_block_placement(block_id, 2, placement["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        quilt = self.db.add_quilt("Cutting list")
+        self.db.set_quilt_use(quilt, 1, block_id, 2)
+        plans = [self.db.create_quilt_plan(quilt, 2) for _ in range(3)]
+        other = self.db.add_quilt("Other")
+        self.db.set_quilt_use(other, 1, block_id, 1)
+        other_plan = self.db.create_quilt_plan(other, 2)
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        self.root.deiconify()
+        self.root.geometry("1000x800")
+        self.root.update()
+        report_format = self.app.quilt_report_format
+        self.assertLessEqual(report_format.winfo_rootx() + report_format.winfo_width(),
+                             self.root.winfo_rootx() + self.root.winfo_width())
+        self.click(self.app.quilt_page, "Cutting Plans")
+        manager = self.app.dialogs[-1]
+        tree = next(w for w in descendants(manager) if isinstance(w, ttk.Treeview))
+        self.assertEqual(set(tree.get_children()), set(map(str, plans)))
+        self.assertFalse(tree.exists(str(other_plan)))
+        self.assertRegex(tree.set(str(plans[0]), "DateCreated"), r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
+        tree.selection_set(str(plans[0]))
+        self.click(manager, "View Selected Plan")
+        self.assertEqual(self.app.quilt_plan_id, plans[0])
+        self.assertIn(f"plan {plans[0]}", self.app.quilt_text.get("1.0", "end"))
+        self.click(self.app.quilt_page, "Cutting Plans")
+        manager = self.app.dialogs[-1]
+        tree = next(w for w in descendants(manager) if isinstance(w, ttk.Treeview))
+        tree.selection_set(tuple(map(str, plans[:2])))
+        self.confirm.return_value = False
+        self.click(manager, "Delete Selected Records")
+        self.assertEqual(len(tree.get_children()), 3)
+        self.confirm.return_value = True
+        self.click(manager, "Delete Selected Records")
+        self.assertEqual(tree.get_children(), (str(plans[2]),))
+        self.assertIsNone(self.app.quilt_plan_id)
+        self.assertEqual(set(self.app.quilt_plan_choices.values()), {plans[2]})
+        self.assertIn("No cutting plan selected", self.app.quilt_text.get("1.0", "end"))
+        self.assertEqual(self.db.get_quilt_plan(other_plan)["QuiltID"], other)
         self.errors.assert_not_called()
 
     def test_quilt_layout_tray_mouse_drag_return_and_reopen(self):

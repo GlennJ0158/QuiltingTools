@@ -637,12 +637,17 @@ for manual placement even when no exact fit exists; all current block copies
 start in the tray. Drafts also support up to 180 block copies.
 The list shows each saved plan's block count and flags older quilt revisions.
 Saved plans are snapshots: a three-block plan stays at three blocks even if the
-active quilt now has twelve. Create a new blank plan to use the current twelve.
-Highlight one plan and choose **Delete Selected Plan** to permanently remove it
+active quilt now has twelve. Opening an outdated plan offers **Yes** to create a
+new blank plan using the current blocks, **No** to edit the historical plan, or
+**Cancel** to return to the list. Existing arrangements are never silently replaced.
+Highlight one or more plans and choose **Delete Selected Plan** to permanently remove them
 after confirmation; the quilt, blocks and other plans are unchanged.
-Highlight one or more numbered rows
-(use Ctrl or Shift for multiple) and choose **Sketch Selected**; each sketch shows its plan number. Highlight
-one row and choose **Edit Layout**. Drag an unplaced block from the tray or
+Highlight one numbered row and choose **Sketch Selected** or **Edit Layout** to
+open the interactive editor with its block list, unplaced-block tray and
+**Return to Tray** button. To compare saved arrangements without editing,
+highlight one or more rows (Ctrl or Shift for multiple) and choose
+**Compare Selected (read-only)**. Each preview identifies its quilt, plan and
+saved block count. Drag an unplaced block from the editor's tray or
 rearrange a placed block on the quilt; nearby seams and quilt edges snap
 together. Drops outside the quilt or overlapping other blocks are rejected.
 Select a block and choose **Return to Tray** to remove it from the quilt.
@@ -653,6 +658,14 @@ blocks outside the target. Plans retain their block and quilt-revision snapshots
 the list marks older revisions after the quilt changes. Neither layout generation
 nor editing reserves or changes fabric. Layouts are visual guides, not cutting
 patterns.
+
+**Cutting Plans**, next to the saved cutting-plan selector on the Quilt screen,
+lists plans for the active quilt with their plan number, quilt revision, revision
+status and creation time. Highlight one and choose **View Selected Plan** to show
+its cutting results. Highlight one or more (Ctrl or Shift for multiple) and choose
+**Delete Selected Records** to permanently remove those cutting plans after
+confirmation. Deleting the displayed plan clears its results; unselected plans,
+layout plans, quilts and inventory remain unchanged.
 
 Choose a block already added to the quilt and open **Eligible Fabrics**. For
 Grouped or Distinct rules, choose a named group or an ungrouped position, highlight

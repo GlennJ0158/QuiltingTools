@@ -116,8 +116,8 @@ class QuiltLayoutMixin:
         ttk.Label(window, text=f"Current quilt: {block_count} blocks; revision {quilt['Revision']}. "
                   "Saved plans keep the blocks from when they were created.",
                   wraplength=850, padding=(8, 4)).pack(anchor="w")
-        ttk.Label(window, text="Highlight a plan, then choose Edit Layout or Sketch Selected. "
-                  "Ctrl or Shift selects multiple plans to sketch. New Blank Plan opens an empty quilt "
+        ttk.Label(window, text="Highlight one plan, then choose Sketch Selected or Edit Layout for the tray editor. "
+                  "Compare Selected (read-only) previews multiple saved plans. New Blank Plan opens an empty quilt "
                   "with the current blocks in its tray; Generate Layouts creates automatic arrangements. "
                   "Layout plans do not reserve fabric.",
                   wraplength=850, padding=8).pack(anchor="w")
@@ -207,15 +207,37 @@ class QuiltLayoutMixin:
                 raise FieldError("OneRecord", "QuiltLayout")
             return ids
 
-        def delete_plan():
+        def open_selected():
             layout_id = chosen(True)[0]
+            saved = self.db.get_quilt_layout(layout_id)
+            current = self.db.get_quilt(quilt_id)
+            if saved["QuiltRevision"] != current["Revision"]:
+                current_count = sum(use["Quantity"] for use in self.db.quilt_uses(quilt_id))
+                decision = messagebox.askyesnocancel(
+                    "Older Quilt Plan",
+                    f"Plan {layout_id} contains {len(saved['LayoutData']['placements'])} blocks from "
+                    f"quilt revision {saved['QuiltRevision']}. The current quilt has {current_count} blocks "
+                    f"(revision {current['Revision']}).\n\n"
+                    "Yes: create a new blank plan with all current blocks in the tray.\n"
+                    "No: edit the historical plan without adding current blocks.\n"
+                    "Cancel: return to the plan list.",
+                    parent=window)
+                if decision is None:
+                    return
+                if decision:
+                    new_draft()
+                    return
+            self.edit_quilt_layout(layout_id, refresh)
+
+        def delete_plan():
+            ids = chosen()
             if not messagebox.askyesno(
-                    "Delete Layout Plan",
-                    f"Delete plan {layout_id} for quilt {quilt['QuiltName']}? "
+                    "Delete Layout Plans",
+                    f"Delete selected layout plan(s) {', '.join(map(str, ids))} for quilt {quilt['QuiltName']}? "
                     "This cannot be undone. The quilt, blocks and other plans will not be changed.",
                     parent=window):
                 return
-            self.db.delete_quilt_layout(quilt_id, layout_id, listed[layout_id])
+            self.db.delete_quilt_layouts(quilt_id, {key: listed[key] for key in ids})
             refresh()
 
         tree.bind("<<TreeviewSelect>>", select_plan)
@@ -223,14 +245,17 @@ class QuiltLayoutMixin:
         actions.pack(fill="x")
         self.button(actions, "Generate Layouts", generate)
         self.button(actions, "New Blank Plan", new_draft)
-        self.button(actions, "Edit Layout", lambda: self.edit_quilt_layout(chosen(True)[0], refresh))
-        self.button(actions, "Sketch Selected", lambda: self.sketch_quilt_layouts(chosen()))
+        self.button(actions, "Edit Layout", open_selected)
+        self.button(actions, "Sketch Selected", open_selected)
+        actions = ttk.Frame(window, padding=(8, 0, 8, 8))
+        actions.pack(fill="x")
+        self.button(actions, "Compare Selected (read-only)", lambda: self.sketch_quilt_layouts(chosen()))
         self.button(actions, "Delete Selected Plan", delete_plan)
         self.button(actions, "Close", window.destroy)
         refresh()
 
     def sketch_quilt_layouts(self, ids):
-        window = self.dialog("Quilt Layout Sketches", "Quilt Layout Sketches")
+        window = self.dialog("Quilt Layout Sketches (read-only)", "Quilt Layout Sketches")
         window.geometry("850x700")
         area = tk.Canvas(window, highlightthickness=0)
         scrollbar = ttk.Scrollbar(window, orient="vertical", command=area.yview)
@@ -242,6 +267,10 @@ class QuiltLayoutMixin:
         content.bind("<Configure>", lambda _: area.configure(scrollregion=area.bbox("all")))
         for layout_id in ids:
             saved = self.db.get_quilt_layout(layout_id)
+            quilt = self.db.get_quilt(saved["QuiltID"])
+            ttk.Label(content, text=f"{quilt['QuiltName']} - Plan {layout_id} (read-only); "
+                      f"{len(saved['LayoutData']['placements'])} saved blocks",
+                      wraplength=760).pack(anchor="w", padx=8)
             canvas = tk.Canvas(content, width=780, height=380, background="white")
             canvas.pack(padx=8, pady=8)
             draw_quilt_layout(canvas, layout_id, saved["LayoutData"])
@@ -255,6 +284,12 @@ class QuiltLayoutMixin:
         window = self.dialog(f"Edit Quilt Layout {layout_id}", "Edit Quilt Layout")
         self.show_partial_sketch_window(window, 1100, 720)
         self.add_sketch_window_controls(window)
+        quilt = self.db.get_quilt(saved["QuiltID"])
+        current_count = sum(use["Quantity"] for use in self.db.quilt_uses(saved["QuiltID"]))
+        ttk.Label(window, text=f"Quilt: {quilt['QuiltName']} (ID {saved['QuiltID']}) - Plan {layout_id}: "
+                  f"{len(data['placements'])} saved blocks, quilt revision {saved['QuiltRevision']}. "
+                  f"Current quilt: {current_count} blocks, revision {quilt['Revision']}.",
+                  wraplength=1000, padding=8).pack(anchor="w")
         body = ttk.Frame(window)
         body.pack(fill="both", expand=True)
         side = ttk.Frame(body, padding=8)

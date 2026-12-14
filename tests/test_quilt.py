@@ -164,6 +164,35 @@ class QuiltPlanningTests(unittest.TestCase):
         self.assertIn("tray", self.db.help_pair("Edit Quilt Layout", "ScreenHelp")[1])
         self.assertEqual(self.db.help_pair("Edit Quilt Layout", "QuiltLayoutBlocks")[1], "My custom help")
 
+    def test_bulk_plan_deletion_is_atomic_and_scoped(self):
+        layout_ids = [self.db.create_quilt_layout_draft(self.quilt_id, 2, 20_000_000, 10_000_000)
+                      for _ in range(2)]
+        plans = [self.db.create_quilt_plan(self.quilt_id, 2) for _ in range(2)]
+        other = self.db.add_quilt("Other")
+        self.db.set_quilt_use(other, 1, self.block_id, 1)
+        other_plan = self.db.create_quilt_plan(other, 2)
+        other_layout = self.db.create_quilt_layout_draft(other, 2, 10_000_000, 10_000_000)
+        for revisions in ({layout_ids[0]: 1, layout_ids[1]: 99},
+                          {layout_ids[0]: 1, other_layout: 1}):
+            with self.assertRaises(FieldError):
+                self.db.delete_quilt_layouts(self.quilt_id, revisions)
+            self.assertEqual(len(self.db.quilt_layouts(self.quilt_id)), 2)
+        for ids in ([plans[0], other_plan], [plans[0], 999999]):
+            with self.assertRaises(FieldError):
+                self.db.delete_quilt_plans(self.quilt_id, ids)
+            self.assertEqual(len(self.db.quilt_plans(self.quilt_id)), 2)
+        self.db.delete_quilt_layouts(self.quilt_id, dict.fromkeys(layout_ids, 1))
+        self.db.delete_quilt_plans(self.quilt_id, plans)
+        path = self.db.path
+        self.db.close()
+        self.db = Database(path)
+        self.assertEqual(self.db.quilt_layouts(self.quilt_id), [])
+        self.assertEqual(self.db.quilt_plans(self.quilt_id), [])
+        self.assertEqual(self.db.get_quilt_plan(other_plan)["QuiltID"], other)
+        self.assertEqual(self.db.get_quilt_layout(other_layout)["QuiltID"], other)
+        self.assertEqual(self.db.quilt_uses(self.quilt_id)[0]["Quantity"], 2)
+        self.assertEqual(self.db.get_quilt(self.quilt_id)["Revision"], 2)
+
     def test_layout_schema_upgrade_preserves_existing_quilt(self):
         path = self.db.path
         with self.db.connection:
