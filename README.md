@@ -598,8 +598,11 @@ can be edited on the draft; existing saved blocks remain Legacy.
 Open **Quilt**, enter a quilt name and choose **Add Quilt**. The new project is
 selected in **Active Quilt**; use that field to reopen a saved quilt. Choose an
 approved block version, enter the required quantity and choose **Add / Update
-Block**. Repeat for each block. The **Blocks in active quilt** table shows saved
-blocks and quantities; select a row to edit its quantity or remove it. A version may belong to several
+Block**. Repeat for each block. The **Blocks in active quilt** table shows a row
+for each block's part-color and inventory-color mapping; an unmapped part color
+has a blank inventory color. Each row repeats the block ID, name, quantity and
+scale. Select any row to edit the block quantity or remove the block. Scale is
+rounded to two decimal places for display only. A version may belong to several
 quilts concurrently; later draft copies never alter their selected versions.
 Block scale applies uniformly to the finished design; seam allowance remains the
 entered physical allowance. Changes of scale require a new version once approved.

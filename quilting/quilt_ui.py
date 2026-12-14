@@ -1,9 +1,11 @@
 """Quilt composition, color mapping and informational cutting plans."""
 
 import webbrowser
+from decimal import Decimal
 from html import escape
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 
 from .blocks import part_display_color
 from .model import ADD_ITEM, Field, FieldError, display_fabric_name, display_fractional_measurement
@@ -65,12 +67,20 @@ class QuiltScreenMixin:
         ttk.Label(self.quilt_page, text="Blocks in active quilt (select a row to edit or remove)").pack(anchor="w")
         block_list = ttk.Frame(self.quilt_page)
         block_list.pack(fill="x", padx=8)
-        self.quilt_blocks = ttk.Treeview(block_list, columns=("BlockName", "ID", "Scale", "Quantity"),
+        self.quilt_blocks = ttk.Treeview(block_list,
+                                         columns=("ID", "BlockName", "Quantity", "PartColor", "InventoryColor", "Scale"),
                                          show="headings", selectmode="browse", height=4)
-        for column, title, width in (("BlockName", "Block", 250), ("ID", "ID", 70),
-                                     ("Scale", "Scale (%)", 100), ("Quantity", "Quantity", 100)):
-            self.quilt_blocks.heading(column, text=title)
-            self.quilt_blocks.column(column, width=width, stretch=column == "BlockName")
+        id_width = max(tkfont.nametofont("TkDefaultFont").measure("00000"),
+                       tkfont.nametofont("TkHeadingFont").measure("ID")) + 12
+        scale_width = max(tkfont.nametofont("TkDefaultFont").measure("10000.00"),
+                          tkfont.nametofont("TkHeadingFont").measure("Scale (%)")) + 12
+        for column, title, width, anchor in (
+                ("ID", "ID", id_width, "e"), ("BlockName", "Block", 250, "w"),
+                ("Quantity", "Quantity", 85, "e"), ("PartColor", "Part color", 150, "w"),
+                ("InventoryColor", "Inventory color", 150, "w"), ("Scale", "Scale (%)", scale_width, "e")):
+            self.quilt_blocks.heading(column, text=title, anchor=anchor)
+            self.quilt_blocks.column(column, width=width, minwidth=width, anchor=anchor,
+                                     stretch=column in ("BlockName", "PartColor", "InventoryColor"))
         self.quilt_blocks.pack(side="left", fill="x", expand=True)
         scrollbar = ttk.Scrollbar(block_list, orient="vertical", command=self.quilt_blocks.yview)
         scrollbar.pack(side="right", fill="y")
@@ -178,12 +188,19 @@ class QuiltScreenMixin:
         self.quilt_choice.set(self.last_quilt_choice)
         self.quilt_status.configure(text=f"Revision {row['Revision']}")
         uses = self.db.quilt_uses(quilt_id)
+        mappings = self.db.quilt_mappings(quilt_id)
+        parts_by_block = {use["ID"]: self.db.block_parts(use["ID"]) for use in uses}
         self.quilt_blocks.delete(*self.quilt_blocks.get_children())
         for use in uses:
-            self.quilt_blocks.insert("", "end", iid=str(use["ID"]),
-                                     values=(use["BlockName"], use["ID"], use["Scale"], use["Quantity"]))
-        mappings = self.db.quilt_mappings(quilt_id)
-        parts = [part for use in uses for part in self.db.block_parts(use["ID"])]
+            part_colors = sorted({part["PartColor"] for part in parts_by_block[use["ID"]]}, key=str.casefold)
+            for part_color in part_colors or ("",):
+                inventory_colors = [mapping["InventoryColor"] for mapping in mappings
+                                    if mapping["PartColor"].casefold() == part_color.casefold()]
+                for inventory_color in inventory_colors or ("",):
+                    self.quilt_blocks.insert("", "end", values=(
+                        use["ID"], use["BlockName"], use["Quantity"], part_color, inventory_color,
+                        f'{Decimal(use["Scale"]):.2f}'))
+        parts = [part for block_parts in parts_by_block.values() for part in block_parts]
         colors = tuple(sorted({part["PartColor"] for part in parts}))
         self.refresh_quilt_colors()
         assigned = self.db.quilt_part_fabrics(quilt_id)
@@ -221,11 +238,11 @@ class QuiltScreenMixin:
         selected = self.quilt_blocks.selection()
         if not selected:
             return
-        block_id = int(selected[0])
+        block_id = int(self.quilt_blocks.set(selected[0], "ID"))
         label = next((name for name, value in self.approved_blocks.items() if value == block_id), None)
         if label:
             values = self.quilt_form.values()
-            quantity = str(self.quilt_blocks.item(selected[0], "values")[3])
+            quantity = self.quilt_blocks.set(selected[0], "Quantity")
             if (any(values[name] != self.quilt_initial[name] for name in ("ApprovedBlock", "Quantity"))
                     and (values["ApprovedBlock"], values["Quantity"]) != (label, quantity)
                     and not messagebox.askyesno(

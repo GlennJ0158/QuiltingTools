@@ -160,26 +160,76 @@ class ScreenTests(unittest.TestCase):
         form.variables["Quantity"].set("3")
         self.click(self.app.quilt_page, "Add / Update Block")
         tree = self.app.quilt_blocks
-        self.assertEqual(tree.item(str(block_id), "values")[3], "3")
-        tree.selection_set(str(block_id))
+        item = tree.get_children()[0]
+        self.assertEqual(tree.set(item, "Quantity"), "3")
+        tree.selection_set(item)
         tree.event_generate("<<TreeviewSelect>>")
         self.root.update()
         form.variables["Quantity"].set("5")
         self.click(self.app.quilt_page, "Add / Update Block")
-        self.assertEqual(tree.item(str(block_id), "values")[3], "5")
+        item = tree.get_children()[0]
+        self.assertEqual(tree.set(item, "Quantity"), "5")
         self.assertEqual(self.db.quilt_uses(self.app.quilt_id)[0]["Quantity"], 5)
         form.variables["Quantity"].set("7")
         self.confirm.return_value = False
-        tree.selection_set(str(block_id))
+        tree.selection_set(item)
         tree.event_generate("<<TreeviewSelect>>")
         self.root.update()
         self.assertEqual(form.variables["Quantity"].get(), "7")
         self.confirm.return_value = True
-        tree.selection_set(str(block_id))
+        tree.selection_set(item)
         tree.event_generate("<<TreeviewSelect>>")
         self.root.update()
         self.assertEqual(form.variables["Quantity"].get(), "5")
         self.assertEqual(self.app.quilt_initial["Quantity"], "5")
+        self.errors.assert_not_called()
+
+    def test_quilt_list_shows_each_mapping_and_unmapped_part(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block(Scale="1000.126"))
+        self.db.save_block_part(block_id, 1, part(PartColor="Red", NumberInBlock="1"))
+        self.db.save_block_part(block_id, 2, part(PartColor="Blue", NumberInBlock="1"))
+        placements = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 3, placements[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 4)
+        quilt = self.db.add_quilt("Colors")
+        self.db.set_quilt_use(quilt, 1, block_id, 3)
+        self.db.add_dropdown_item("Color", "Scarlet")
+        self.db.add_dropdown_item("Color", "Rose")
+        self.db.add_quilt_mapping(quilt, 2, "Red", "Scarlet")
+        self.db.add_quilt_mapping(quilt, 3, "Red", "Rose")
+        other_id = self.db.add_block(block(BlockName="Other"))
+        self.db.save_block_part(other_id, 1, part(PartColor="Blue"))
+        placements = self.db.block_placements(other_id)
+        self.db.save_block_placement(other_id, 2, placements[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(other_id, 3)
+        self.db.set_quilt_use(quilt, 4, other_id, 1)
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        self.root.update()
+        tree = self.app.quilt_blocks
+        self.assertEqual(tree["columns"], ("ID", "BlockName", "Quantity", "PartColor", "InventoryColor", "Scale"))
+        for column, anchor in (("ID", "e"), ("BlockName", "w"), ("Quantity", "e"),
+                               ("PartColor", "w"), ("InventoryColor", "w"), ("Scale", "e")):
+            self.assertEqual(str(tree.column(column, "anchor")), anchor)
+        self.assertEqual(tree.column("ID", "width"), max(
+            tkfont.nametofont("TkDefaultFont").measure("00000"),
+            tkfont.nametofont("TkHeadingFont").measure("ID")) + 12)
+        rows = [tree.item(item, "values") for item in tree.get_children()]
+        self.assertEqual(rows, [
+            (str(other_id), "Other", "1", "Blue", "", "100.00"),
+            (str(block_id), "Test", "3", "Blue", "", "1000.13"),
+            (str(block_id), "Test", "3", "Red", "Rose", "1000.13"),
+            (str(block_id), "Test", "3", "Red", "Scarlet", "1000.13"),
+        ])
+        tree.selection_set(tree.get_children()[-1])
+        tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        self.assertEqual(self.app.chosen_quilt_block(), block_id)
+        self.assertEqual(self.app.quilt_form.variables["Quantity"].get(), "3")
+        self.assertEqual(self.db.get_block(block_id)["Scale"], "1000.126")
         self.errors.assert_not_called()
 
     def test_quilt_color_add_item_shares_lists_and_cancel_restores_selection(self):
