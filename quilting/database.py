@@ -468,6 +468,7 @@ class Database:
                 self._migrate_sketch_save_help()
                 self._seed_help()
                 self._update_quilt_layout_tray_help()
+                self._update_quilt_rotation_help()
                 self._update_quilt_plan_management_help()
                 self._update_interactive_quilt_help()
                 self._update_quilt_color_help()
@@ -1359,6 +1360,13 @@ class Database:
                 "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=? "
                 "AND HoverText=? AND FullText=?",
                 (*defaults[screen, field], screen, field, *old_pair))
+
+    def _update_quilt_rotation_help(self):
+        screen, field = "Edit Quilt Layout", "Rotation"
+        self.connection.execute(
+            "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=? "
+            "AND HoverText=? AND FullText=?",
+            (*default_help()[screen, field], screen, field, "Choose a block rotation.", "Choose 0 or 90 degrees."))
 
     def _update_quilt_plan_management_help(self):
         previous = {
@@ -2889,7 +2897,7 @@ class Database:
                 for item in placements:
                     block_id, rotation = item["block_id"], item["rotation"]
                     in_tray = item.get("in_tray", False)
-                    if type(block_id) is not int or type(rotation) is not int or rotation not in (0, 90):
+                    if type(block_id) is not int or type(rotation) is not int or rotation not in range(0, 360, 45):
                         raise ValueError("Invalid block or rotation")
                     if type(in_tray) is not bool:
                         raise ValueError("Invalid tray status")

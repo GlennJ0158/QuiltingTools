@@ -652,6 +652,105 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(self.db.get_quilt_layout(layout)["LayoutData"]["placements"][0]["x"], "100000")
         self.errors.assert_not_called()
 
+    def test_quilt_layout_rotates_tray_block_and_reopens_it(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        positions = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 2, positions[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        quilt = self.db.add_quilt("Rotation")
+        self.db.set_quilt_use(quilt, 1, block_id, 1)
+        layout = self.db.create_quilt_layout_draft(quilt, 2, 30_000_000, 30_000_000)
+        self.root.deiconify()
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        self.app.edit_quilt_layout(layout, lambda: None)
+        self.root.update()
+        editor = self.app.dialogs[-1]
+        tree = next(w for w in descendants(editor) if isinstance(w, ttk.Treeview))
+        tree.selection_set("0")
+        tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        form = next(w for w in descendants(editor) if isinstance(w, Form))
+        self.assertEqual(form.widgets["Rotation"].cget("values"), tuple(str(i) for i in range(0, 360, 45)))
+        form.variables["Rotation"].set("45")
+        self.click(editor, "Apply Position")
+        self.assertEqual(tree.set("0", "X"), "Tray")
+        tray = next(w for w in descendants(editor) if isinstance(w, tk.Canvas)
+                    and w.cget("background") == "#f4f4f4")
+        outlines = [item for item in tray.find_withtag("layout-block-0")
+                    if tray.type(item) == "polygon" and tray.itemcget(item, "outline")]
+        coords = tray.coords(outlines[-1])
+        self.assertNotEqual(coords[1], coords[3])
+        canvas = next(w for w in descendants(editor) if isinstance(w, tk.Canvas)
+                      and w.cget("background") == "white")
+        factor = min((max(canvas.winfo_width(), 500) - 30) / 30_000_000,
+                     (max(canvas.winfo_height(), 300) - 55) / 30_000_000)
+        rootx = canvas.winfo_rootx() + round(15 + 15_000_000 * factor)
+        rooty = canvas.winfo_rooty() + round(40 + 15_000_000 * factor)
+        tray.event_generate("<ButtonPress-1>", x=36, y=30)
+        tray.event_generate("<B1-Motion>", x=36, y=30, rootx=rootx, rooty=rooty)
+        tray.event_generate("<ButtonRelease-1>", x=36, y=30, rootx=rootx, rooty=rooty)
+        self.root.update()
+        self.assertTrue(canvas.find_withtag("layout-block-0"))
+        self.assertFalse(tray.find_withtag("layout-block-0"))
+        self.click(editor, "Save Draft")
+        self.assertEqual(self.db.get_quilt_layout(layout)["LayoutData"]["placements"][0]["rotation"], 45)
+        self.app.edit_quilt_layout(layout, lambda: None)
+        self.root.update()
+        editor = self.app.dialogs[-1]
+        tree = next(w for w in descendants(editor) if isinstance(w, ttk.Treeview))
+        tree.selection_set("0")
+        tree.event_generate("<<TreeviewSelect>>")
+        self.root.update()
+        form = next(w for w in descendants(editor) if isinstance(w, Form))
+        self.assertEqual(form.variables["Rotation"].get(), "45")
+        self.errors.assert_not_called()
+
+    def test_quilt_layout_draws_rotated_block_contents(self):
+        from quilting.blocks import part_display_color
+        from quilting.quilt_layout_ui import draw_quilt_layout
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part(PartColor="Red", NumberInBlock="1"))
+        self.db.save_block_part(block_id, 2, part(PartColor="Blue", NumberInBlock="1"))
+        position = self.db.block_placements(block_id)[1]
+        self.db.save_block_placement(block_id, 3, position["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 4)
+        quilt = self.db.add_quilt("Colors rotated")
+        self.db.set_quilt_use(quilt, 1, block_id, 1)
+        layout = self.db.create_quilt_layout_draft(quilt, 2, 30_000_000, 30_000_000)
+        data = self.db.get_quilt_layout(layout)["LayoutData"]
+        item = data["placements"][0]
+        item.update(x="5000000", y="5000000", in_tray=False)
+        canvas = tk.Canvas(self.root, width=500, height=500)
+        for angle, expected in ((0, (-1, 0)), (45, (-1, -1)), (90, (0, -1)),
+                                (135, (1, -1)), (180, (1, 0)), (225, (1, 1)),
+                                (270, (0, 1)), (315, (-1, 1))):
+            with self.subTest(angle=angle):
+                item["rotation"] = angle
+                draw_quilt_layout(canvas, layout, data)
+                centers = {}
+                for polygon in canvas.find_withtag("layout-block-0"):
+                    if canvas.type(polygon) != "polygon":
+                        continue
+                    fill = canvas.itemcget(polygon, "fill")
+                    if fill not in (part_display_color("Red"), part_display_color("Blue")):
+                        continue
+                    coords = canvas.coords(polygon)
+                    centers[fill] = (sum(coords[::2]) / (len(coords) // 2),
+                                     sum(coords[1::2]) / (len(coords) // 2))
+                red, blue = centers[part_display_color("Red")], centers[part_display_color("Blue")]
+                for actual, direction in zip((red[0] - blue[0], red[1] - blue[1]), expected):
+                    if direction:
+                        self.assertGreater(actual * direction, 1)
+                    else:
+                        self.assertAlmostEqual(actual, 0, places=5)
+
     def test_form_round_trip_assigns_every_field_and_preserves_exact_lengths(self):
         values = fabric(
             FabricName="Green cotton", Color="Sage", FabricPattern="Vines", UsableWidth="40 1/64",

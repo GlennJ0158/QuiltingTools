@@ -124,6 +124,24 @@ class QuiltPlanningTests(unittest.TestCase):
         self.db = Database(path)
         self.assertTrue(all(item["in_tray"] for item in self.db.get_quilt_layout(layout_id)["LayoutData"]["placements"]))
 
+    def test_layout_rotations_persist_and_invalid_angles_are_rejected(self):
+        layout = self.db.create_quilt_layout_draft(self.quilt_id, 2, 30_000_000, 30_000_000)
+        placements = self.db.get_quilt_layout(layout)["LayoutData"]["placements"]
+        revision = 1
+        for angle in range(0, 360, 45):
+            placements[0]["rotation"] = angle
+            self.db.save_quilt_layout(layout, revision, placements)
+            revision += 1
+            self.assertEqual(self.db.get_quilt_layout(layout)["LayoutData"]["placements"][0]["rotation"], angle)
+        for angle in (30, -45, 360, "45"):
+            placements[0]["rotation"] = angle
+            with self.subTest(angle=angle), self.assertRaises(FieldError):
+                self.db.save_quilt_layout(layout, revision, placements)
+        path = self.db.path
+        self.db.close()
+        self.db = Database(path)
+        self.assertEqual(self.db.get_quilt_layout(layout)["LayoutData"]["placements"][0]["rotation"], 315)
+
     def test_delete_layout_is_scoped_revision_checked_and_persistent(self):
         layout = self.db.create_quilt_layout_draft(self.quilt_id, 2, 20_000_000, 10_000_000)
         other_layout = self.db.create_quilt_layout_draft(self.quilt_id, 2, 20_000_000, 10_000_000)
@@ -151,6 +169,9 @@ class QuiltPlanningTests(unittest.TestCase):
         path = self.db.path
         with self.db.connection:
             self.db.connection.execute(
+                "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName='Edit Quilt Layout' AND FieldName='Rotation'",
+                ("Choose a block rotation.", "Choose 0 or 90 degrees."))
+            self.db.connection.execute(
                 "UPDATE HelpText SET HoverText=?, FullText=? WHERE TableName=? AND FieldName=?",
                 ("Edit one saved block layout.",
                  "Select a block, enter its position and rotation, and apply it. "
@@ -162,6 +183,7 @@ class QuiltPlanningTests(unittest.TestCase):
         self.db.close()
         self.db = Database(path)
         self.assertIn("tray", self.db.help_pair("Edit Quilt Layout", "ScreenHelp")[1])
+        self.assertIn("45-degree", self.db.help_pair("Edit Quilt Layout", "Rotation")[1])
         self.assertEqual(self.db.help_pair("Edit Quilt Layout", "QuiltLayoutBlocks")[1], "My custom help")
 
     def test_bulk_plan_deletion_is_atomic_and_scoped(self):

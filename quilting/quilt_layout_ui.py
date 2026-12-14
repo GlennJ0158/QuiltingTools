@@ -8,7 +8,9 @@ from tkinter import font as tkfont
 
 from .blocks import part_display_color, placed_shape
 from .model import Field, FieldError, UNITS_PER_INCH, display_measurement, measurement
-from .quilt_layout import block_sizes, layout_issues, snap_block
+from .quilt_layout import block_sizes, layout_issues, rotate_point, rotated_size, snap_block
+
+ROTATIONS = tuple(range(0, 360, 45))
 
 
 def position_text(value):
@@ -48,8 +50,7 @@ def draw_quilt_layout(canvas, layout_id, data, selected=None):
         if item.get("in_tray", False):
             continue
         w, h = sizes[item["block_id"]]
-        if item["rotation"] == 90:
-            w, h = h, w
+        w, h = rotated_size(w, h, item["rotation"])
         x, y = Fraction(item["x"]), Fraction(item["y"])
         rectangles.append((index, x, y, w, h))
     left = min([Fraction(0), *(x for _, x, _, _, _ in rectangles)])
@@ -73,21 +74,26 @@ def draw_quilt_layout(canvas, layout_id, data, selected=None):
         block = use["block"]
         parts = {part["ID"]: part for part in use["parts"]}
         scale = float(Fraction(block["Scale"]) / 100)
-        original_height = float(sizes[item["block_id"]][1] / UNITS_PER_INCH)
+        original_width, original_height = (float(value / UNITS_PER_INCH)
+                                           for value in sizes[item["block_id"]])
         for placement in sorted(use["placements"], key=lambda p: bool(parts[p["BlockPartID"]]["Applique"])):
             part = parts[placement["BlockPartID"]]
             geometry = placed_shape(part, placement, scale)
             coords = []
             for px, py in geometry.exterior.coords:
-                if item["rotation"] == 90:
-                    px, py = original_height - py, px
+                px, py = rotate_point(px, py, original_width, original_height, item["rotation"])
                 coords.extend(point(x + Fraction(str(px)) * UNITS_PER_INCH,
                                     y + Fraction(str(py)) * UNITS_PER_INCH))
             canvas.create_polygon(*coords, fill=part_display_color(part["PartColor"]), outline="", tags=tags)
         bx1, by1 = point(x, y)
         bx2, by2 = point(x + w, y + h)
-        canvas.create_rectangle(bx1, by1, bx2, by2, outline="#a00000" if index == selected else "black",
-                                width=3 if index == selected else 1, tags=tags)
+        outline = []
+        for px, py in ((0, 0), (original_width, 0), (original_width, original_height), (0, original_height)):
+            px, py = rotate_point(px, py, original_width, original_height, item["rotation"])
+            outline.extend(point(x + Fraction(str(px)) * UNITS_PER_INCH,
+                                 y + Fraction(str(py)) * UNITS_PER_INCH))
+        canvas.create_polygon(*outline, fill="", outline="#a00000" if index == selected else "black",
+                              width=3 if index == selected else 1, tags=tags)
         label = canvas.create_text((bx1 + bx2) / 2, (by1 + by2) / 2,
                                    text=f'{block["BlockName"]}\n{index + 1}', fill="black", tags=tags)
         bounds = canvas.bbox(label)
@@ -320,7 +326,7 @@ class QuiltLayoutMixin:
         tree.pack(side="left", fill="x", expand=True)
         self.attach_help(tree, "QuiltLayoutBlocks")
         form = Form(side, (Field("PositionX"), Field("PositionY"),
-                           Field("Rotation", "choice", choices=("0", "90"), default="0")), columns=1)
+                           Field("Rotation", "choice", choices=tuple(map(str, ROTATIONS)), default="0")), columns=1)
         form.pack(fill="x")
         status = ttk.Label(side, wraplength=320)
         status.pack(fill="x")
@@ -337,29 +343,31 @@ class QuiltLayoutMixin:
             for number, (index, item) in enumerate(tray_items):
                 use = uses[item["block_id"]]
                 block = use["block"]
-                width, height = sizes[item["block_id"]]
-                if item["rotation"] == 90:
-                    width, height = height, width
+                width, height = rotated_size(*sizes[item["block_id"]], item["rotation"])
                 factor = min(58 / float(width), 46 / float(height))
                 left, top = 7 + (number % 2) * 70, 8 + (number // 2) * 74
                 tag = (f"layout-block-{index}",)
                 parts = {part["ID"]: part for part in use["parts"]}
                 scale = float(Fraction(block["Scale"]) / 100)
-                original_height = float(sizes[item["block_id"]][1] / UNITS_PER_INCH)
+                original_width, original_height = (float(value / UNITS_PER_INCH)
+                                                   for value in sizes[item["block_id"]])
                 for placement in sorted(use["placements"],
                                         key=lambda p: bool(parts[p["BlockPartID"]]["Applique"])):
                     part = parts[placement["BlockPartID"]]
                     geometry = placed_shape(part, placement, scale)
                     coords = []
                     for x, y in geometry.exterior.coords:
-                        if item["rotation"] == 90:
-                            x, y = original_height - y, x
+                        x, y = rotate_point(x, y, original_width, original_height, item["rotation"])
                         coords.extend((left + x * UNITS_PER_INCH * factor,
                                        top + y * UNITS_PER_INCH * factor))
                     tray.create_polygon(*coords, fill=part_display_color(part["PartColor"]), outline="", tags=tag)
-                tray.create_rectangle(left, top, left + float(width) * factor, top + float(height) * factor,
-                                      outline="#a00000" if index == selected[0] else "black",
-                                      width=2 if index == selected[0] else 1, tags=tag)
+                outline = []
+                for x, y in ((0, 0), (original_width, 0),
+                             (original_width, original_height), (0, original_height)):
+                    x, y = rotate_point(x, y, original_width, original_height, item["rotation"])
+                    outline.extend((left + x * UNITS_PER_INCH * factor, top + y * UNITS_PER_INCH * factor))
+                tray.create_polygon(*outline, fill="", outline="#a00000" if index == selected[0] else "black",
+                                    width=2 if index == selected[0] else 1, tags=tag)
                 tray.create_text(left + 29, top + 50, anchor="n", text=str(index + 1), tags=tag)
             tray.configure(scrollregion=(0, 0, 140, max(1, ((len(tray_items) + 1) // 2) * 74 + 8)))
 
@@ -399,12 +407,15 @@ class QuiltLayoutMixin:
             if selected[0] is None:
                 raise FieldError("OneRecord", "QuiltLayoutBlocks")
             values = form.values()
-            if values["Rotation"] not in ("0", "90"):
+            if values["Rotation"] not in tuple(map(str, ROTATIONS)):
                 raise FieldError("Choice", "Rotation")
             item = data["placements"][selected[0]]
-            item.update(x=parse_position(values["PositionX"], "PositionX"),
-                        y=parse_position(values["PositionY"], "PositionY"),
-                        rotation=int(values["Rotation"]), in_tray=False)
+            x = parse_position(values["PositionX"], "PositionX")
+            y = parse_position(values["PositionY"], "PositionY")
+            rotation = int(values["Rotation"])
+            keep_in_tray = (item.get("in_tray", False) and rotation != item["rotation"]
+                            and Fraction(x) == Fraction(item["x"]) and Fraction(y) == Fraction(item["y"]))
+            item.update(x=x, y=y, rotation=rotation, in_tray=keep_in_tray)
             initial[0] = form.values()
             refresh()
             tree.selection_set(str(selected[0]))
@@ -459,9 +470,7 @@ class QuiltLayoutMixin:
                 offset_x = pointer_x - Fraction(item["x"])
                 offset_y = pointer_y - Fraction(item["y"])
             else:
-                width, height = block_sizes(data["uses"])[item["block_id"]]
-                if item["rotation"] == 90:
-                    width, height = height, width
+                width, height = rotated_size(*block_sizes(data["uses"])[item["block_id"]], item["rotation"])
                 offset_x, offset_y = width / 2, height / 2
             drag[0] = (index, offset_x, offset_y, event.x_root, event.y_root)
 
@@ -477,12 +486,14 @@ class QuiltLayoutMixin:
             index, offset_x, offset_y, _, _ = drag[0]
             item = data["placements"][index]
             width, height = block_sizes(data["uses"])[item["block_id"]]
-            if item["rotation"] == 90:
-                width, height = height, width
             factor = transform[0][2]
             x, y = px - float(offset_x) * factor, py - float(offset_y) * factor
-            canvas.create_rectangle(x, y, x + float(width) * factor, y + float(height) * factor,
-                                    outline="#a00000", dash=(4, 3), width=2, tags=("drag-preview",))
+            outline = []
+            for dx, dy in ((0, 0), (width, 0), (width, height), (0, height)):
+                dx, dy = rotate_point(dx, dy, width, height, item["rotation"])
+                outline.extend((x + float(dx) * factor, y + float(dy) * factor))
+            canvas.create_polygon(*outline, fill="", outline="#a00000", dash=(4, 3),
+                                  width=2, tags=("drag-preview",))
 
         def finish_drag(event):
             canvas.delete("drag-preview")

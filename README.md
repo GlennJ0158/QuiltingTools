@@ -657,8 +657,10 @@ saved block count. Drag an unplaced block from the editor's tray or
 rearrange a placed block on the quilt; nearby seams and quilt edges snap
 together. Drops outside the quilt or overlapping other blocks are rejected.
 Select a block and choose **Return to Tray** to remove it from the quilt.
-Alternatively enter X and Y in inches (decimal or fraction), choose 0 or 90
-degrees, and **Apply Position**.
+Alternatively enter X and Y in inches (decimal or fraction), choose a rotation
+from 0 to 315 degrees in 45-degree increments, and **Apply Position**. X and Y
+refer to the upper-left of the rotated block's bounding box. Applying only a
+rotation to an unplaced block keeps it in the tray.
 **Save Draft** saves the edits even if the status reports gaps, overlaps or
 blocks outside the target. Plans retain their block and quilt-revision snapshots;
 the list marks older revisions after the quilt changes. Neither layout generation

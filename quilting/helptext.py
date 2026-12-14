@@ -1175,7 +1175,9 @@ def default_help():
                         "Enter a decimal or fraction from the target's left or top edge. "
                         "Negative and outside positions are allowed in drafts.")
             elif screen == "Edit Quilt Layout" and field.name == "Rotation":
-                pair = ("Choose a block rotation.", "Choose 0 or 90 degrees.")
+                pair = ("Choose a block rotation.",
+                        "Choose 0 through 315 degrees in 45-degree increments. X and Y identify the "
+                        "upper-left corner of the rotated block's bounding box.")
             elif (screen, field.name) == ("Quilt", "PartColor"):
                 pair = ("Choose a part color used in this quilt.",
                         "Colors come from the Block Parts dropdown. Map colors used by the quilt "
