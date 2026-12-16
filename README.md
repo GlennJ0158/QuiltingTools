@@ -125,7 +125,9 @@ lookup. Startup inserts missing help objects without overwriting user text.
 If help is missing, its tooltip or F1 window shows a warning; the action remains
 available. Hover Text is always plain text. Pasting formatted Full Text from
 Word on Windows turns **Rich Text** on and preserves supported bold, italic,
-underline, headings, lists and safe links. Pasted paragraphs reflow with the window;
+underline, headings, lists, safe links and explicit paragraph line spacing from
+100% to 400%.
+Pasted paragraphs reflow with the window;
 intentional line breaks and blank paragraphs are retained. Help saved with unwanted
 line breaks from an earlier paste should be pasted again. Turning **Rich Text** off and saving
 stores the visible text without formatting. If formatted clipboard data is not

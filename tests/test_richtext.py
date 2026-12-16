@@ -71,6 +71,20 @@ class RichTextTests(unittest.TestCase):
             "  First  line \n\n\nLast",
         )
 
+    def test_word_percentage_line_spacing_is_paragraph_scoped(self):
+        source = (
+            '<p class="MsoNormal" style="line-height:200%">'
+            '<span style="font-size:14pt;line-height:200%">First.</span></p>'
+            '<p style="line-height:150%"><b>Second.</b></p><p>Third.</p>'
+        )
+        runs = html_runs(source, collapse_whitespace=True)
+        self.assertIn(("First.", frozenset(("lineheight200", "heading3")), ""), runs)
+        self.assertTrue(any("Second." in text and "lineheight150" in styles
+                            for text, styles, _ in runs))
+        self.assertTrue(any("Third." in text and not any(style.startswith("lineheight")
+                                                       for style in styles)
+                            for text, styles, _ in runs))
+
     def test_clipboard_blank_lines_are_restored_without_losing_formatting(self):
         runs = html_runs("<p><b>First</b></p><p><i>Second</i></p>", collapse_whitespace=True)
         restored, matched = _restore_blank_lines(runs, "First\r\n\r\nSecond")

@@ -85,6 +85,11 @@ class _HelpHTMLParser(HTMLParser):
         elif "msosubtitle" in classes:
             styles.add("heading2")
         style = attrs.get("style", "").lower()
+        line_height = re.search(r"(?:^|;)\s*line-height\s*:\s*(\d+(?:\.\d+)?)\s*%", style)
+        if tag in _BLOCK_TAGS and line_height:
+            percentage = float(line_height.group(1))
+            if 100 < percentage <= 400:
+                styles.add(f"lineheight{round(percentage)}")
         if re.search(r"font-weight\s*:\s*(?:bold|[6-9]00)", style):
             styles.add("bold")
         if re.search(r"font-style\s*:\s*italic", style):
@@ -126,6 +131,8 @@ class _HelpHTMLParser(HTMLParser):
                             self.text_length, self.non_break_length))
         if tag in _HIDDEN_TAGS:
             self.hidden_depth += 1
+        if tag in _BLOCK_TAGS and re.search(r"(?:^|;)\s*line-height\s*:", attrs.get("style", ""), re.I):
+            self.styles = {style for style in self.styles if not style.startswith("lineheight")}
         self.styles.update(self._inline_styles(tag, tuple(attrs.items())))
         if tag == "a":
             self.href = _safe_href(attrs.get("href", ""))
@@ -299,6 +306,18 @@ def _insert_runs(widget, runs, index="insert"):
             tag = _font_tag(widget, styles)
             if tag:
                 widget.tag_add(tag, start, end)
+            line_height = next((style for style in styles if re.fullmatch(r"lineheight\d+", style)), "")
+            if line_height:
+                percentage = int(line_height.removeprefix("lineheight"))
+                heading = next((name for name in ("heading1", "heading2", "heading3")
+                                if name in styles), "body")
+                spacing_tag = f"rich_lineheight_{percentage}_{heading}"
+                if spacing_tag not in widget.tag_names():
+                    base_font = (font.nametofont(widget.tag_cget(tag, "font"), root=widget)
+                                 if tag else font.nametofont("TkTextFont", root=widget))
+                    spacing = round(base_font.metrics("linespace") * (percentage - 100) / 100)
+                    widget.tag_configure(spacing_tag, spacing2=spacing, spacing3=spacing)
+                widget.tag_add(spacing_tag, start, end)
             if "underline" in styles:
                 widget.tag_configure("rich_underline", underline=True)
                 widget.tag_add("rich_underline", start, end)
@@ -495,5 +514,12 @@ def rich_html(widget):
         heading = next((level for level in ("heading1", "heading2", "heading3")
                         if f"rich_{level}" in widget.tag_names(f"{line_number}.0")), "")
         tag = {"heading1": "h1", "heading2": "h2", "heading3": "h3"}.get(heading, "p")
-        paragraphs.append(f"<{tag}>{''.join(rendered)}</{tag}>")
+        line_start, line_end = f"{line_number}.0", f"{line_number}.end + 1 chars"
+        spacing = next((re.fullmatch(r"rich_lineheight_(\d+)_(?:body|heading[123])", name)
+                        for name in widget.tag_names()
+                        if name.startswith("rich_lineheight_")
+                        and (name in widget.tag_names(line_start)
+                             or widget.tag_nextrange(name, line_start, line_end))), None)
+        attribute = f' style="line-height:{spacing.group(1)}%"' if spacing else ""
+        paragraphs.append(f"<{tag}{attribute}>{''.join(rendered)}</{tag}>")
     return "".join(paragraphs)

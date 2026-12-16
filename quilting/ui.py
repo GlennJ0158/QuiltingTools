@@ -2751,6 +2751,8 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         rich_check = ttk.Checkbutton(window, text="Rich Text", variable=rich_enabled)
         self.attach_help(rich_check, "RichText")
         full_label = ttk.Label(window, text="Full Text", padding=(12, 0))
+        actions = ttk.Frame(window, padding=8)
+        actions.pack(side="bottom", fill="x")
         full_content = ttk.Frame(window)
         full_content.pack(fill="both", expand=True)
         text = tk.Text(window, wrap="word", padx=12, pady=12)
@@ -2761,8 +2763,6 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         set_content(text, full, rich_enabled.get())
         text.configure(state="disabled")
         self.attach_help(text, "HelpContent")
-        actions = ttk.Frame(window, padding=8)
-        actions.pack(fill="x")
         editing = False
         initial_full = full
 

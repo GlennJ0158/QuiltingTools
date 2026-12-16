@@ -2441,6 +2441,62 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(text.get("1.0", "end-1c"), "First")
         self.assertTrue(any(tag.startswith("rich_font_bold_") for tag in text.tag_names("1.0")))
 
+    def test_screen_help_edit_buttons_remain_visible_when_window_is_resized(self):
+        self.root.deiconify()
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        for width, height in ((800, 520), (520, 300)):
+            window.geometry(f"{width}x{height}")
+            self.root.update()
+            for label in ("Save", "Cancel", "Close"):
+                button = next(widget for widget in descendants(window)
+                              if isinstance(widget, ttk.Button) and widget.cget("text") == label)
+                self.assertTrue(button.winfo_ismapped(), label)
+                self.assertGreaterEqual(button.winfo_rooty(), window.winfo_rooty(), label)
+                self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),
+                                     window.winfo_rooty() + window.winfo_height(), label)
+
+    def test_word_line_spacing_survives_paste_save_and_reopen(self):
+        self.root.deiconify()
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        text.delete("1.0", "end")
+        first = "First paragraph " + "words " * 25
+        source = (
+            f'<p class="MsoNormal" style="line-height:200%"><span '
+            f'style="font-size:14.0pt;line-height:200%">{first}</span></p>'
+            '<p class="MsoNormal" style="line-height:200%">Second.</p><p>Normal.</p>'
+        )
+        expected = first.strip() + "\nSecond.\nNormal."
+        with patch("quilting.richtext.clipboard_html", return_value=source), \
+                patch.object(text, "clipboard_get", return_value=expected):
+            text.event_generate("<<Paste>>")
+            self.root.update()
+        self.assertEqual(text.get("1.0", "end-1c"), expected)
+        text.insert("1.0", "Edited ")
+        expected = "Edited " + expected
+        self.click(window, "Save")
+        self.assertIn('line-height:200%', self.db.help_record("Fabric", "Button:Add")["FullText"])
+        self.click(window, "Close")
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        window.geometry("600x520")
+        self.root.update()
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        self.assertEqual(text.get("1.0", "end-1c"), expected)
+        spacing_tag = next(tag for tag in text.tag_names("1.0") if tag.startswith("rich_lineheight_200_"))
+        line_height = tkfont.nametofont("TkTextFont", root=text).metrics("linespace")
+        self.assertGreaterEqual(int(text.tag_cget(spacing_tag, "spacing2")), line_height)
+        self.assertGreaterEqual(int(text.tag_cget(spacing_tag, "spacing3")), line_height)
+        next_line = text.index("1.0 + 1 display lines")
+        self.assertTrue(next_line.startswith("1."))
+        self.assertGreaterEqual(text.bbox(next_line)[1] - text.bbox("1.0")[1], line_height * 1.8)
+        self.assertTrue(any(tag.startswith("rich_lineheight_200_") for tag in text.tag_names("2.0")))
+        self.assertFalse(any(tag.startswith("rich_lineheight_") for tag in text.tag_names("3.0")))
+
     def test_screen_help_rich_text_flag_can_be_changed_and_cancelled(self):
         self.app.show_help("Fabric", "Button:Add")
         window = self.app.dialogs[-1]
