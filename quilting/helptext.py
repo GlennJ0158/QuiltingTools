@@ -22,8 +22,9 @@ HELP_FIELDS = (
     Field("FieldName", required=True),
     Field("HoverText", required=True, limit=4000, kind="memo", width=80),
     Field("FullText", required=True, limit=16000, kind="memo", width=80),
+    Field("RichText", "choice", choices=("False", "True"), default="False"),
 )
-HELP_COLUMNS = ("ID", "TableName", "FieldName", "HoverText", "FullText")
+HELP_COLUMNS = ("ID", "TableName", "FieldName", "HoverText", "FullText", "RichText")
 DROPDOWN_COLUMNS = ("ID", "TableName", "FieldName", "ListItem", "Def", "Use", "UserModified")
 HISTORY_COLUMNS = ("ID", "Action", "DateCreated")
 BACK_LAYOUT_COLUMNS = ("ID", "Layout", "Parts", "Seams", "Grain", "Minimum", "FabricArea")
@@ -37,7 +38,8 @@ DROPDOWN_FILTER_FIELDS = (
     Field("Default", "choice", choices=("", "Yes", "No")),
 )
 HELP_FILTER_FIELDS = tuple(
-    Field(name, limit=16000 if name == "FullText" else 4000)
+    Field(name, "choice", choices=("", "False", "True"))
+    if name == "RichText" else Field(name, limit=16000 if name == "FullText" else 4000)
     for name in HELP_COLUMNS[1:]
 )
 HISTORY_FILTER_FIELDS = (
@@ -552,9 +554,12 @@ FIELD_HELP = {
     "HoverText": ("Edit the brief tooltip.", "Required plain text, up to 4,000 characters, displayed "
                   "when the pointer rests on this object. Update saves it; navigation can discard "
                   "unsaved edits after confirmation."),
-    "FullText": ("Edit detailed F1 or screen help.", "Required plain text, up to 16,000 characters. "
-                 "F1 displays this text for the object. Screen Help uses the ScreenHelp record "
-                 "for the current screen. Update saves changes immediately."),
+    "FullText": ("Edit detailed F1 or screen help.", "Required text, up to 16,000 characters. "
+                 "F1 displays this text for the object. Set Rich Text to True to retain supported "
+                 "formatting when pasting. Screen Help uses the ScreenHelp record for the current "
+                 "screen. Update saves changes immediately."),
+    "RichText": ("Choose whether detailed help retains formatting.", "True enables limited rich text "
+                 "when pasting formatted content. False keeps Full Text as plain text."),
     "BackName": ("Name the quilt back.", "Required name, up to 120 characters, retained with its plan."),
     "QuiltWidth": ("Enter the quilt's finished width in inches.", "Use the supported exact inch formats. "
                    "For a quilt back, the planned back adds the same margin on both sides."),

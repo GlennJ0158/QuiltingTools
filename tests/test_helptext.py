@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from quilting.backs import INCH, generate_layouts
 from quilting.database import Database, SCHEMA_VERSION, UpgradeRequired
-from quilting.helptext import HELP_FIELDS, default_help
+from quilting.helptext import HELP_FIELDS, HELP_FILTER_FIELDS, default_help
 from quilting.model import FieldError
 from tests.test_inventory import assert_legacy_rows_preserved, downgrade_color_value_schema, downgrade_dropdown_schema, fabric
 
@@ -134,7 +134,8 @@ class HelpTextTests(unittest.TestCase):
         row = self.db.help_rows()[0]
         values = {field.name: row[field.name] for field in HELP_FIELDS}
         for name, value in (("HoverText", " "), ("FullText", "x" * 16001),
-                            ("TableName", "Other"), ("FieldName", "Other")):
+                            ("TableName", "Other"), ("FieldName", "Other"),
+                            ("RichText", "Sometimes")):
             with self.subTest(field=name), self.assertRaises(FieldError):
                 self.db.save_help(row["ID"], {**values, name: value}, row)
         self.db.save_help(row["ID"], {**values, "FullText": "Changed elsewhere"}, row)
@@ -145,6 +146,29 @@ class HelpTextTests(unittest.TestCase):
         self.assertFalse(self.db.connection.in_transaction)
         with self.assertRaises(FieldError):
             self.db.help_pair("Missing", "Missing")
+
+    def test_rich_text_defaults_filters_saves_and_migrates_existing_help(self):
+        row = self.db.help_rows()[0]
+        self.assertEqual(row["RichText"], "False")
+        values = {field.name: row[field.name] for field in HELP_FIELDS}
+        values.update(FullText="<p><strong>Formatted Help</strong></p>", RichText="True")
+        self.db.save_help(row["ID"], values, row)
+        self.assertEqual(self.db.help_record(row["TableName"], row["FieldName"])["RichText"], 1)
+        filters = {field.name: "" for field in HELP_FILTER_FIELDS}
+        filters["RichText"] = "True"
+        self.assertEqual(
+            [item["ID"] for item in self.db.help_rows(filters)],
+            [row["ID"]],
+        )
+
+        self.db.close()
+        with sqlite3.connect(self.path) as old:
+            old.execute("ALTER TABLE HelpText DROP COLUMN RichText")
+            old.execute("PRAGMA user_version = 24")
+        self.db = Database(self.path, upgrade=True)
+        self.assertEqual(self.db.help_record(row["TableName"], row["FieldName"])["RichText"], 0)
+        self.assertEqual(self.db.help_pair(row["TableName"], row["FieldName"])[1],
+                         "<p><strong>Formatted Help</strong></p>")
 
     def test_new_dialog_help_is_seeded_without_replacing_custom_help(self):
         key = ("Quilt Backs", "Button:Print Plan")
@@ -527,7 +551,8 @@ class HelpTextTests(unittest.TestCase):
         with self.assertRaises(FieldError):
             self.db.set_members(color_set, "DropDown", "FabricPattern")
 
-        help_rows = self.db.help_rows({"TableName": "History", "FieldName": "", "HoverText": "", "FullText": ""})
+        help_rows = self.db.help_rows(
+            {"TableName": "History", "FieldName": "", "HoverText": "", "FullText": "", "RichText": ""})
         self.assertTrue(help_rows)
         help_set = self.db.save_set("History help", [help_rows[0]["ID"]], "HelpText")
         self.assertEqual(self.db.set_members(help_set, "HelpText"), [help_rows[0]["ID"]])

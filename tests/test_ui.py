@@ -1861,9 +1861,25 @@ class ScreenTests(unittest.TestCase):
         self.click(self.app.help_page, "Update")
         self.assertEqual(self.db.help_pair("Fabric", "FabricPattern")[0], "Custom fabric pattern help")
         matches = self.db.help_rows({"TableName": "", "FieldName": "fabric pattern",
-                                    "HoverText": "", "FullText": ""})
+                                    "HoverText": "", "FullText": "", "RichText": ""})
         self.assertTrue(any(row["FieldName"] == "FabricPattern" for row in matches))
         self.errors.assert_not_called()
+
+    def test_pasting_formatted_clipboard_enables_and_saves_rich_help(self):
+        row = next(item for item in self.app.help_rows
+                   if (item["TableName"], item["FieldName"]) == ("Fabric", "FabricName"))
+        self.app.help_list.tree.selection_set(str(row["ID"]))
+        self.root.update()
+        widget = self.app.help_form.widgets["FullText"]
+        with patch("quilting.richtext.clipboard_html", return_value="<p><strong>Pasted</strong></p>"):
+            widget.event_generate("<<Paste>>")
+            self.root.update()
+        self.assertEqual(self.app.help_form.variables["RichText"].get(), "True")
+        self.click(self.app.help_page, "Update")
+        saved = self.db.help_record("Fabric", "FabricName")
+        self.assertEqual(saved["RichText"], 1)
+        self.assertIn("<strong>Pasted</strong>", saved["FullText"])
+        self.assertTrue(any(name.startswith("rich_font_bold_") for name in widget.tag_names("end-2c")))
 
     def test_dropdown_setup_sets_default_without_changing_existing_record(self):
         piece_id = self.add_piece(Color="Blue")
@@ -2274,6 +2290,22 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(text.get("1.0", "end-1c"), "New detailed help")
         window.destroy()
         self.errors.assert_not_called()
+
+    def test_pasting_formatted_clipboard_in_screen_help_saves_rich_text(self):
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        with patch("quilting.richtext.clipboard_html", return_value="<p><strong>Pasted</strong></p>"):
+            text.event_generate("<<Paste>>")
+            self.root.update()
+        self.click(window, "Save")
+        saved = self.db.help_record("Fabric", "Button:Add")
+        self.assertEqual(saved["RichText"], 1)
+        self.assertIn("<strong>Pasted</strong>", saved["FullText"])
+        self.assertIn("Pasted", text.get("1.0", "end-1c"))
+        pasted = text.search("Pasted", "1.0", "end")
+        self.assertTrue(any(name.startswith("rich_font_bold_") for name in text.tag_names(pasted)))
 
     def test_help_editor_cancel_close_validation_and_conflicts(self):
         self.app.show_help("Fabric", "Notes")

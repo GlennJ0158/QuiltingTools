@@ -1,0 +1,333 @@
+"""Limited, safe rich-text support for Help content."""
+
+from html import escape
+from html.parser import HTMLParser
+import re
+import tkinter as tk
+from tkinter import font
+from urllib.parse import urlparse
+import webbrowser
+
+
+_BLOCK_TAGS = frozenset(("blockquote", "div", "h1", "h2", "h3", "h4", "h5", "h6",
+                         "li", "p", "section"))
+_HIDDEN_TAGS = frozenset(("head", "script", "style"))
+_STYLE_TAGS = {
+    "b": "bold",
+    "strong": "bold",
+    "i": "italic",
+    "em": "italic",
+    "u": "underline",
+    "h1": "heading1",
+    "h2": "heading2",
+    "h3": "heading3",
+}
+
+
+def _safe_href(value):
+    value = value.strip()
+    if urlparse(value).scheme.lower() in ("http", "https", "mailto"):
+        return value
+    return ""
+
+
+class _HelpHTMLParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.runs = []
+        self.styles = set()
+        self.href = ""
+        self.frames = []
+        self.hidden_depth = 0
+        self.lists = []
+
+    def _emit(self, text, styles=None, href=None):
+        if not text:
+            return
+        styles = frozenset(self.styles if styles is None else styles)
+        href = self.href if href is None else href
+        if self.runs and self.runs[-1][1:] == (styles, href):
+            previous, old_styles, old_href = self.runs[-1]
+            self.runs[-1] = (previous + text, old_styles, old_href)
+        else:
+            self.runs.append((text, styles, href))
+
+    def _newline(self):
+        if self.runs and not self.runs[-1][0].endswith("\n"):
+            self._emit("\n")
+
+    @staticmethod
+    def _inline_styles(tag, attrs):
+        styles = set()
+        if tag in _STYLE_TAGS:
+            styles.add(_STYLE_TAGS[tag])
+        elif tag in ("h4", "h5", "h6"):
+            styles.add("heading3")
+        attrs = dict(attrs)
+        classes = attrs.get("class", "").lower()
+        heading = re.search(r"\bmsoheading([1-6])\b", classes)
+        if heading:
+            styles.add(f"heading{min(3, int(heading.group(1)))}")
+        elif "msotitle" in classes:
+            styles.add("heading1")
+        elif "msosubtitle" in classes:
+            styles.add("heading2")
+        style = attrs.get("style", "").lower()
+        if re.search(r"font-weight\s*:\s*(?:bold|[6-9]00)", style):
+            styles.add("bold")
+        if re.search(r"font-style\s*:\s*italic", style):
+            styles.add("italic")
+        if re.search(r"text-decoration(?:-line)?\s*:[^;]*underline", style):
+            styles.add("underline")
+        size = re.search(r"font-size\s*:\s*([\d.]+)\s*(pt|px)", style)
+        if size:
+            points = float(size.group(1)) * (0.75 if size.group(2) == "px" else 1)
+            if points >= 20:
+                styles.add("heading1")
+            elif points >= 16:
+                styles.add("heading2")
+            elif points >= 13:
+                styles.add("heading3")
+        return styles
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in _BLOCK_TAGS:
+            self._newline()
+        if tag in ("ul", "ol"):
+            self.lists.append([tag, 0])
+        if tag == "li":
+            self._newline()
+            if self.lists:
+                listing = self.lists[-1]
+                listing[1] += 1
+                marker = "• " if listing[0] == "ul" else f"{listing[1]}. "
+                self._emit("  " * max(0, len(self.lists) - 1) + marker, set(), "")
+        old_styles, old_href = self.styles.copy(), self.href
+        self.frames.append((tag, old_styles, old_href, tag in _HIDDEN_TAGS))
+        if tag in _HIDDEN_TAGS:
+            self.hidden_depth += 1
+        self.styles.update(self._inline_styles(tag, tuple(attrs.items())))
+        if tag == "a":
+            self.href = _safe_href(attrs.get("href", ""))
+
+    def handle_endtag(self, tag):
+        if tag in _BLOCK_TAGS:
+            self._newline()
+        for index in range(len(self.frames) - 1, -1, -1):
+            frame_tag, styles, href, hidden = self.frames[index]
+            if frame_tag == tag:
+                self.frames = self.frames[:index]
+                self.styles, self.href = styles, href
+                self.hidden_depth -= int(hidden)
+                break
+        if tag in ("ul", "ol") and self.lists:
+            self.lists.pop()
+
+    def handle_data(self, data):
+        if not self.hidden_depth:
+            self._emit(data.replace("\r\n", "\n").replace("\r", "\n"))
+
+    def result(self):
+        if self.runs and self.runs[-1][0].endswith("\n"):
+            text, styles, href = self.runs[-1]
+            self.runs[-1] = (text[:-1], styles, href)
+            if not self.runs[-1][0]:
+                self.runs.pop()
+        return self.runs
+
+
+def html_runs(source):
+    parser = _HelpHTMLParser()
+    parser.feed(source)
+    parser.close()
+    return parser.result()
+
+
+def _clipboard_fragment(source):
+    start = re.search(r"(?im)^StartFragment:\s*(\d+)", source)
+    end = re.search(r"(?im)^EndFragment:\s*(\d+)", source)
+    if start and end:
+        encoded = source.encode("utf-8")
+        start_offset, end_offset = int(start.group(1)), int(end.group(1))
+        try:
+            if 0 < start_offset < end_offset <= len(encoded):
+                return encoded[start_offset:end_offset].decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+    marker_start = source.find("<!--StartFragment-->")
+    marker_end = source.find("<!--EndFragment-->")
+    if marker_start >= 0 and marker_end > marker_start:
+        return source[marker_start + len("<!--StartFragment-->"):marker_end]
+    return source
+
+
+def clipboard_html(widget):
+    for data_type in ("text/html", "HTML Format", "public.html"):
+        try:
+            value = widget.clipboard_get(type=data_type)
+        except tk.TclError:
+            continue
+        if value:
+            return _clipboard_fragment(value)
+    return None
+
+
+def _font_tag(widget, styles):
+    weight = "bold" if "bold" in styles else "normal"
+    slant = "italic" if "italic" in styles else "roman"
+    heading = next((styles_name for styles_name in ("heading1", "heading2", "heading3")
+                    if styles_name in styles), "")
+    if weight == "normal" and slant == "roman" and not heading:
+        return None
+    key = "_".join((weight, slant, heading or "body"))
+    name = f"rich_font_{key}"
+    if name not in widget.tag_names():
+        base = font.nametofont("TkTextFont", root=widget)
+        rendered = base.copy()
+        actual = base.actual()
+        size = int(actual["size"])
+        extra = {"heading1": 6, "heading2": 4, "heading3": 2}.get(heading, 0)
+        rendered.configure(
+            weight=weight, slant=slant,
+            size=size + extra if size >= 0 else size - extra,
+        )
+        widget._rich_fonts.append(rendered)
+        widget.tag_configure(name, font=rendered)
+    return name
+
+
+def _insert_runs(widget, runs, index="insert"):
+    if not hasattr(widget, "_rich_links"):
+        widget._rich_links = {}
+        widget._rich_fonts = []
+    cursor = "_rich_cursor"
+    widget.mark_set(cursor, index)
+    try:
+        for text, styles, href in runs:
+            start = widget.index(cursor)
+            widget.insert(cursor, text)
+            end = widget.index(cursor)
+            tag = _font_tag(widget, styles)
+            if tag:
+                widget.tag_add(tag, start, end)
+            if "underline" in styles:
+                widget.tag_configure("rich_underline", underline=True)
+                widget.tag_add("rich_underline", start, end)
+            for heading in ("heading1", "heading2", "heading3"):
+                if heading in styles:
+                    widget.tag_add(f"rich_{heading}", start, end)
+            if href:
+                links = widget._rich_links
+                tag = next((name for name, value in links.items() if value == href), None)
+                if tag is None:
+                    tag = f"rich_link_{len(links)}"
+                    links[tag] = href
+                    widget.tag_configure(tag, foreground="#0563c1", underline=True)
+
+                def open_link(_event, name=tag):
+                    webbrowser.open(widget._rich_links[name])
+                    return "break"
+
+                widget.tag_bind(tag, "<Button-1>", open_link)
+                widget.tag_add(tag, start, end)
+    finally:
+        widget.mark_unset(cursor)
+
+
+def set_content(widget, value, rich_text):
+    state = widget.cget("state")
+    if state == "disabled":
+        widget.configure(state="normal")
+    widget.delete("1.0", "end")
+    widget._rich_links = {}
+    if not hasattr(widget, "_rich_fonts"):
+        widget._rich_fonts = []
+    runs = html_runs(value) if rich_text else [(value, frozenset(), "")]
+    _insert_runs(widget, runs, "1.0")
+    widget.edit_modified(False)
+    if state == "disabled":
+        widget.configure(state="disabled")
+
+
+def paste_html(widget, source):
+    runs = html_runs(source)
+    if not any(text for text, _, _ in runs):
+        return False
+    try:
+        start, end = widget.tag_ranges("sel")
+    except ValueError:
+        start = end = widget.index("insert")
+    widget.delete(start, end)
+    _insert_runs(widget, runs, start)
+    widget.mark_set("insert", f"{start}+{sum(len(text) for text, _, _ in runs)} chars")
+    widget.see("insert")
+    widget.edit_modified(True)
+    return True
+
+
+def bind_rich_paste(widget, on_rich_paste):
+    def paste(_event):
+        source = clipboard_html(widget)
+        if source is not None and paste_html(widget, source):
+            on_rich_paste()
+            return "break"
+        return None
+
+    widget.bind("<<Paste>>", paste, add="+")
+
+
+def rich_html(widget):
+    text = widget.get("1.0", "end-1c")
+    lines = text.split("\n")
+    paragraphs = []
+    links = widget._rich_links
+    for line_number, line in enumerate(lines, start=1):
+        rendered = []
+        offset = 0
+        while offset < len(line):
+            index = f"{line_number}.{offset}"
+            active = set(widget.tag_names(index))
+            names = set()
+            for name in active:
+                if name.startswith("rich_font_"):
+                    names.update(name.removeprefix("rich_font_").split("_"))
+            href = next((links[name] for name in active if name in links), "")
+            style = frozenset(names & {"bold", "italic"})
+            style |= frozenset(
+                name.removeprefix("rich_") for name in active
+                if name in ("rich_underline", "rich_heading1", "rich_heading2", "rich_heading3")
+            )
+            signature = (style, href)
+            end = offset + 1
+            while end < len(line):
+                next_active = set(widget.tag_names(f"{line_number}.{end}"))
+                next_names = set()
+                for name in next_active:
+                    if name.startswith("rich_font_"):
+                        next_names.update(name.removeprefix("rich_font_").split("_"))
+                next_href = next((links[name] for name in next_active if name in links), "")
+                next_style = frozenset(next_names & {"bold", "italic"})
+                next_style |= frozenset(
+                    name.removeprefix("rich_") for name in next_active
+                    if name in ("rich_underline", "rich_heading1", "rich_heading2", "rich_heading3")
+                )
+                if (next_style, next_href) != signature:
+                    break
+                end += 1
+            value = escape(line[offset:end])
+            if "bold" in style:
+                value = f"<strong>{value}</strong>"
+            if "italic" in style:
+                value = f"<em>{value}</em>"
+            if "underline" in style:
+                value = f"<u>{value}</u>"
+            if href:
+                value = f'<a href="{escape(href, quote=True)}">{value}</a>'
+            rendered.append(value)
+            offset = end
+        heading = next((level for level in ("heading1", "heading2", "heading3")
+                        if f"rich_{level}" in widget.tag_names(f"{line_number}.0")), "")
+        tag = {"heading1": "h1", "heading2": "h2", "heading3": "h3"}.get(heading, "p")
+        paragraphs.append(f"<{tag}>{''.join(rendered)}</{tag}>")
+    return "".join(paragraphs)
