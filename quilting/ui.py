@@ -1440,6 +1440,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         bind_rich_paste(
             self.help_form.widgets["FullText"],
             lambda: self.help_form.variables["RichText"].set("True"),
+            lambda: self.help_form.variables["RichText"].get() == "True",
         )
         for name in ("TableName", "FieldName"):
             self.help_form.widgets[name].configure(state="readonly")
@@ -2746,14 +2747,16 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         hover_scroll.pack(side="right", fill="y")
         hover.configure(yscrollcommand=hover_scroll.set)
         self.attach_help(hover, "HoverText")
+        rich_enabled = tk.BooleanVar(window, value=bool(record and record["RichText"]))
+        rich_check = ttk.Checkbutton(window, text="Rich Text", variable=rich_enabled)
+        self.attach_help(rich_check, "RichText")
         full_label = ttk.Label(window, text="Full Text", padding=(12, 0))
         text = tk.Text(window, wrap="word", padx=12, pady=12)
         text.pack(fill="both", expand=True)
         scroll = ttk.Scrollbar(text, orient="vertical", command=text.yview)
         scroll.pack(side="right", fill="y")
         text.configure(yscrollcommand=scroll.set)
-        rich_enabled = bool(record and record["RichText"])
-        set_content(text, full, rich_enabled)
+        set_content(text, full, rich_enabled.get())
         text.configure(state="disabled")
         self.attach_help(text, "HelpContent")
         actions = ttk.Frame(window, padding=8)
@@ -2767,9 +2770,9 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         def dirty():
             if not editing:
                 return False
-            current_full = rich_html(text) if rich_enabled else contents(text)
+            current_full = rich_html(text) if rich_enabled.get() else contents(text)
             return (contents(hover) != record["HoverText"] or current_full != initial_full
-                    or rich_enabled != bool(record["RichText"]))
+                    or rich_enabled.get() != bool(record["RichText"]))
 
         def discard():
             return not dirty() or messagebox.askyesno(
@@ -2784,10 +2787,11 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
             editing = True
             hover.delete("1.0", "end")
             hover.insert("1.0", record["HoverText"])
-            set_content(text, record["FullText"], rich_enabled)
-            initial_full = rich_html(text) if rich_enabled else contents(text)
+            set_content(text, record["FullText"], rich_enabled.get())
+            initial_full = rich_html(text) if rich_enabled.get() else contents(text)
             text.configure(state="normal")
             hover_frame.pack(fill="x", before=text)
+            rich_check.pack(anchor="w", padx=12, before=text)
             full_label.pack(anchor="w", before=text)
             edit_button.state(["disabled"])
             save_button.state(["!disabled"])
@@ -2795,29 +2799,29 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
             text.focus_set()
 
         def show_read_only():
-            nonlocal editing, record, rich_enabled
+            nonlocal editing, record
             record = self.db.help_record(screen, name)
             full = self.db.help_pair(screen, name)[1]
-            rich_enabled = bool(record["RichText"])
+            rich_enabled.set(bool(record["RichText"]))
             editing = False
             hover_frame.pack_forget()
+            rich_check.pack_forget()
             full_label.pack_forget()
-            set_content(text, full, rich_enabled)
+            set_content(text, full, rich_enabled.get())
             text.configure(state="disabled")
             edit_button.state(["!disabled"])
             save_button.state(["disabled"])
             cancel_button.state(["disabled"])
 
         def pasted_rich_text():
-            nonlocal rich_enabled
-            rich_enabled = True
+            rich_enabled.set(True)
 
         def save():
             values = {field.name: record[field.name] for field in HELP_FIELDS}
             values.update(
                 HoverText=contents(hover),
-                FullText=rich_html(text) if rich_enabled else contents(text),
-                RichText="True" if rich_enabled else "False",
+                FullText=rich_html(text) if rich_enabled.get() else contents(text),
+                RichText="True" if rich_enabled.get() else "False",
             )
             self.db.save_help(record["ID"], values, record)
             show_read_only()
@@ -2830,7 +2834,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         save_button = self.button(actions, "Save", save)
         cancel_button = self.button(actions, "Cancel", cancel)
         self.button(actions, "Close", close)
-        bind_rich_paste(text, pasted_rich_text)
+        bind_rich_paste(text, pasted_rich_text, rich_enabled.get)
         edit_button.state(["disabled"] if record is None else ["!disabled"])
         save_button.state(["disabled"])
         cancel_button.state(["disabled"])

@@ -104,8 +104,8 @@ or discarding edits. Closing help restores the underlying dialog's input grab.
 Hover over an entry, button or list column for a tooltip; press **F1** for full
 help, or right-click a button for its full help. For list columns, F1 uses the
 last column under the pointer (initially ID).
-In a help window, choose **Edit** to change its Hover Text and Full Text, then
-**Save**. Canceling or closing with unsaved help edits asks for confirmation;
+In a help window, choose **Edit** to change its Hover Text, Rich Text setting
+and Full Text, then **Save**. Canceling or closing with unsaved help edits asks for confirmation;
 the underlying work is unaffected. System notices may also be added to displayed
 help and are not part of the editable text.
 Operating-system file pickers and confirmation/error prompts remain standard
@@ -123,10 +123,13 @@ Field Name is a field name, `Column:<name>`, `Button:<caption>` or `ScreenHelp`.
 These keys are read-only. Saved edits take effect on the next tooltip/F1/help
 lookup. Startup inserts missing help objects without overwriting user text.
 If help is missing, its tooltip or F1 window shows a warning; the action remains
-available. Hover Text is always plain text. Set **Rich Text** to **True** to
-preserve bold, italic, underline, headings, lists and safe links when pasting
-formatted Full Text from a rich-text source; **False** keeps Full Text plain.
-Existing Help entries remain plain text.
+available. Hover Text is always plain text. Pasting formatted Full Text from
+Word on Windows turns **Rich Text** on and preserves supported bold, italic,
+underline, headings, lists and safe links. Turning **Rich Text** off and saving
+stores the visible text without formatting. If formatted clipboard data is not
+available while Rich Text is on, the app asks before pasting plain text.
+Existing Help entries remain plain text. Images, tables and complex Word layouts
+are not preserved.
 
 HelpText includes the complete working-list toolbar: Select Highlighted, Filter,
 Set Selection, Reset Selection, Sort and Refresh. Its sort is saved separately
