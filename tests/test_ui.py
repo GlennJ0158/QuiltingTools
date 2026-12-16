@@ -1,3 +1,4 @@
+import ctypes
 import os
 import sqlite3
 import tempfile
@@ -5,7 +6,7 @@ import tkinter as tk
 import unittest
 from pathlib import Path
 from html.parser import HTMLParser
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from tkinter import ttk
 from tkinter import font as tkfont
 
@@ -2296,9 +2297,13 @@ class ScreenTests(unittest.TestCase):
         window = self.app.dialogs[-1]
         self.click(window, "Edit")
         text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        rich_check = next(w for w in descendants(window)
+                          if isinstance(w, ttk.Checkbutton) and w.cget("text") == "Rich Text")
+        self.assertNotIn("selected", rich_check.state())
         with patch("quilting.richtext.clipboard_html", return_value="<p><strong>Pasted</strong></p>"):
             text.event_generate("<<Paste>>")
             self.root.update()
+        self.assertIn("selected", rich_check.state())
         self.click(window, "Save")
         saved = self.db.help_record("Fabric", "Button:Add")
         self.assertEqual(saved["RichText"], 1)
@@ -2306,6 +2311,70 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("Pasted", text.get("1.0", "end-1c"))
         pasted = text.search("Pasted", "1.0", "end")
         self.assertTrue(any(name.startswith("rich_font_bold_") for name in text.tag_names(pasted)))
+
+    def test_screen_help_pastes_windows_html_clipboard_through_native_reader(self):
+        source = (b"Version:1.0\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n"
+                  b"<html><body><!--StartFragment--><p class=MsoNormal>"
+                  b"<b>Bold</b> <i>Italic</i></p><!--EndFragment--></body></html>")
+        buffer = ctypes.create_string_buffer(source)
+        user32, kernel32 = MagicMock(), MagicMock()
+        user32.RegisterClipboardFormatW.return_value = 49152
+        user32.IsClipboardFormatAvailable.return_value = 1
+        user32.OpenClipboard.return_value = 1
+        user32.GetClipboardData.return_value = 123
+        kernel32.GlobalSize.return_value = len(buffer)
+        kernel32.GlobalLock.return_value = ctypes.addressof(buffer)
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        with patch("quilting.richtext.sys.platform", "win32"), \
+                patch("quilting.richtext.ctypes.WinDLL", side_effect=[user32, kernel32], create=True):
+            text.event_generate("<<Paste>>")
+            self.root.update()
+        self.click(window, "Save")
+        saved = self.db.help_record("Fabric", "Button:Add")
+        self.assertEqual(saved["RichText"], 1)
+        self.assertIn("<strong>Bold</strong>", saved["FullText"])
+        self.assertIn("<em>Italic</em>", saved["FullText"])
+        user32.CloseClipboard.assert_called_once_with()
+
+    def test_screen_help_rich_text_flag_can_be_changed_and_cancelled(self):
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        rich_check = next(w for w in descendants(window)
+                          if isinstance(w, ttk.Checkbutton) and w.cget("text") == "Rich Text")
+        rich_check.invoke()
+        self.assertIn("selected", rich_check.state())
+        self.click(window, "Cancel")
+        self.confirm.assert_called_once()
+        self.click(window, "Edit")
+        self.assertNotIn("selected", rich_check.state())
+        rich_check.invoke()
+        self.click(window, "Save")
+        self.assertEqual(self.db.help_record("Fabric", "Button:Add")["RichText"], 1)
+        self.click(window, "Edit")
+        self.assertIn("selected", rich_check.state())
+        rich_check.invoke()
+        self.click(window, "Save")
+        self.assertEqual(self.db.help_record("Fabric", "Button:Add")["RichText"], 0)
+
+    def test_screen_help_asks_before_plain_paste_in_rich_mode(self):
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        rich_check = next(w for w in descendants(window)
+                          if isinstance(w, ttk.Checkbutton) and w.cget("text") == "Rich Text")
+        rich_check.invoke()
+        before = text.get("1.0", "end-1c")
+        self.confirm.return_value = False
+        with patch("quilting.richtext.clipboard_html", return_value=None):
+            text.event_generate("<<Paste>>")
+            self.root.update()
+        self.confirm.assert_called_once()
+        self.assertEqual(text.get("1.0", "end-1c"), before)
 
     def test_help_editor_cancel_close_validation_and_conflicts(self):
         self.app.show_help("Fabric", "Notes")

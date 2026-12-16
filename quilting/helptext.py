@@ -399,7 +399,7 @@ SCREEN_HELP = {
     "Screen Help": (
         "Read detailed help without leaving the current operation.",
         "This window shows the selected control's Full Text or the current screen's ScreenHelp "
-        "entry. Edit changes the stored Hover Text and Full Text; Save commits them immediately. "
+        "entry. Edit changes the stored Hover Text, Rich Text setting and Full Text; Save commits them immediately. "
         "Cancel or Close asks before discarding unsaved help edits. Close resumes the underlying "
         "operation without losing its edits. Choosing a "
         "navigation destination instead closes unfinished dialogs and resets unsaved forms after "
@@ -848,7 +848,7 @@ SCREEN_FIELDS = {
         Field(f"SortField{index}"), Field(f"Direction{index}"))),
     "History Set": (Field("SavedSet"), Field("SetName")),
     "History": (Field("HistoryValues"),),
-    "Screen Help": (Field("HelpContent"), Field("HoverText")),
+    "Screen Help": (Field("HelpContent"), Field("HoverText"), Field("RichText")),
 }
 SCREEN_COLUMNS = {
     "Block Template": tuple(dict.fromkeys((*BLOCK_COLUMNS, "PartName", "Shape", "PartColor",

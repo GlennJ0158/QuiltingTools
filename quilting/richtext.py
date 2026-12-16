@@ -2,9 +2,12 @@
 
 from html import escape
 from html.parser import HTMLParser
+import ctypes
+from ctypes import wintypes
 import re
+import sys
 import tkinter as tk
-from tkinter import font
+from tkinter import font, messagebox
 from urllib.parse import urlparse
 import webbrowser
 
@@ -92,6 +95,10 @@ class _HelpHTMLParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "br":
+            if not self.hidden_depth:
+                self._emit("\n")
+            return
         if tag in _BLOCK_TAGS:
             self._newline()
         if tag in ("ul", "ol"):
@@ -162,7 +169,55 @@ def _clipboard_fragment(source):
     return source
 
 
+def _windows_clipboard_html():
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+    user32.RegisterClipboardFormatW.restype = wintypes.UINT
+    user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+    user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.GetClipboardData.argtypes = [wintypes.UINT]
+    user32.GetClipboardData.restype = wintypes.HANDLE
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = wintypes.BOOL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalSize.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalSize.restype = ctypes.c_size_t
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+
+    html_format = user32.RegisterClipboardFormatW("HTML Format")
+    if not html_format:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if not user32.IsClipboardFormatAvailable(html_format):
+        return None
+    if not user32.OpenClipboard(None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        handle = user32.GetClipboardData(html_format)
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        size = kernel32.GlobalSize(handle)
+        if not size:
+            raise ctypes.WinError(ctypes.get_last_error())
+        pointer = kernel32.GlobalLock(handle)
+        if not pointer:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            data = ctypes.string_at(pointer, size).split(b"\0", 1)[0]
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
+    return _clipboard_fragment(data.decode("utf-8"))
+
+
 def clipboard_html(widget):
+    if sys.platform == "win32":
+        return _windows_clipboard_html()
     for data_type in ("text/html", "HTML Format", "public.html"):
         try:
             value = widget.clipboard_get(type=data_type)
@@ -266,11 +321,23 @@ def paste_html(widget, source):
     return True
 
 
-def bind_rich_paste(widget, on_rich_paste):
+def bind_rich_paste(widget, on_rich_paste, is_rich):
     def paste(_event):
-        source = clipboard_html(widget)
+        if widget.cget("state") == "disabled":
+            return "break"
+        try:
+            source = clipboard_html(widget)
+        except (OSError, UnicodeError) as error:
+            messagebox.showerror("Paste Failed", f"Could not read formatted clipboard data: {error}",
+                                 parent=widget.winfo_toplevel())
+            return "break"
         if source is not None and paste_html(widget, source):
             on_rich_paste()
+            return "break"
+        if is_rich() and not messagebox.askyesno(
+                "Plain Text Paste",
+                "The clipboard does not contain supported formatted text. Paste as plain text?",
+                parent=widget.winfo_toplevel()):
             return "break"
         return None
 
