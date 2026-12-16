@@ -2339,6 +2339,38 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("<em>Italic</em>", saved["FullText"])
         user32.CloseClipboard.assert_called_once_with()
 
+    def test_word_paste_reflows_and_preserves_blank_lines_after_reopening_help(self):
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        text.delete("1.0", "end")
+        paragraph = " ".join(["word"] * 80)
+        source = (
+            f"<p>{paragraph[:199]}\r\n{paragraph[200:]}</p>\r\n"
+            "<p><o:p>&nbsp;</o:p></p>\r\n<p>Second<br>line</p>"
+        )
+        expected = f"{paragraph}\n\nSecond\nline"
+        with patch("quilting.richtext.clipboard_html", return_value=source):
+            text.event_generate("<<Paste>>")
+            self.root.update()
+        self.assertEqual(text.get("1.0", "end-1c"), expected)
+        self.click(window, "Save")
+        self.assertEqual(text.get("1.0", "end-1c"), expected)
+        self.click(window, "Close")
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        self.assertEqual(text.get("1.0", "end-1c"), expected)
+        window.geometry("350x520")
+        self.root.update()
+        narrow_lines = text.count("1.0", "end-1c", "displaylines")[0]
+        window.geometry("1000x520")
+        self.root.update()
+        wide_lines = text.count("1.0", "end-1c", "displaylines")[0]
+        self.assertGreater(narrow_lines, wide_lines)
+        self.assertEqual(text.get("1.0", "end-1c"), expected)
+
     def test_screen_help_rich_text_flag_can_be_changed_and_cancelled(self):
         self.app.show_help("Fabric", "Button:Add")
         window = self.app.dialogs[-1]

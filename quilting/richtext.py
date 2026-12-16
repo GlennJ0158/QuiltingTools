@@ -35,18 +35,26 @@ def _safe_href(value):
 
 
 class _HelpHTMLParser(HTMLParser):
-    def __init__(self):
+    def __init__(self, collapse_whitespace=False):
         super().__init__(convert_charrefs=True)
+        self.collapse_whitespace = collapse_whitespace
         self.runs = []
         self.styles = set()
         self.href = ""
         self.frames = []
         self.hidden_depth = 0
         self.lists = []
+        self.pending_space = None
+        self.text_length = 0
+        self.non_break_length = 0
+        self.last_was_br = False
 
     def _emit(self, text, styles=None, href=None):
         if not text:
             return
+        self.text_length += len(text)
+        self.non_break_length += len(text.replace("\n", ""))
+        self.last_was_br = False
         styles = frozenset(self.styles if styles is None else styles)
         href = self.href if href is None else href
         if self.runs and self.runs[-1][1:] == (styles, href):
@@ -56,6 +64,7 @@ class _HelpHTMLParser(HTMLParser):
             self.runs.append((text, styles, href))
 
     def _newline(self):
+        self.pending_space = None
         if self.runs and not self.runs[-1][0].endswith("\n"):
             self._emit("\n")
 
@@ -97,9 +106,11 @@ class _HelpHTMLParser(HTMLParser):
         attrs = dict(attrs)
         if tag == "br":
             if not self.hidden_depth:
+                self.pending_space = None
                 self._emit("\n")
+                self.last_was_br = True
             return
-        if tag in _BLOCK_TAGS:
+        if tag in _BLOCK_TAGS and not self.hidden_depth:
             self._newline()
         if tag in ("ul", "ol"):
             self.lists.append([tag, 0])
@@ -111,7 +122,8 @@ class _HelpHTMLParser(HTMLParser):
                 marker = "• " if listing[0] == "ul" else f"{listing[1]}. "
                 self._emit("  " * max(0, len(self.lists) - 1) + marker, set(), "")
         old_styles, old_href = self.styles.copy(), self.href
-        self.frames.append((tag, old_styles, old_href, tag in _HIDDEN_TAGS))
+        self.frames.append((tag, old_styles, old_href, tag in _HIDDEN_TAGS,
+                            self.text_length, self.non_break_length))
         if tag in _HIDDEN_TAGS:
             self.hidden_depth += 1
         self.styles.update(self._inline_styles(tag, tuple(attrs.items())))
@@ -119,11 +131,17 @@ class _HelpHTMLParser(HTMLParser):
             self.href = _safe_href(attrs.get("href", ""))
 
     def handle_endtag(self, tag):
-        if tag in _BLOCK_TAGS:
-            self._newline()
         for index in range(len(self.frames) - 1, -1, -1):
-            frame_tag, styles, href, hidden = self.frames[index]
+            frame_tag, styles, href, hidden, start, non_break_start = self.frames[index]
             if frame_tag == tag:
+                if tag in _BLOCK_TAGS and not self.hidden_depth:
+                    if tag == "p" and self.text_length == start:
+                        self.pending_space = None
+                        self._emit("\n")
+                    elif tag == "p" and self.last_was_br and self.non_break_length > non_break_start:
+                        self._emit("\n")
+                    else:
+                        self._newline()
                 self.frames = self.frames[:index]
                 self.styles, self.href = styles, href
                 self.hidden_depth -= int(hidden)
@@ -132,8 +150,23 @@ class _HelpHTMLParser(HTMLParser):
             self.lists.pop()
 
     def handle_data(self, data):
-        if not self.hidden_depth:
+        if self.hidden_depth:
+            return
+        if not self.collapse_whitespace:
             self._emit(data.replace("\r\n", "\n").replace("\r", "\n"))
+            return
+        if any(frame[0] == "o:p" for frame in self.frames) and not data.strip("\u00a0 \t\r\n"):
+            return
+        for part in re.split(r"([ \t\r\n\f]+)", data):
+            if not part:
+                continue
+            if re.fullmatch(r"[ \t\r\n\f]+", part):
+                self.pending_space = (self.styles.copy(), self.href)
+            else:
+                if self.pending_space and self.runs and not self.runs[-1][0].endswith(("\n", " ")):
+                    self._emit(" ", *self.pending_space)
+                self.pending_space = None
+                self._emit(part)
 
     def result(self):
         if self.runs and self.runs[-1][0].endswith("\n"):
@@ -144,8 +177,8 @@ class _HelpHTMLParser(HTMLParser):
         return self.runs
 
 
-def html_runs(source):
-    parser = _HelpHTMLParser()
+def html_runs(source, collapse_whitespace=False):
+    parser = _HelpHTMLParser(collapse_whitespace)
     parser.feed(source)
     parser.close()
     return parser.result()
@@ -306,7 +339,7 @@ def set_content(widget, value, rich_text):
 
 
 def paste_html(widget, source):
-    runs = html_runs(source)
+    runs = html_runs(source, collapse_whitespace=True)
     if not any(text for text, _, _ in runs):
         return False
     try:

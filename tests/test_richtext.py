@@ -48,6 +48,27 @@ class RichTextTests(unittest.TestCase):
         self.assertIn(("\n", frozenset(), ""), runs)
         self.assertIn(("Second", frozenset(("italic",)), ""), runs)
 
+    def test_word_source_whitespace_is_collapsed_but_paragraphs_and_breaks_remain(self):
+        source = (
+            '<p class="MsoNormal">First line of\n'
+            '  <b>the same</b>\r\n paragraph<o:p></o:p></p>\r\n'
+            '<p class="MsoNormal"><o:p>&nbsp;</o:p></p>\r\n'
+            '<p>Next<br>line<br></p><p>Last</p>'
+        )
+        runs = html_runs(source, collapse_whitespace=True)
+        self.assertEqual(
+            "".join(text for text, _, _ in runs),
+            "First line of the same paragraph\n\nNext\nline\n\nLast",
+        )
+        self.assertIn(("the same", frozenset(("bold",)), ""), runs)
+
+    def test_saved_paragraphs_preserve_empty_lines_and_typed_spaces(self):
+        source = "<p>  First  line </p><p></p><p></p><p>Last</p>"
+        self.assertEqual(
+            "".join(text for text, _, _ in html_runs(source)),
+            "  First  line \n\n\nLast",
+        )
+
     def test_windows_html_clipboard_uses_fragment_markers(self):
         source = (
             "Version:1.0\r\nStartHTML:00000000\r\nEndHTML:00000000\r\n"
