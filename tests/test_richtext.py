@@ -6,7 +6,9 @@ import tkinter as tk
 import unittest
 from unittest.mock import MagicMock, patch
 
-from quilting.richtext import _clipboard_fragment, _windows_clipboard_html, clipboard_html, html_runs
+from quilting.richtext import (
+    _clipboard_fragment, _restore_blank_lines, _windows_clipboard_html, clipboard_html, html_runs,
+)
 
 
 class RichTextTests(unittest.TestCase):
@@ -68,6 +70,30 @@ class RichTextTests(unittest.TestCase):
             "".join(text for text, _, _ in html_runs(source)),
             "  First  line \n\n\nLast",
         )
+
+    def test_clipboard_blank_lines_are_restored_without_losing_formatting(self):
+        runs = html_runs("<p><b>First</b></p><p><i>Second</i></p>", collapse_whitespace=True)
+        restored, matched = _restore_blank_lines(runs, "First\r\n\r\nSecond")
+        self.assertTrue(matched)
+        self.assertEqual("".join(text for text, _, _ in restored), "First\n\nSecond")
+        self.assertIn(("First", frozenset(("bold",)), ""), restored)
+        self.assertIn(("Second", frozenset(("italic",)), ""), restored)
+        again, matched = _restore_blank_lines(restored, "First\r\n\r\nSecond")
+        self.assertTrue(matched)
+        self.assertEqual(again, restored)
+
+    def test_clipboard_blank_line_replacement_crosses_style_boundaries(self):
+        runs = html_runs("<p>First<b> </b><i>Second</i></p>", collapse_whitespace=True)
+        restored, matched = _restore_blank_lines(runs, "First\n \n\nSecond")
+        self.assertTrue(matched)
+        self.assertEqual("".join(text for text, _, _ in restored), "First\n\n\nSecond")
+        self.assertIn(("Second", frozenset(("italic",)), ""), restored)
+
+    def test_mismatched_clipboard_text_does_not_change_rich_runs(self):
+        runs = html_runs("<p>First</p><p>Different</p>", collapse_whitespace=True)
+        restored, matched = _restore_blank_lines(runs, "First\n\nSecond")
+        self.assertFalse(matched)
+        self.assertEqual(restored, runs)
 
     def test_windows_html_clipboard_uses_fragment_markers(self):
         source = (

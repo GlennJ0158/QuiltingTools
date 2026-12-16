@@ -130,6 +130,8 @@ intentional line breaks and blank paragraphs are retained. Help saved with unwan
 line breaks from an earlier paste should be pasted again. Turning **Rich Text** off and saving
 stores the visible text without formatting. If formatted clipboard data is not
 available while Rich Text is on, the app asks before pasting plain text.
+If plain clipboard text is unavailable or differs from the formatted text, check
+the paste for missing blank lines.
 Existing Help entries remain plain text. Images, tables and complex Word layouts
 are not preserved.
 

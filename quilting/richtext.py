@@ -338,10 +338,66 @@ def set_content(widget, value, rich_text):
         widget.configure(state="disabled")
 
 
-def paste_html(widget, source):
+def _restore_blank_lines(runs, plain_text):
+    plain_text = plain_text.replace("\r\n", "\n").replace("\r", "\n")
+    if not re.search(r"\n[^\S\n]*\n", plain_text):
+        return runs, True
+    formatted = "".join(text for text, _, _ in runs)
+    rich_chars = list(re.finditer(r"\S", formatted))
+    plain_chars = list(re.finditer(r"\S", plain_text))
+    if "".join(match.group() for match in rich_chars) != "".join(match.group() for match in plain_chars):
+        return runs, False
+
+    changes = []
+    for index in range(1, len(plain_chars)):
+        plain_gap = plain_text[plain_chars[index - 1].end():plain_chars[index].start()]
+        breaks = plain_gap.count("\n")
+        if breaks < 2:
+            continue
+        start, end = rich_chars[index - 1].end(), rich_chars[index].start()
+        if formatted[start:end].count("\n") < breaks:
+            changes.append((start, end, "\n" * breaks))
+    if not changes:
+        return runs, True
+
+    result = []
+    run_index = 0
+    run_offset = 0
+    position = 0
+
+    def consume(end, keep):
+        nonlocal run_index, run_offset, position
+        while position < end:
+            text, styles, href = runs[run_index]
+            length = min(end - position, len(text) - run_offset)
+            if keep and length:
+                result.append((text[run_offset:run_offset + length], styles, href))
+            position += length
+            run_offset += length
+            if run_offset == len(text):
+                run_index += 1
+                run_offset = 0
+
+    for start, end, replacement in changes:
+        consume(start, True)
+        consume(end, False)
+        result.append((replacement, frozenset(), ""))
+    consume(len(formatted), True)
+    return result, True
+
+
+def paste_html(widget, source, plain_text=None):
     runs = html_runs(source, collapse_whitespace=True)
     if not any(text for text, _, _ in runs):
         return False
+    if plain_text is not None:
+        runs, matched = _restore_blank_lines(runs, plain_text)
+        if not matched:
+            messagebox.showwarning(
+                "Check Pasted Text",
+                "The formatted and plain clipboard text differ. Blank lines may need to be added manually.",
+                parent=widget.winfo_toplevel(),
+            )
     try:
         start, end = widget.tag_ranges("sel")
     except ValueError:
@@ -364,9 +420,19 @@ def bind_rich_paste(widget, on_rich_paste, is_rich):
             messagebox.showerror("Paste Failed", f"Could not read formatted clipboard data: {error}",
                                  parent=widget.winfo_toplevel())
             return "break"
-        if source is not None and paste_html(widget, source):
-            on_rich_paste()
-            return "break"
+        if source is not None:
+            try:
+                plain_text = widget.clipboard_get()
+            except tk.TclError:
+                plain_text = None
+                messagebox.showwarning(
+                    "Check Pasted Text",
+                    "Plain clipboard text is unavailable. Check the paste for missing blank lines.",
+                    parent=widget.winfo_toplevel(),
+                )
+            if paste_html(widget, source, plain_text):
+                on_rich_paste()
+                return "break"
         if is_rich() and not messagebox.askyesno(
                 "Plain Text Paste",
                 "The clipboard does not contain supported formatted text. Paste as plain text?",

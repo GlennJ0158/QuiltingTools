@@ -1872,7 +1872,8 @@ class ScreenTests(unittest.TestCase):
         self.app.help_list.tree.selection_set(str(row["ID"]))
         self.root.update()
         widget = self.app.help_form.widgets["FullText"]
-        with patch("quilting.richtext.clipboard_html", return_value="<p><strong>Pasted</strong></p>"):
+        with patch("quilting.richtext.clipboard_html", return_value="<p><strong>Pasted</strong></p>"), \
+                patch.object(widget, "clipboard_get", return_value="Pasted"):
             widget.event_generate("<<Paste>>")
             self.root.update()
         self.assertEqual(self.app.help_form.variables["RichText"].get(), "True")
@@ -2300,7 +2301,8 @@ class ScreenTests(unittest.TestCase):
         rich_check = next(w for w in descendants(window)
                           if isinstance(w, ttk.Checkbutton) and w.cget("text") == "Rich Text")
         self.assertNotIn("selected", rich_check.state())
-        with patch("quilting.richtext.clipboard_html", return_value="<p><strong>Pasted</strong></p>"):
+        with patch("quilting.richtext.clipboard_html", return_value="<p><strong>Pasted</strong></p>"), \
+                patch.object(text, "clipboard_get", return_value="Pasted"):
             text.event_generate("<<Paste>>")
             self.root.update()
         self.assertIn("selected", rich_check.state())
@@ -2329,7 +2331,8 @@ class ScreenTests(unittest.TestCase):
         self.click(window, "Edit")
         text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
         with patch("quilting.richtext.sys.platform", "win32"), \
-                patch("quilting.richtext.ctypes.WinDLL", side_effect=[user32, kernel32], create=True):
+                patch("quilting.richtext.ctypes.WinDLL", side_effect=[user32, kernel32], create=True), \
+                patch.object(text, "clipboard_get", return_value="Bold Italic"):
             text.event_generate("<<Paste>>")
             self.root.update()
         self.click(window, "Save")
@@ -2351,7 +2354,8 @@ class ScreenTests(unittest.TestCase):
             "<p><o:p>&nbsp;</o:p></p>\r\n<p>Second<br>line</p>"
         )
         expected = f"{paragraph}\n\nSecond\nline"
-        with patch("quilting.richtext.clipboard_html", return_value=source):
+        with patch("quilting.richtext.clipboard_html", return_value=source), \
+                patch.object(text, "clipboard_get", return_value=expected):
             text.event_generate("<<Paste>>")
             self.root.update()
         self.assertEqual(text.get("1.0", "end-1c"), expected)
@@ -2370,6 +2374,72 @@ class ScreenTests(unittest.TestCase):
         wide_lines = text.count("1.0", "end-1c", "displaylines")[0]
         self.assertGreater(narrow_lines, wide_lines)
         self.assertEqual(text.get("1.0", "end-1c"), expected)
+
+    def test_paste_restores_missing_blank_line_and_keeps_scrollbar_outside_text(self):
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        text.delete("1.0", "end")
+        source = "<p><b>First line</b></p><p>Second line</p>"
+        expected = "First line\n\nSecond line"
+        with patch("quilting.richtext.clipboard_html", return_value=source), \
+                patch.object(text, "clipboard_get", return_value="First line\r\n\r\nSecond line"):
+            text.event_generate("<<Paste>>")
+            self.root.update()
+        self.assertEqual(text.get("1.0", "end-1c"), expected)
+        self.assertTrue(any(tag.startswith("rich_font_bold_") for tag in text.tag_names("1.0")))
+        self.click(window, "Save")
+        self.assertEqual(text.get("1.0", "end-1c"), expected)
+        self.click(window, "Close")
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        self.assertEqual(text.get("1.0", "end-1c"), expected)
+        self.root.deiconify()
+        self.root.update()
+        scrollbar = next(child for child in descendants(window)
+                         if isinstance(child, ttk.Scrollbar) and child.winfo_ismapped())
+        text.configure(state="normal")
+        text.delete("1.0", "end")
+        text.insert("1.0", "word " * 100)
+        text.configure(state="disabled")
+        for width in (600, 1000):
+            window.geometry(f"{width}x520")
+            self.root.update()
+            self.assertGreaterEqual(scrollbar.winfo_rootx(), text.winfo_rootx() + text.winfo_width())
+            last_char = text.index("1.0 display lineend - 1 chars")
+            x, _, char_width, _ = text.bbox(last_char)
+            self.assertLessEqual(text.winfo_rootx() + x + char_width, scrollbar.winfo_rootx())
+
+    def test_paste_warns_if_blank_lines_cannot_be_matched(self):
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        text.delete("1.0", "end")
+        with patch("quilting.richtext.clipboard_html", return_value="<p>First</p><p>Different</p>"), \
+                patch.object(text, "clipboard_get", return_value="First\n\nSecond"), \
+                patch("quilting.richtext.messagebox.showwarning") as warning:
+            text.event_generate("<<Paste>>")
+            self.root.update()
+        warning.assert_called_once()
+        self.assertEqual(text.get("1.0", "end-1c"), "First\nDifferent")
+
+    def test_paste_warns_when_plain_clipboard_text_is_unavailable(self):
+        self.app.show_help("Fabric", "Button:Add")
+        window = self.app.dialogs[-1]
+        self.click(window, "Edit")
+        text = next(child for child in window.winfo_children() if isinstance(child, tk.Text))
+        text.delete("1.0", "end")
+        with patch("quilting.richtext.clipboard_html", return_value="<p><b>First</b></p>"), \
+                patch.object(text, "clipboard_get", side_effect=tk.TclError), \
+                patch("quilting.richtext.messagebox.showwarning") as warning:
+            text.event_generate("<<Paste>>")
+            self.root.update()
+        warning.assert_called_once()
+        self.assertEqual(text.get("1.0", "end-1c"), "First")
+        self.assertTrue(any(tag.startswith("rich_font_bold_") for tag in text.tag_names("1.0")))
 
     def test_screen_help_rich_text_flag_can_be_changed_and_cancelled(self):
         self.app.show_help("Fabric", "Button:Add")
