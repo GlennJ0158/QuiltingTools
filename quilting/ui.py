@@ -30,6 +30,7 @@ from .errors import ERROR_COLUMNS, ERROR_FIELDS, ERROR_FILTER_FIELDS
 from .helptext import (
     BACK_COLUMNS, BACK_FILTER_FIELDS, BACK_LAYOUT_COLUMNS, HELP_COLUMNS, HELP_FIELDS, NAVIGATION, SCREEN_FIELDS,
 )
+from .richtext import bind_rich_paste, rich_html, set_content
 from .model import (
     ADD_ITEM, DROPDOWN_FIELDS, FABRIC_FIELDS, FILTER_FIELDS, LIST_COLUMNS, NUMERIC_COLUMNS,
     SORT_FIELDS, Field, FieldError, caption, display_fabric_name, display_fractional_measurement, display_measurement,
@@ -1182,7 +1183,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
 
     def allow_working_list_change(self, screen):
         if screen == "HelpText":
-            return self.help_form.values() == self.help_initial or messagebox.askyesno(
+            return self.help_form_values() == self.help_initial or messagebox.askyesno(
                 "Unsaved Changes", "Discard unsaved help text?", parent=self.root.grab_current() or self.root,
             )
         if screen == "DropDown":
@@ -1436,6 +1437,10 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         entry.pack(fill="x")
         self.help_form = Form(entry, HELP_FIELDS, columns=1, style="Entry.TFrame")
         self.help_form.pack(fill="x")
+        bind_rich_paste(
+            self.help_form.widgets["FullText"],
+            lambda: self.help_form.variables["RichText"].set("True"),
+        )
         for name in ("TableName", "FieldName"):
             self.help_form.widgets[name].configure(state="readonly")
         self.help_state = self.new_list_state(
@@ -1460,16 +1465,24 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
     def clear_help(self):
         self.help_id = None
         self.help_selection = ()
+        self.help_previous = None
         self.help_list.tree.selection_remove(self.help_list.tree.selection())
         self.help_form.defaults()
-        self.help_initial = self.help_form.values()
+        self.help_initial = self.help_form_values()
         self.help_update.state(["disabled"])
+
+    def help_form_values(self):
+        values = self.help_form.values()
+        widget = self.help_form.widgets["FullText"]
+        values["FullText"] = (rich_html(widget) if values["RichText"] == "True"
+                              else widget.get("1.0", "end-1c"))
+        return values
 
     def on_help_select(self):
         selected = self.help_list.tree.selection()
         if selected == self.help_selection:
             return
-        if self.help_form.values() != self.help_initial and not self.allow_navigation():
+        if self.help_form_values() != self.help_initial and not self.allow_navigation():
             self.help_list.tree.selection_set(self.help_selection)
             return
         if not selected:
@@ -1478,9 +1491,11 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         row = next(row for row in self.help_rows if str(row["ID"]) == selected[0])
         self.help_id = row["ID"]
         self.help_selection = selected
+        self.help_previous = row
         self.help_form.assign({field.name: display_field_key(row[field.name]) if field.name == "FieldName"
                                else row[field.name] for field in HELP_FIELDS})
-        self.help_initial = self.help_form.values()
+        set_content(self.help_form.widgets["FullText"], row["FullText"], row["RichText"] == "True")
+        self.help_initial = self.help_form_values()
         self.help_update.state(["!disabled"])
 
     def refresh_help(self):
@@ -1501,10 +1516,10 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
     def update_help(self):
         if self.help_id is None:
             raise FieldError("OneRecord", "HelpText")
-        values = self.help_form.values()
+        values = self.help_form_values()
         values["FieldName"] = stored_field_key(values["FieldName"])
-        self.db.save_help(self.help_id, values, self.help_initial)
-        self.help_initial = self.help_form.values()
+        self.db.save_help(self.help_id, values, self.help_previous)
+        self.help_initial = self.help_form_values()
         self.refresh_help()
 
     def sort_help(self, name):
@@ -2737,23 +2752,24 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         scroll = ttk.Scrollbar(text, orient="vertical", command=text.yview)
         scroll.pack(side="right", fill="y")
         text.configure(yscrollcommand=scroll.set)
-        text.insert("1.0", full)
+        rich_enabled = bool(record and record["RichText"])
+        set_content(text, full, rich_enabled)
         text.configure(state="disabled")
         self.attach_help(text, "HelpContent")
         actions = ttk.Frame(window, padding=8)
         actions.pack(fill="x")
         editing = False
+        initial_full = full
 
         def contents(widget):
             return widget.get("1.0", "end-1c")
 
-        def replace(widget, value):
-            widget.configure(state="normal")
-            widget.delete("1.0", "end")
-            widget.insert("1.0", value)
-
         def dirty():
-            return editing and (contents(hover) != record["HoverText"] or contents(text) != record["FullText"])
+            if not editing:
+                return False
+            current_full = rich_html(text) if rich_enabled else contents(text)
+            return (contents(hover) != record["HoverText"] or current_full != initial_full
+                    or rich_enabled != bool(record["RichText"]))
 
         def discard():
             return not dirty() or messagebox.askyesno(
@@ -2764,10 +2780,13 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
                 window.destroy()
 
         def edit():
-            nonlocal editing
+            nonlocal editing, initial_full
             editing = True
-            replace(hover, record["HoverText"])
-            replace(text, record["FullText"])
+            hover.delete("1.0", "end")
+            hover.insert("1.0", record["HoverText"])
+            set_content(text, record["FullText"], rich_enabled)
+            initial_full = rich_html(text) if rich_enabled else contents(text)
+            text.configure(state="normal")
             hover_frame.pack(fill="x", before=text)
             full_label.pack(anchor="w", before=text)
             edit_button.state(["disabled"])
@@ -2776,21 +2795,30 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
             text.focus_set()
 
         def show_read_only():
-            nonlocal editing, record
+            nonlocal editing, record, rich_enabled
             record = self.db.help_record(screen, name)
             full = self.db.help_pair(screen, name)[1]
+            rich_enabled = bool(record["RichText"])
             editing = False
             hover_frame.pack_forget()
             full_label.pack_forget()
-            replace(text, full)
+            set_content(text, full, rich_enabled)
             text.configure(state="disabled")
             edit_button.state(["!disabled"])
             save_button.state(["disabled"])
             cancel_button.state(["disabled"])
 
+        def pasted_rich_text():
+            nonlocal rich_enabled
+            rich_enabled = True
+
         def save():
             values = {field.name: record[field.name] for field in HELP_FIELDS}
-            values.update(HoverText=contents(hover), FullText=contents(text))
+            values.update(
+                HoverText=contents(hover),
+                FullText=rich_html(text) if rich_enabled else contents(text),
+                RichText="True" if rich_enabled else "False",
+            )
             self.db.save_help(record["ID"], values, record)
             show_read_only()
 
@@ -2802,6 +2830,7 @@ class Application(BackPlanToolsMixin, TemplateScreenMixin, BlockScreenMixin, Qui
         save_button = self.button(actions, "Save", save)
         cancel_button = self.button(actions, "Cancel", cancel)
         self.button(actions, "Close", close)
+        bind_rich_paste(text, pasted_rich_text)
         edit_button.state(["disabled"] if record is None else ["!disabled"])
         save_button.state(["disabled"])
         cancel_button.state(["disabled"])

@@ -40,7 +40,7 @@ from .model import (
 )
 
 APPLICATION_ID = 0x5155494C
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 
 
 class MissingHelp(FieldError):
@@ -226,6 +226,7 @@ CREATE TABLE HelpText (
     FieldName TEXT NOT NULL CHECK(length(trim(FieldName)) BETWEEN 1 AND 120),
     HoverText TEXT NOT NULL CHECK(length(trim(HoverText)) BETWEEN 1 AND 4000),
     FullText TEXT NOT NULL CHECK(length(trim(FullText)) BETWEEN 1 AND 16000),
+    RichText INTEGER NOT NULL DEFAULT 0 CHECK(RichText IN (0, 1)),
     UNIQUE(TableName, FieldName)
 );
 """
@@ -558,7 +559,8 @@ class Database:
                 expected = expected[:-1]
             if table == "Quilt" and version < 24:
                 expected = expected[:-2]
-            if columns != expected:
+            allowed = (expected, expected[:-1]) if table == "HelpText" and version < 25 else (expected,)
+            if columns not in allowed:
                 raise FieldError("DatabaseFormat", "Database", detail=f"{table} has an unexpected schema.")
         if [row[0] for row in connection.execute("PRAGMA quick_check")] != ["ok"]:
             raise FieldError("DatabaseFormat", "Database", detail="Database integrity check failed.")
@@ -698,6 +700,11 @@ class Database:
                                         "CHECK(QuiltWidth IS NULL OR QuiltWidth > 0)")
                 self.connection.execute("ALTER TABLE Quilt ADD COLUMN QuiltLength INTEGER "
                                         "CHECK(QuiltLength IS NULL OR QuiltLength > 0)")
+            if version < 25 and "RichText" not in {
+                    row[1] for row in self.connection.execute("PRAGMA table_info(HelpText)")}:
+                self.connection.execute(
+                    "ALTER TABLE HelpText ADD COLUMN RichText INTEGER NOT NULL DEFAULT 0 "
+                    "CHECK(RichText IN (0, 1))")
             self.connection.execute(
                 "DELETE FROM WorkingListMember WHERE SelectionSetID IN "
                 "(SELECT ID FROM WorkingListSet WHERE ScreenName = 'DropDown') "
@@ -1598,7 +1605,10 @@ class Database:
         clauses, args = [], []
         for name, value in clean.items():
             if value:
-                if name == "FieldName":
+                if name == "RichText":
+                    clauses.append("RichText = ?")
+                    args.append(int(value == "True"))
+                elif name == "FieldName":
                     clauses.append("(instr(lower(FieldName), lower(?)) > 0 OR "
                                    "instr(lower(replace(FieldName, 'FabricPattern', 'Fabric Pattern')), lower(?)) > 0)")
                     args.extend((value, value))
@@ -1610,13 +1620,20 @@ class Database:
         rows = [dict(row) for row in self.connection.execute(
             f"SELECT * FROM HelpText{where} ORDER BY {sql_order}", args,
         )]
+        for row in rows:
+            row["RichText"] = "True" if row["RichText"] else "False"
         if selected_ids is not None:
             allowed = set(selected_ids)
             rows = [row for row in rows if row["ID"] in allowed]
         return rows
 
     def save_help(self, help_id, values, previous):
+        values = dict(values)
+        if values.get("RichText") in (False, True, 0, 1):
+            values["RichText"] = "True" if values["RichText"] else "False"
         clean = validate_fields(HELP_FIELDS, values)
+        rich_text = int(clean["RichText"] == "True")
+        previous_rich_text = int(previous["RichText"] in (True, 1, "True", "1"))
         with self.connection:
             row = self.connection.execute("SELECT * FROM HelpText WHERE ID = ?", (help_id,)).fetchone()
             if row is None:
@@ -1624,9 +1641,10 @@ class Database:
             if any(clean[name] != row[name] for name in ("TableName", "FieldName")):
                 raise FieldError("Choice", "FieldName")
             cursor = self.connection.execute(
-                "UPDATE HelpText SET HoverText = ?, FullText = ? WHERE ID = ? "
-                "AND HoverText = ? AND FullText = ?",
-                (clean["HoverText"], clean["FullText"], help_id, previous["HoverText"], previous["FullText"]),
+                "UPDATE HelpText SET HoverText = ?, FullText = ?, RichText = ? WHERE ID = ? "
+                "AND HoverText = ? AND FullText = ? AND RichText = ?",
+                (clean["HoverText"], clean["FullText"], rich_text, help_id,
+                 previous["HoverText"], previous["FullText"], previous_rich_text),
             )
             if cursor.rowcount != 1:
                 raise FieldError("Conflict", "HelpText")

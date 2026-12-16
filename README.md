@@ -123,7 +123,10 @@ Field Name is a field name, `Column:<name>`, `Button:<caption>` or `ScreenHelp`.
 These keys are read-only. Saved edits take effect on the next tooltip/F1/help
 lookup. Startup inserts missing help objects without overwriting user text.
 If help is missing, its tooltip or F1 window shows a warning; the action remains
-available. Text is plain text, not rich text.
+available. Hover Text is always plain text. Set **Rich Text** to **True** to
+preserve bold, italic, underline, headings, lists and safe links when pasting
+formatted Full Text from a rich-text source; **False** keeps Full Text plain.
+Existing Help entries remain plain text.
 
 HelpText includes the complete working-list toolbar: Select Highlighted, Filter,
 Set Selection, Reset Selection, Sort and Refresh. Its sort is saved separately
