@@ -6,7 +6,7 @@ from decimal import Decimal
 from shapely import affinity
 
 from .blocks import cutting_shape
-from .model import UNITS_PER_INCH, FieldError
+from .model import UNITS_PER_INCH, FieldError, display_measurement
 
 
 class PlanningCancelled(Exception):
@@ -113,6 +113,60 @@ def plan_quilt(uses, mappings, sources, assignments, reuse_decision=None, placem
         grouped[key].append(item)
 
     used = {}
+
+    def shortage_details(unit):
+        colors = set()
+        lines = []
+        for member in unit[:8]:
+            mapped = mappings.get(member["color"], ())
+            colors.update(color.casefold() for color in mapped)
+            minimum, maximum = member["MinimumColorValue"], member["MaximumColorValue"]
+            value_range = f"{minimum}-{maximum}" if minimum is not None else "any"
+            assigned = set(assignments.get(member["part_id"], ()))
+            if member["placement_id"] in placement_assignments:
+                placement_ids = set(placement_assignments[member["placement_id"]])
+                assigned = assigned & placement_ids if member["part_id"] in assignments else placement_ids
+            restriction = (", ".join(map(str, sorted(assigned))) or "none"
+                           ) if (member["part_id"] in assignments
+                                 or member["placement_id"] in placement_assignments) else "any"
+            lines.append(
+                f"Part {member['part_name']} (ID {member['part_id']}, position {member['instance']}): "
+                f"cut {display_measurement(member['cut_width'])} x "
+                f"{display_measurement(member['cut_length'])} in; part color {member['color']}; "
+                f"mapped colors {', '.join(mapped) or 'none'}; color value {value_range}; "
+                f"assigned fabric IDs {restriction}.")
+        if len(unit) > 8:
+            lines.append(f"{len(unit) - 8} more positions in this group are not shown.")
+            for member in unit[8:]:
+                colors.update(color.casefold() for color in mappings.get(member["color"], ()))
+        assigned_ids = {fabric_id for member in unit
+                        for fabric_id in (*assignments.get(member["part_id"], ()),
+                                          *placement_assignments.get(member["placement_id"], ()))}
+        matching = sorted(
+            (stock for stock in stocks
+             if stock["source"]["Color"] and stock["source"]["Color"].casefold() in colors),
+            key=lambda stock: (stock["source"]["ID"] not in assigned_ids,
+                               not bool(stock["cuts"]), stock["source"]["ID"]))
+        lines.append("Selected available fabric matching these colors (not all may meet the restrictions):")
+        if not matching:
+            lines.append("None.")
+        for stock in matching[:8]:
+            source = stock["source"]
+            regions = [f"{display_measurement(w)} x {display_measurement(h)}"
+                       for _, _, w, h in stock["free"][:3]]
+            if len(stock["free"]) > 3:
+                regions.append(f"and {len(stock['free']) - 3} more")
+            value = source["ColorValue"] if source["ColorValue"] is not None else "unknown"
+            remaining = f"{', '.join(regions)} in" if regions else "none"
+            lines.append(
+                f"Fabric {source['FabricName']} (ID {source['ID']}), color {source['Color']}, value {value}: "
+                f"{display_measurement(source['UsableWidth'])} x "
+                f"{display_measurement(source['UsableLength'])} in; "
+                f"remaining free rectangles {remaining}.")
+        if len(matching) > 8:
+            lines.append(f"{len(matching) - 8} more matching fabric pieces are not shown.")
+        return "\n".join(lines)
+
     for unit in units:
         item = unit[0]
         if item["rule"] == "Legacy":
@@ -161,9 +215,13 @@ def plan_quilt(uses, mappings, sources, assignments, reuse_decision=None, placem
                 used_names.clear()
         if result is None:
             raise FieldError("Database", "Quilt", reason="planning", detail=(
-                f"Cannot fit {item['part_name']} in block {item['block_name']} copy "
-                f"{item['block_number']} using the selected, mapped and eligible fabrics. "
-                "No plan was saved; adjust the choices or add fabric and try again."))
+                f"Cannot fit the part or group containing {item['part_name']} in block "
+                f"{item['block_name']} copy {item['block_number']} using the selected, mapped and "
+                "eligible fabrics.\n\n"
+                f"{shortage_details(unit)}\n\n"
+                "Remaining rectangles reflect this planning attempt, not inventory consumption. "
+                "Group members may need the same fabric name. No plan was saved; adjust the "
+                "choices or add fabric and try again."))
         name, trial = result
         for stock, staged in zip(stocks, trial):
             stock["free"] = staged["free"]

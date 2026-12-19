@@ -1994,7 +1994,8 @@ class Database:
         if error.key == "Conflict" and error.field == "QuiltBlock" and "reason" in error.details:
             message, resolution = BLOCK_CONFLICT_MESSAGES[error.details["reason"]]
             return f"{caption(error.field)}: {message}\n\n{resolution}\n\nError ID: {row['ErrorTextID']}"
-        if error.key == "Database" and error.field == "Quilt" and error.details.get("reason") == "planning":
+        if (error.key == "Database" and error.field == "Quilt"
+                and error.details.get("reason") in ("planning", "mapping")):
             return f"Quilt: {error.details['detail']}\n\nError ID: {row['ErrorTextID']}"
         if error.key == "Choice" and error.details.get("reason") == "seam_geometry":
             return (f"Draw Seam: {error.details['detail']}\n\n"

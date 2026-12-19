@@ -413,8 +413,50 @@ class QuiltPlanningTests(unittest.TestCase):
         prompts = []
         with self.assertRaises(FieldError) as error:
             self.db.create_quilt_plan(quilt, 3, reuse_decision=lambda item: prompts.append(item) or True)
-        self.assertIn("No plan was saved", error.exception.details["detail"])
+        detail = error.exception.details["detail"]
+        self.assertIn("No plan was saved", detail)
+        self.assertIn("Part Small", detail)
+        self.assertIn("cut 4 1/2 x 10 1/2 in", detail)
+        self.assertIn("part color Red; mapped colors Red", detail)
+        self.assertIn("Fabric Only", detail)
+        self.assertIn("7 x 11 in", detail)
+        self.assertIn("remaining free rectangles", detail)
+        self.assertIn("not inventory consumption", detail)
         self.assertEqual(prompts, [])
+        self.assertEqual(self.db.quilt_plans(quilt), [])
+
+    def test_shortage_explains_when_no_fabric_has_a_mapped_color(self):
+        quilt, _, _, _, _ = self.make_rule_quilt("Grouped")
+        self.db.save_piece(fabric(FabricName="Blue", Color="Blue"))
+        with self.assertRaises(FieldError) as error:
+            self.db.create_quilt_plan(quilt, 2)
+        detail = error.exception.details["detail"]
+        self.assertIn("mapped colors none", detail)
+        self.assertIn("Selected available fabric matching these colors", detail)
+        self.assertIn("\nNone.", detail)
+        self.assertEqual(self.db.quilt_plans(quilt), [])
+
+    def test_group_shortage_identifies_all_members_and_assigned_fabric(self):
+        _, block_id, _, _, _ = self.make_rule_quilt("Grouped")
+        copy_id = self.db.copy_block(block_id)
+        placements = self.db.block_placements(copy_id)
+        self.db.save_block_fabric_rule(copy_id, 1, "Grouped", {p["ID"]: "Shared" for p in placements})
+        self.db.approve_block(copy_id, 2)
+        quilt = self.db.add_quilt("Group shortage")
+        self.db.set_quilt_use(quilt, 1, copy_id, 1)
+        source = self.db.save_piece(fabric(FabricName="Shared", Color="Red",
+                                           ColorValue="4", UsableWidth="7", UsableLength="11"))
+        self.db.add_quilt_mapping(quilt, 2, "Red", "Red")
+        parts = self.db.block_parts(copy_id)
+        self.db.save_quilt_part_fabrics(quilt, 3, copy_id, {p["ID"]: [source] for p in parts})
+        with self.assertRaises(FieldError) as error:
+            self.db.create_quilt_plan(quilt, 4)
+        detail = error.exception.details["detail"]
+        self.assertIn("Part Small", detail)
+        self.assertIn("Part Large", detail)
+        self.assertIn(f"assigned fabric IDs {source}", detail)
+        self.assertIn(f"Fabric Shared (ID {source}), color Red, value 4", detail)
+        self.assertIn("Group members may need the same fabric name", detail)
         self.assertEqual(self.db.quilt_plans(quilt), [])
 
     def test_part_assignments_restrict_mapping_persist_and_leave_saved_plan_unchanged(self):

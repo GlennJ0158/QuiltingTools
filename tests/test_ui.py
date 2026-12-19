@@ -189,6 +189,49 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(self.app.quilt_initial["Quantity"], "5")
         self.errors.assert_not_called()
 
+    def test_remove_mapping_uses_highlighted_row_and_rejects_unmapped_row(self):
+        from tests.test_blocks import block, part
+
+        block_id = self.db.add_block(block())
+        self.db.save_block_part(block_id, 1, part())
+        placements = self.db.block_placements(block_id)
+        self.db.save_block_placement(block_id, 2, placements[1]["ID"], 5_000_000, 0, 0, False)
+        self.db.approve_block(block_id, 3)
+        quilt = self.db.add_quilt("Colors")
+        self.db.set_quilt_use(quilt, 1, block_id, 1)
+        self.db.add_dropdown_item("Color", "Scarlet")
+        self.db.add_dropdown_item("Color", "Rose")
+        self.db.add_quilt_mapping(quilt, 2, "Red", "Scarlet")
+        self.db.add_quilt_mapping(quilt, 3, "Red", "Rose")
+        self.app.show_screen("Quilt")
+        self.app.refresh_quilts()
+        self.app.load_quilt(quilt)
+        tree = self.app.quilt_blocks
+        scarlet = next(row for row in tree.get_children() if tree.set(row, "InventoryColor") == "Scarlet")
+        tree.selection_set(scarlet)
+        self.root.update()
+        self.app.quilt_form.variables["PartColor"].set("Red")
+        self.app.quilt_form.variables["InventoryColor"].set("Rose")
+        self.click(self.app.quilt_page, "Remove Mapping")
+        self.assertEqual(self.db.quilt_mappings(quilt), [{"PartColor": "Red", "InventoryColor": "Rose"}])
+        self.assertNotEqual(self.app.quilt_form.values(), self.app.quilt_initial)
+
+        self.click(self.app.quilt_page, "Remove Mapping")
+        self.assertEqual(self.db.quilt_mappings(quilt), [])
+        row = tree.get_children()[0]
+        tree.selection_set(row)
+        self.root.update()
+        self.click(self.app.quilt_page, "Remove Mapping")
+        self.assertIn("No mapping exists", self.errors.call_args.args[1])
+        self.assertEqual(self.db.quilt_mappings(quilt), [])
+        self.db.add_quilt_mapping(quilt, self.app.quilt_revision, "Red", "Rose")
+        self.app.load_quilt(quilt)
+        tree.selection_remove(*tree.selection())
+        self.app.quilt_form.variables["PartColor"].set("Red")
+        self.app.quilt_form.variables["InventoryColor"].set("Rose")
+        self.click(self.app.quilt_page, "Remove Mapping")
+        self.assertEqual(self.db.quilt_mappings(quilt), [])
+
     def test_quilt_list_shows_each_mapping_and_unmapped_part(self):
         from tests.test_blocks import block, part
 

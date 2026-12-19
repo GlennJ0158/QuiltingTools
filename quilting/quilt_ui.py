@@ -327,9 +327,22 @@ class QuiltScreenMixin(QuiltLayoutMixin):
 
     def remove_quilt_mapping(self):
         quilt_id = self.require_quilt()
-        values = self.quilt_form.values()
-        self.db.remove_quilt_mapping(quilt_id, self.quilt_revision, values["PartColor"], values["InventoryColor"])
-        self.after_quilt_change(("PartColor", "InventoryColor"))
+        selected = self.quilt_blocks.selection()
+        if selected:
+            part_color = self.quilt_blocks.set(selected[0], "PartColor")
+            inventory_color = self.quilt_blocks.set(selected[0], "InventoryColor")
+            fields = ()
+        else:
+            values = self.quilt_form.values()
+            part_color, inventory_color = values["PartColor"], values["InventoryColor"]
+            fields = ("PartColor", "InventoryColor")
+        if not any(row["PartColor"] == part_color and row["InventoryColor"] == inventory_color
+                   for row in self.db.quilt_mappings(quilt_id)):
+            raise FieldError("Database", "Quilt", reason="mapping", detail=(
+                "No mapping exists for the selected colors. Highlight a mapped row, or clear the row "
+                "selection and choose an existing Part Color and Inventory Color."))
+        self.db.remove_quilt_mapping(quilt_id, self.quilt_revision, part_color, inventory_color)
+        self.after_quilt_change(fields)
 
     def show_eligible_fabrics(self):
         from .ui import Form, RecordList
