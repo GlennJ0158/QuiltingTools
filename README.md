@@ -633,7 +633,10 @@ snapshots. Existing databases require an upgrade with a pre-upgrade backup.
 
 Choose a used **Part Color**, then an **Inventory Color**, and choose **Map Color**;
 repeat for every part color. Mappings apply to every part of that color in the
-quilt, and one part color can map to multiple inventory colors.
+quilt, and one part color can map to multiple inventory colors. To remove a
+mapping, highlight its mapped row in **Blocks in active quilt** and choose
+**Remove Mapping**. With no row highlighted, the two color fields identify the
+mapping instead. Removal affects that color pair throughout the quilt.
 Both color lists offer **Add Item**. Part colors are shared with **Block Parts**;
 add or select the color on a block part before approving that block. Adding an
 inventory color does not create a fabric piece; planning requires matching
@@ -714,7 +717,10 @@ Each group is allocated together when its largest position is encountered.
 If Distinct runs out of unused qualifying names but reuse can complete the current
 position or group, choose whether to clear that block copy's used-name markers and
 continue with the existing choices, or cancel. If no qualifying fabric can fit,
-planning cancels with a shortage message. In either case cancellation saves no
+planning cancels with a shortage message identifying the affected part or group,
+cut sizes, restrictions, and selected available pieces matching the mapped colors.
+The remaining rectangles shown are from the planning attempt, not inventory
+consumption; matching colors do not guarantee eligibility. In either case cancellation saves no
 partial plan for the new rules. Retry choices stay in memory, do not reserve
 inventory, and are discarded on cancellation or exit. The app does not hold a
 database write transaction while prompting; it checks the inputs again before

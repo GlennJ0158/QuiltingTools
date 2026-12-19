@@ -607,7 +607,9 @@ BUTTON_HELP = {
     "Add / Update Block": ("Add or update a block quantity.", "Choose an approved version and its required count."),
     "Remove Block": ("Remove the selected block from the quilt.", "This never deletes the block version."),
     "Map Color": ("Map a part color to an inventory color.", "A part color can map to multiple inventory colors."),
-    "Remove Mapping": ("Remove the chosen color mapping.", "Removing a mapping does not change inventory."),
+    "Remove Mapping": ("Remove the highlighted color mapping.",
+                       "Highlight a mapped row to remove its quilt-wide mapping. If no row is highlighted, "
+                       "the Part Color and Inventory Color fields are used. Inventory is unchanged."),
     "Plan Quilt": ("Generate a cutting plan.", "Allocate part cut bounds to matching available fabric; "
                    "the saved plan reports unfilled demand and does not change inventory."),
     "Sketch Quilt": ("Open quilt layout plans.", "Generate, edit and sketch numbered block layouts."),
